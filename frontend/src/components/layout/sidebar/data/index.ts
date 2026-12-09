@@ -158,6 +158,7 @@ export const NAV_DATA = [
           { title: "Workflows",      url: "/admin/workflows",     roles: ["SUPER_ADMIN","HR_ADMIN"] },
           { title: "Security",       url: "/admin/security",      roles: ["SUPER_ADMIN"] },
           { title: "Audit Logs",     url: "/admin/audit",         roles: ["SUPER_ADMIN","HR_ADMIN"] },
+          { title: "Email Log",      url: "/admin/emails",        roles: ["SUPER_ADMIN","HR_ADMIN"] },
         ],
       },
     ],

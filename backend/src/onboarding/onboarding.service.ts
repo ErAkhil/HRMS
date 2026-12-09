@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { SessionStateService } from '../auth/session-state.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { CreateOnboardingDto } from './dto/create-onboarding.dto';
 import type { InitiateOffboardingDto } from './dto/initiate-offboarding.dto';
@@ -27,7 +28,7 @@ const EXIT_TASKS = [
 
 @Injectable()
 export class OnboardingService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly sessions: SessionStateService) {}
 
   async getRecords(user: JwtPayload) {
     const today = new Date();
@@ -221,6 +222,7 @@ export class OnboardingService {
       this.prisma.employee.updateMany({ where: { id: { in: ids } }, data: { isActive: false } }),
       this.prisma.user.updateMany({ where: { id: { in: rows.map((r) => r.userId) } }, data: { isActive: false } }),
     ]);
+    this.sessions.invalidate(...rows.map((r) => r.userId));
   }
 
   async createOrUpdate(dto: CreateOnboardingDto, user: JwtPayload) {

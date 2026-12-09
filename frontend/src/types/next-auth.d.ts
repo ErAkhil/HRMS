@@ -10,8 +10,11 @@ declare module "next-auth" {
       orgName: string;
       plan: Plan;
       employeeId: string | null;
+      mustChangePassword: boolean;
     };
     accessToken: string;
+    // Never present on a read session: only used as the unstable_update() payload after a token rotation.
+    tokens?: { accessToken: string; refreshToken: string };
   }
 }
 
@@ -26,5 +29,6 @@ declare module "next-auth/jwt" {
     accessToken: string;
     refreshToken: string;
     accessTokenExpires: number;
+    mustChangePassword?: boolean;
   }
 }

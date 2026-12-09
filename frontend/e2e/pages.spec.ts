@@ -15,7 +15,7 @@ const ROUTES = [
   "/collaboration", "/collaboration/messages", "/collaboration/meetings",
   "/calendar", "/reports", "/reports/analytics", "/reports/payroll",
   "/ai", "/profile", "/settings", "/pages/settings", "/upgrade",
-  "/admin/users", "/admin/organizations", "/admin/workflows", "/admin/security", "/admin/audit",
+  "/admin/users", "/admin/organizations", "/admin/workflows", "/admin/security", "/admin/audit", "/admin/emails",
 ];
 
 // Hardcoded strings found by the static-data audit; seeing them rendered confirms fake data in the UI.

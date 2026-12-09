@@ -6,14 +6,21 @@ import {
   getWorkflows,
 } from "@/lib/actions/admin";
 import { getOrganizations } from "@/lib/actions/organizations";
+import { getOrgSettings } from "@/lib/actions/org-settings";
 import { requireRole } from "@/lib/session";
 import { OrgAdminSettingsClient } from "./_components/org-admin-settings-client";
 import { SuperAdminSettingsClient } from "./_components/super-admin-settings-client";
+import { OrgPreferencesCard } from "./_components/org-preferences-card";
 
 export const metadata = {
   title: "Settings | Monja HRMS",
   description: "Administration controls based on your role scope",
 };
+
+function getTimeZones(): string[] {
+  const zones = Intl.supportedValuesOf("timeZone");
+  return zones.includes("UTC") ? zones : ["UTC", ...zones];
+}
 
 function getCurrentMonthDateRange() {
   const now = new Date();
@@ -32,12 +39,13 @@ export default async function SuperAdminSettingsPage() {
   const { from, to } = getCurrentMonthDateRange();
 
   if (user.role === "SUPER_ADMIN") {
-    const [organizations, users, workflows, security, auditLogs] = await Promise.all([
+    const [organizations, users, workflows, security, auditLogs, orgSettings] = await Promise.all([
       getOrganizations(),
       getOrgUsers(),
       getWorkflows(),
       getSecuritySettings(),
       getAuditLogs({ from, to, type: "All" }),
+      getOrgSettings(),
     ]);
 
     const enabledWorkflows = workflows.filter((workflow) => workflow.isEnabled).length;
@@ -61,15 +69,19 @@ export default async function SuperAdminSettingsPage() {
           auditEventsThisMonth={auditLogs.length}
           security={security}
         />
+        <div className="mt-6">
+          <OrgPreferencesCard settings={orgSettings} timeZones={getTimeZones()} />
+        </div>
       </div>
     );
   }
 
-  const [users, workflows, security, auditLogs] = await Promise.all([
+  const [users, workflows, security, auditLogs, orgSettings] = await Promise.all([
     getOrgUsers(),
     getWorkflows(),
     getSecuritySettings(),
     getAuditLogs({ from, to, type: "All" }),
+    getOrgSettings(),
   ]);
 
   const enabledWorkflows = workflows.filter((workflow) => workflow.isEnabled).length;
@@ -92,6 +104,9 @@ export default async function SuperAdminSettingsPage() {
         auditEventsThisMonth={auditLogs.length}
         security={security}
       />
+      <div className="mt-6">
+        <OrgPreferencesCard settings={orgSettings} timeZones={getTimeZones()} />
+      </div>
     </div>
   );
 }

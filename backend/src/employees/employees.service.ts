@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { SessionStateService } from '../auth/session-state.service';
 import * as bcrypt from 'bcryptjs';
 import { generateTempPassword } from '../common/utils/temp-password';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
@@ -8,7 +9,7 @@ import type { UpdateEmployeeDto } from './dto/update-employee.dto';
 
 @Injectable()
 export class EmployeesService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private sessions: SessionStateService) {}
 
   async findAll(user: JwtPayload) {
     const rows = await this.prisma.employee.findMany({
@@ -153,6 +154,7 @@ export class EmployeesService {
       data: {
         email,
         passwordHash,
+        mustChangePassword: true,
         role: dto.role ?? 'EMPLOYEE',
         orgId: user.orgId,
       },
@@ -217,8 +219,14 @@ export class EmployeesService {
     const tempPassword = generateTempPassword();
     await this.prisma.user.update({
       where: { id: employee.userId },
-      data: { passwordHash: await bcrypt.hash(tempPassword, 12) },
+      data: {
+        passwordHash: await bcrypt.hash(tempPassword, 12),
+        mustChangePassword: true,
+        passwordChangedAt: new Date(),
+        tokenVersion: { increment: 1 },
+      },
     });
+    this.sessions.invalidate(employee.userId);
     return { email: employee.email, tempPassword };
   }
 
@@ -231,6 +239,7 @@ export class EmployeesService {
 
     await this.prisma.employee.update({ where: { id }, data: { isActive: false } });
     await this.prisma.user.update({ where: { id: employee.userId }, data: { isActive: false } });
+    this.sessions.invalidate(employee.userId);
 
     return { success: true };
   }

@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session";
 
 const BASE = process.env.API_URL ?? "http://localhost:3001/api/v1";
@@ -43,6 +44,9 @@ async function apiRequest<T>(
   }
 
   const res = await fetch(`${BASE}${path}`, requestInit);
+
+  // The backend revoked this session (password change, "sign out everywhere", deactivation).
+  if (res.status === 401) redirect("/api/auth/logout");
 
   if (!res.ok) {
     let message = `HTTP ${res.status}`;

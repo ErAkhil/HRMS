@@ -52,6 +52,13 @@ const adminModules: AdminModule[] = [
     badgeClass: "badge-info",
     badgeLabel: "Compliance",
   },
+  {
+    title: "Email Log",
+    description: "See every notification email the system sent or recorded, and send a test message.",
+    href: "/admin/emails",
+    badgeClass: "badge-success",
+    badgeLabel: "Email",
+  },
 ];
 
 function StatCard({ label, value, hint }: Readonly<{ label: string; value: string; hint: string }>) {

@@ -1,19 +1,17 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
-import { PrismaService } from '../../prisma/prisma.service';
+import type { Request } from 'express';
+import { SessionStateService } from '../session-state.service';
 import type { JwtPayload } from '../types/jwt-payload.type';
 
-// A deactivated account must lose access immediately, not when its 15-minute token expires.
-// The short cache keeps this to roughly one DB lookup per active user per half minute.
-const ACTIVE_CACHE_MS = 30_000;
+// While a temporary password is in force the account may only replace it.
+const ALLOWED_WHILE_MUST_CHANGE = ['/auth/change-password', '/auth/me'];
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
-  private readonly activeCache = new Map<string, { active: boolean; until: number }>();
-
-  constructor(config: ConfigService, private readonly prisma: PrismaService) {
+  constructor(config: ConfigService, private readonly sessions: SessionStateService) {
     const secret = config.get<string>('JWT_ACCESS_SECRET');
     if (!secret) throw new Error('JWT_ACCESS_SECRET is not set');
 
@@ -21,21 +19,23 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
       secretOrKey: secret,
+      passReqToCallback: true,
     });
   }
 
-  async validate(payload: JwtPayload): Promise<JwtPayload> {
+  async validate(req: Request, payload: JwtPayload): Promise<JwtPayload> {
     if (!payload.sub) throw new UnauthorizedException();
-    if (!(await this.isActive(payload.sub))) throw new UnauthorizedException('Account is deactivated');
-    return payload;
-  }
 
-  private async isActive(userId: string) {
-    const cached = this.activeCache.get(userId);
-    if (cached && cached.until > Date.now()) return cached.active;
-    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { isActive: true } });
-    const active = !!user?.isActive;
-    this.activeCache.set(userId, { active, until: Date.now() + ACTIVE_CACHE_MS });
-    return active;
+    const state = await this.sessions.get(payload.sub);
+    if (!state.active) throw new UnauthorizedException('Account is deactivated');
+    if ((payload.tv ?? 0) !== state.tokenVersion) throw new UnauthorizedException('Session has been signed out');
+
+    if (state.mustChangePassword) {
+      const path = req.path.endsWith('/') ? req.path.slice(0, -1) : req.path;
+      if (!ALLOWED_WHILE_MUST_CHANGE.some((p) => path.endsWith(p))) {
+        throw new ForbiddenException({ message: 'You must change your password first', code: 'PASSWORD_CHANGE_REQUIRED' });
+      }
+    }
+    return payload;
   }
 }

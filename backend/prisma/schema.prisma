@@ -150,10 +150,17 @@ model Organization {
   logoUrl     String?
   address     String?
   taxId       String?
+  /// IANA zone used for every "today" / day boundary (attendance, leave, jobs).
+  timezone    String   @default("Asia/Kolkata")
+  /// Working weekdays, 0 = Sunday … 6 = Saturday.
+  workDays    Int[]    @default([1, 2, 3, 4, 5])
+  /// Copied on HR notifications (leave, absences) when set.
+  hrEmail     String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   users       User[]
+  emailLogs   EmailLog[]
   departments Department[]
   employees   Employee[]
   payrollRuns PayrollRun[]
@@ -208,6 +215,11 @@ model User {
   orgId        String
   isActive     Boolean  @default(true)
   lastLoginAt  DateTime?
+  /// Bumped to revoke every issued token (password change/reset, "sign out everywhere").
+  tokenVersion Int      @default(0)
+  /// Set for admin-issued temporary passwords; the user must pick their own before using the app.
+  mustChangePassword Boolean @default(false)
+  passwordChangedAt  DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -215,6 +227,7 @@ model User {
   employee     Employee?
   sessions     Session[]
   accounts     Account[]
+  passwordResets PasswordResetToken[]
 
   @@map("users")
 }
@@ -895,4 +908,49 @@ model AiMessage {
 
   @@index([conversationId, createdAt])
   @@map("ai_messages")
+}
+
+// ─── Password reset ──────────────────────────────────────────────────────────
+
+model PasswordResetToken {
+  id          String    @id @default(cuid())
+  userId      String
+  /// SHA-256 of the emailed token; the raw token is never stored.
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  requestedIp String?
+  createdAt   DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("password_reset_tokens")
+}
+
+// ─── Email log ───────────────────────────────────────────────────────────────
+
+enum EmailStatus {
+  SENT
+  LOGGED
+  FAILED
+}
+
+model EmailLog {
+  id        String      @id @default(cuid())
+  orgId     String?
+  to        String
+  cc        String?
+  subject   String
+  /// Machine name of the trigger, e.g. "password.reset", "leave.approved".
+  event     String
+  status    EmailStatus
+  error     String?
+  messageId String?
+  createdAt DateTime    @default(now())
+
+  org Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, createdAt])
+  @@map("email_logs")
 }

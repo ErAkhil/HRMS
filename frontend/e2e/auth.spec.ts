@@ -29,18 +29,32 @@ test.describe("authentication", () => {
     await expect(page).toHaveURL(/\/login/);
   });
 
-  test("forgot password explains the admin reset flow and never fakes an email", async ({ page }) => {
+  test("forgot password sends a generic confirmation without revealing whether the account exists", async ({ page }) => {
     await page.goto("/forgot-password");
-    await expect(page.getByText(/HR administrator/i)).toBeVisible();
-    await expect(page.getByText(/check your email|we've sent/i)).toHaveCount(0);
+    await page.getByLabel(/work email/i).fill("nobody.here@example.com");
+    await page.getByRole("button", { name: /send reset link/i }).click();
+    await expect(page.getByRole("status").filter({ hasText: /if an account exists/i })).toBeVisible();
     await page.getByRole("link", { name: /back to sign in/i }).click();
     await expect(page).toHaveURL(/\/login/);
+  });
+
+  test("reset page rejects an invalid link", async ({ page }) => {
+    await page.goto("/reset-password?token=" + "A".repeat(43));
+    await page.getByLabel(/^new password/i).fill("Valid-Pass#123");
+    await page.getByLabel(/confirm new password/i).fill("Valid-Pass#123");
+    await page.getByRole("button", { name: /reset password/i }).click();
+    await expect(page.locator("form").getByRole("alert")).toContainText(/invalid or has expired/i);
+  });
+
+  test("reset page without a token offers a new link", async ({ page }) => {
+    await page.goto("/reset-password");
+    await expect(page.getByRole("link", { name: /request a new link/i })).toBeVisible();
   });
 });
 
 test.describe("role boundaries in the UI", () => {
   test.use({ storageState: storageFor("EMPLOYEE") });
-  for (const route of ["/admin/users", "/admin/organizations", "/admin/security", "/admin/audit", "/pages/settings", "/payroll", "/dashboard/hr"]) {
+  for (const route of ["/admin/users", "/admin/organizations", "/admin/security", "/admin/audit", "/admin/emails", "/pages/settings", "/payroll", "/dashboard/hr"]) {
     test(`employee cannot use ${route}`, async ({ page }) => {
       await page.goto(route);
       await page.waitForLoadState("networkidle").catch(() => {});

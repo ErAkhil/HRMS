@@ -31,6 +31,9 @@ import { ReimbursementsModule } from './reimbursements/reimbursements.module';
 import { AiContextModule } from './ai-context/ai-context.module';
 import { HealthModule } from './health/health.module';
 import { AiConversationsModule } from './ai-conversations/ai-conversations.module';
+import { MailModule } from './mail/mail.module';
+import { PlanModule } from './plan/plan.module';
+import { SessionModule } from './auth/session.module';
 
 @Module({
   providers: [
@@ -42,6 +45,9 @@ import { AiConversationsModule } from './ai-conversations/ai-conversations.modul
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     ScheduleModule.forRoot(),
+    MailModule,
+    PlanModule,
+    SessionModule,
     ThrottlerModule.forRoot([
       {
         name: 'default',

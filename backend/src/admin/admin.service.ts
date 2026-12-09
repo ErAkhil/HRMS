@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { SessionStateService } from '../auth/session-state.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { UpdateRoleDto } from './dto/update-role.dto';
 import type { CreateWorkflowDto } from './dto/create-workflow.dto';
@@ -10,6 +11,7 @@ export class AdminService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly sessions: SessionStateService,
   ) {}
 
   async getOrgUsers(user: JwtPayload) {
@@ -108,6 +110,7 @@ export class AdminService {
       where: { id: userId },
       data: { isActive: !target.isActive },
     });
+    this.sessions.invalidate(userId);
 
     await this.audit.log(user, {
       action: target.isActive ? 'user.deactivated' : 'user.activated',

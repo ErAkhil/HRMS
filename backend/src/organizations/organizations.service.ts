@@ -10,12 +10,14 @@ import { AuditService } from '../audit/audit.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { CreateOrgDto } from './dto/create-org.dto';
 import type { UpdatePlanDto } from './dto/update-plan.dto';
+import { PlanService } from '../plan/plan.service';
 
 @Injectable()
 export class OrganizationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly plans: PlanService,
   ) {}
 
   async getAll() {
@@ -112,6 +114,7 @@ export class OrganizationsService {
       where: { id: dto.orgId },
       data: { plan: dto.plan },
     });
+    this.plans.invalidate(dto.orgId);
 
     await this.audit.log(user, {
       action: 'org.plan_changed',

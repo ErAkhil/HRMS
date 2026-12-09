@@ -8,4 +8,6 @@ export type JwtPayload = {
   orgName: string;
   plan: Plan;
   employeeId: string | null;
+  // Token version: bumping users.tokenVersion invalidates every token issued before it.
+  tv: number;
 };

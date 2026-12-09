@@ -1,19 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { changePassword } from "@/lib/actions/account";
+import { changePassword, signOutOtherDevices } from "@/lib/actions/account";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
-
-const RULES: { label: string; test: (pw: string) => boolean }[] = [
-  { label: "At least 8 characters", test: (pw) => pw.length >= 8 },
-  { label: "Upper and lower case letters", test: (pw) => /[A-Z]/.test(pw) && /[a-z]/.test(pw) },
-  { label: "At least one number", test: (pw) => /\d/.test(pw) },
-  { label: "At least one special character", test: (pw) => /[^A-Za-z0-9]/.test(pw) },
-];
-
-const INPUT =
-  "h-11 w-full rounded-lg border border-stroke bg-transparent px-4 text-sm text-dark outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 dark:border-dark-3 dark:text-white";
+import { NewPasswordFields, PASSWORD_INPUT, isAcceptablePassword } from "@/components/auth/new-password-fields";
 
 export function ChangePasswordCard() {
   const [current, setCurrent] = useState("");
@@ -21,11 +12,10 @@ export function ChangePasswordCard() {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const { toast, setToast } = useToast();
 
-  const rulesMet = RULES.every((r) => r.test(next));
-  const mismatch = confirm.length > 0 && confirm !== next;
-  const canSubmit = current.length > 0 && rulesMet && confirm === next && !saving;
+  const canSubmit = current.length > 0 && isAcceptablePassword(next, confirm) && !saving;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -41,7 +31,14 @@ export function ChangePasswordCard() {
     setCurrent("");
     setNext("");
     setConfirm("");
-    setToast("Password updated");
+    setToast("Password updated. Other devices have been signed out.");
+  }
+
+  async function handleSignOutOthers() {
+    setSigningOut(true);
+    const result = await signOutOtherDevices();
+    setSigningOut(false);
+    setToast(result.ok ? "Signed out of all other devices" : result.error);
   }
 
   return (
@@ -52,24 +49,9 @@ export function ChangePasswordCard() {
       <form onSubmit={handleSubmit} className="mt-5 grid max-w-[480px] gap-4" noValidate>
         <label className="grid gap-1.5 text-sm font-medium text-dark dark:text-white">
           Current password
-          <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} className={INPUT} />
+          <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} className={PASSWORD_INPUT} />
         </label>
-        <label className="grid gap-1.5 text-sm font-medium text-dark dark:text-white">
-          New password
-          <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} maxLength={72} className={INPUT} />
-        </label>
-        <ul className="grid gap-1 text-xs">
-          {RULES.map((r) => (
-            <li key={r.label} className={r.test(next) ? "text-emerald-600 dark:text-emerald-400" : "text-dark-5 dark:text-dark-6"}>
-              {r.test(next) ? "✓" : "•"} {r.label}
-            </li>
-          ))}
-        </ul>
-        <label className="grid gap-1.5 text-sm font-medium text-dark dark:text-white">
-          Confirm new password
-          <input type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} maxLength={72} className={INPUT} />
-        </label>
-        {mismatch && <p className="text-xs text-rose-600">Passwords don&apos;t match</p>}
+        <NewPasswordFields next={next} confirm={confirm} onNextChange={setNext} onConfirmChange={setConfirm} />
         {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-900/20 dark:text-rose-300">{error}</p>}
         <button
           type="submit"
@@ -79,6 +61,21 @@ export function ChangePasswordCard() {
           {saving ? "Updating…" : "Update password"}
         </button>
       </form>
+
+      <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-stroke pt-5 dark:border-dark-3">
+        <div>
+          <p className="text-sm font-medium text-dark dark:text-white">Active sessions</p>
+          <p className="text-sm text-muted">Signed in on a shared or lost device? Sign out everywhere except here.</p>
+        </div>
+        <button
+          type="button"
+          onClick={handleSignOutOthers}
+          disabled={signingOut}
+          className="h-10 rounded-lg border border-stroke px-4 text-sm font-medium text-dark hover:bg-gray-2 disabled:opacity-50 dark:border-dark-3 dark:text-white dark:hover:bg-dark-2"
+        >
+          {signingOut ? "Signing out…" : "Sign out other devices"}
+        </button>
+      </div>
       <Toast message={toast} />
     </section>
   );

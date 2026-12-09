@@ -15,7 +15,13 @@ const PRISMA_STATUS: Record<string, [number, string]> = {
   P2003: [HttpStatus.BAD_REQUEST, 'Referenced record does not exist'],
 };
 
-type Described = { status: number; message: string; details?: string[] };
+// code/requiredPlan let clients react to specific denials (PASSWORD_CHANGE_REQUIRED, PLAN_REQUIRED).
+type Described = { status: number; message: string; details?: string[]; code?: string; requiredPlan?: string };
+
+const stringField = (body: object, key: string) => {
+  const value = (body as Record<string, unknown>)[key];
+  return typeof value === 'string' ? value : undefined;
+};
 
 function describeHttp(exception: HttpException): Described {
   const status = exception.getStatus();
@@ -26,7 +32,10 @@ function describeHttp(exception: HttpException): Described {
     const details = raw.map(String);
     return { status, message: details[0] ?? exception.message, details };
   }
-  return { status, message: typeof raw === 'string' ? raw : exception.message };
+  const extra = typeof body === 'object' && body !== null
+    ? { code: stringField(body, 'code'), requiredPlan: stringField(body, 'requiredPlan') }
+    : {};
+  return { status, message: typeof raw === 'string' ? raw : exception.message, ...extra };
 }
 
 function describe(exception: unknown): Described {
@@ -47,7 +56,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
 
-    const { status, message, details } = describe(exception);
+    const { status, message, details, code, requiredPlan } = describe(exception);
 
     // Never send internal error text (SQL, file paths) to clients; log it server-side instead.
     if (status >= 500) {
@@ -60,6 +69,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
     response.status(status).json({
       error: message,
       ...(details && details.length > 1 && { details }),
+      ...(code && { code }),
+      ...(requiredPlan && { requiredPlan }),
       statusCode: status,
       path: request.url,
     });

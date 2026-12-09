@@ -9,6 +9,7 @@ const PUBLIC_PATHS = [
   "/login",
   "/register",
   "/forgot-password",
+  "/reset-password",
   "/features",
   "/pricing",
   "/changelog",
@@ -37,6 +38,14 @@ export default auth((req) => {
     const loginUrl = new URL("/login", req.url);
     loginUrl.searchParams.set("callbackUrl", pathname);
     return Response.redirect(loginUrl);
+  }
+
+  const mustChange = req.auth.user?.mustChangePassword === true;
+  if (mustChange && pathname !== "/change-password") {
+    return Response.redirect(new URL("/change-password", req.url));
+  }
+  if (!mustChange && pathname === "/change-password") {
+    return Response.redirect(new URL("/dashboard", req.url));
   }
 
   const access = checkRouteAccess(pathname, req.auth.user?.role, req.auth.user?.plan);

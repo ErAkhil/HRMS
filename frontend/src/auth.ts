@@ -56,7 +56,7 @@ async function retryWithBackoff<T>(
   throw lastError || new Error("Max retries exceeded");
 }
 
-async function refreshAccessToken(token: JWT): Promise<JWT> {
+async function refreshAccessToken(token: JWT): Promise<JWT | null> {
   const refreshToken = typeof token.refreshToken === "string" ? token.refreshToken : "";
   if (!refreshToken) {
     return { ...token, accessToken: "", accessTokenExpires: 0 };
@@ -97,6 +97,10 @@ async function refreshAccessToken(token: JWT): Promise<JWT> {
   } catch (error) {
     refreshInFlight.delete(refreshToken);
 
+    // 401 means the refresh token was revoked (password change, "sign out everywhere", deactivation):
+    // returning null clears the session cookie so the user lands on the login page.
+    if (error instanceof RefreshError && error.status === 401) return null;
+
     if (error instanceof RefreshError && error.status === 429) {
       return {
         ...token,
@@ -109,7 +113,13 @@ async function refreshAccessToken(token: JWT): Promise<JWT> {
   }
 }
 
-export const { handlers, auth, signIn, signOut } = NextAuth({
+function isTokenPair(value: unknown): value is { accessToken: string; refreshToken: string } {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return typeof v.accessToken === "string" && typeof v.refreshToken === "string";
+}
+
+export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
   ...authConfig,
   callbacks: {
     async signIn({ user, account }) {
@@ -125,7 +135,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           const data = await res.json() as {
             accessToken: string;
             refreshToken: string;
-            user: { id: string; email: string; role: UserRole; orgId: string; orgName: string; plan: Plan; employeeId: string | null; name: string | null; avatarUrl: string | null };
+            user: { id: string; email: string; role: UserRole; orgId: string; orgName: string; plan: Plan; employeeId: string | null; name: string | null; avatarUrl: string | null; mustChangePassword: boolean };
           };
           Object.assign(user, {
             id: data.user.id,
@@ -136,6 +146,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             orgName: data.user.orgName,
             plan: data.user.plan,
             employeeId: data.user.employeeId,
+            mustChangePassword: data.user.mustChangePassword,
             accessToken: data.accessToken,
             refreshToken: data.refreshToken,
           });
@@ -145,7 +156,21 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
       return true;
     },
-    async jwt({ token, user }) {
+    async jwt({ token, user, trigger, session }) {
+      // Only token pairs are accepted from update(): they are minted by the backend after a password
+      // change, and any forged value would simply fail backend verification.
+      if (trigger === "update") {
+        const tokens = (session as { tokens?: unknown } | undefined)?.tokens;
+        if (!isTokenPair(tokens)) return token;
+        return {
+          ...token,
+          accessToken: tokens.accessToken,
+          refreshToken: tokens.refreshToken,
+          accessTokenExpires: Date.now() + 14 * 60 * 1000,
+          mustChangePassword: false,
+        };
+      }
+
       if (user) {
         const u = user as {
           id: string;
@@ -155,6 +180,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           orgName: string;
           plan: Plan;
           employeeId: string | null;
+          mustChangePassword?: boolean;
           accessToken: string;
           refreshToken: string;
         };
@@ -166,6 +192,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           orgName: u.orgName,
           plan: u.plan,
           employeeId: u.employeeId,
+          mustChangePassword: u.mustChangePassword === true,
           accessToken: u.accessToken,
           refreshToken: u.refreshToken,
           accessTokenExpires: Date.now() + 14 * 60 * 1000,
@@ -190,6 +217,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         session.user.orgName = token.orgName;
         session.user.plan = token.plan;
         session.user.employeeId = token.employeeId;
+        session.user.mustChangePassword = token.mustChangePassword === true;
         session.accessToken = token.accessToken;
       }
       return session;
@@ -231,6 +259,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               employeeId: string | null;
               name: string | null;
               avatarUrl: string | null;
+              mustChangePassword: boolean;
             };
           };
 
@@ -244,6 +273,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             orgName: data.user.orgName,
             plan: data.user.plan,
             employeeId: data.user.employeeId,
+            mustChangePassword: data.user.mustChangePassword,
             accessToken: data.accessToken,
             refreshToken: data.refreshToken,
           };

@@ -1,18 +1,22 @@
-import { Controller, Post, Get, Body, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, Post, Get, Body, UseGuards, HttpCode, HttpStatus, Req } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import type { Request } from 'express';
 import { AuthService } from './auth.service';
+import { PasswordService } from './password.service';
 import { LoginDto } from './dto/login.dto';
 import { RefreshDto } from './dto/refresh.dto';
 import { RegisterOrgDto } from './dto/register-org.dto';
 import { GoogleSignInDto } from './dto/google-signin.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { CurrentUser } from './decorators/current-user.decorator';
+import { extractIp } from '../common/utils/extract-ip';
 import type { JwtPayload } from './types/jwt-payload.type';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private auth: AuthService) {}
+  constructor(private auth: AuthService, private passwords: PasswordService) {}
 
   // 10 login attempts per minute per IP
   @Post('login')
@@ -46,10 +50,33 @@ export class AuthController {
 
   @Post('change-password')
   @UseGuards(JwtAuthGuard)
-  @HttpCode(HttpStatus.NO_CONTENT)
+  @HttpCode(HttpStatus.OK)
   @Throttle({ default: { ttl: 60_000, limit: 5 } })
   changePassword(@Body() dto: ChangePasswordDto, @CurrentUser() user: JwtPayload) {
-    return this.auth.changePassword(user.sub, dto.currentPassword, dto.newPassword);
+    return this.passwords.changePassword(user.sub, dto.currentPassword, dto.newPassword);
+  }
+
+  @Post('logout-all')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  logoutAll(@CurrentUser() user: JwtPayload) {
+    return this.passwords.signOutOtherDevices(user.sub);
+  }
+
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  async forgotPassword(@Body() dto: ForgotPasswordDto, @Req() req: Request) {
+    await this.passwords.requestReset(dto.email, extractIp(req));
+    return { message: 'If an account exists for that email, a reset link has been sent.' };
+  }
+
+  @Post('reset-password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.passwords.resetWithToken(dto.token, dto.newPassword);
   }
 
   @Get('me')

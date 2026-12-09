@@ -17,7 +17,7 @@ export class AuthService {
   ) {}
 
   private buildPayload(
-    user: { id: string; email: string; role: JwtPayload['role']; orgId: string },
+    user: { id: string; email: string; role: JwtPayload['role']; orgId: string; tokenVersion: number },
     org: { name: string; plan: JwtPayload['plan'] },
     employeeId: string | null,
   ): JwtPayload {
@@ -29,7 +29,21 @@ export class AuthService {
       orgName: org.name,
       plan: org.plan,
       employeeId,
+      tv: user.tokenVersion,
     };
+  }
+
+  private tokensFor(payload: JwtPayload) {
+    return { accessToken: this.signAccess(payload), refreshToken: this.signRefresh(payload) };
+  }
+
+  async issueTokens(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { org: { select: { name: true, plan: true } }, employee: { select: { id: true } } },
+    });
+    if (!user?.isActive) throw new UnauthorizedException();
+    return this.tokensFor(this.buildPayload(user, user.org, user.employee?.id ?? null));
   }
 
   async login(email: string, password: string) {
@@ -54,8 +68,7 @@ export class AuthService {
     const payload = this.buildPayload(user, user.org, user.employee?.id ?? null);
 
     return {
-      accessToken: this.signAccess(payload),
-      refreshToken: this.signRefresh(payload),
+      ...this.tokensFor(payload),
       user: {
         id: user.id,
         email: user.email,
@@ -66,34 +79,27 @@ export class AuthService {
         employeeId: user.employee?.id ?? null,
         name: user.employee ? `${user.employee.firstName} ${user.employee.lastName}` : null,
         avatarUrl: user.employee?.avatarUrl ?? null,
+        mustChangePassword: user.mustChangePassword,
       },
     };
   }
 
   async refresh(refreshToken: string) {
+    let payload: JwtPayload;
     try {
-      const secret = this.config.get<string>('JWT_REFRESH_SECRET');
-      const payload = this.jwt.verify<JwtPayload>(refreshToken, { secret });
-
-      const user = await this.prisma.user.findUnique({
-        where: { id: payload.sub },
-        include: {
-          org: { select: { name: true, plan: true } },
-          employee: { select: { id: true } },
-        },
-      });
-
-      if (!user?.isActive) throw new UnauthorizedException();
-
-      const newPayload = this.buildPayload(user, user.org, user.employee?.id ?? null);
-
-      return {
-        accessToken: this.signAccess(newPayload),
-        refreshToken: this.signRefresh(newPayload),
-      };
+      payload = this.jwt.verify<JwtPayload>(refreshToken, { secret: this.config.get<string>('JWT_REFRESH_SECRET') });
     } catch {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      include: { org: { select: { name: true, plan: true } }, employee: { select: { id: true } } },
+    });
+    if (!user?.isActive || (payload.tv ?? 0) !== user.tokenVersion) {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+    return this.tokensFor(this.buildPayload(user, user.org, user.employee?.id ?? null));
   }
 
   async getMe(userId: string) {
@@ -138,8 +144,7 @@ export class AuthService {
     const payload = this.buildPayload(user, user.org, user.employee?.id ?? null);
 
     return {
-      accessToken: this.signAccess(payload),
-      refreshToken: this.signRefresh(payload),
+      ...this.tokensFor(payload),
       user: {
         id: user.id,
         email: user.email,
@@ -150,6 +155,7 @@ export class AuthService {
         employeeId: user.employee?.id ?? null,
         name: user.employee ? `${user.employee.firstName} ${user.employee.lastName}` : null,
         avatarUrl: user.employee?.avatarUrl ?? null,
+        mustChangePassword: user.mustChangePassword,
       },
     };
   }
@@ -207,8 +213,7 @@ export class AuthService {
     const payload = this.buildPayload(result.user, result.org, result.employee.id);
 
     return {
-      accessToken: this.signAccess(payload),
-      refreshToken: this.signRefresh(payload),
+      ...this.tokensFor(payload),
       user: {
         id: result.user.id,
         email: result.user.email,
@@ -219,27 +224,9 @@ export class AuthService {
         employeeId: result.employee.id,
         name: `${result.employee.firstName} ${result.employee.lastName}`,
         avatarUrl: null,
+        mustChangePassword: false,
       },
     };
-  }
-
-  async changePassword(userId: string, currentPassword: string, newPassword: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user?.isActive) throw new UnauthorizedException('Invalid credentials');
-
-    const valid = await bcrypt.compare(currentPassword, user.passwordHash);
-    if (!valid) throw new BadRequestException('Current password is incorrect');
-    if (currentPassword === newPassword) {
-      throw new BadRequestException('New password must be different from the current one');
-    }
-
-    const strength = validatePasswordStrength(newPassword);
-    if (!strength.isValid) throw new BadRequestException(strength.errors.join('. '));
-
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { passwordHash: await bcrypt.hash(newPassword, 12) },
-    });
   }
 
   private signAccess(payload: JwtPayload) {
