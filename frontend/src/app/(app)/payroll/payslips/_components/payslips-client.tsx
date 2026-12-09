@@ -4,19 +4,12 @@ import { useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import Link from "next/link";
+import { buildPayslipHtml, fmt } from "./payslip-print";
 
 const MONTH_NAMES = [
   "", "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
 ];
-
-function fmt(val: number) {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0,
-  }).format(val);
-}
 
 export interface PayslipData {
   id: string;
@@ -38,9 +31,11 @@ export interface PayslipData {
 
 interface PayslipsClientProps {
   payslips: PayslipData[];
+  orgName: string;
+  employeeName: string;
 }
 
-export function PayslipsClient({ payslips }: PayslipsClientProps) {
+export function PayslipsClient({ payslips, orgName, employeeName }: Readonly<PayslipsClientProps>) {
   const { toast, setToast } = useToast();
 
   const monthLabels = payslips.map(
@@ -51,10 +46,13 @@ export function PayslipsClient({ payslips }: PayslipsClientProps) {
 
   const active = payslips[activeIdx];
 
-  // YTD totals
-  const ytdGross = payslips.reduce((sum, p) => sum + p.grossPay, 0);
-  const ytdNet = payslips.reduce((sum, p) => sum + p.netPay, 0);
-  const ytdTax = payslips.reduce((sum, p) => sum + p.taxDeduction, 0);
+  const ytd = active
+    ? payslips.filter((p) => p.payrollRun.year === active.payrollRun.year && p.payrollRun.month <= active.payrollRun.month)
+    : [];
+  const ytdGross = ytd.reduce((sum, p) => sum + p.grossPay, 0);
+  const ytdNet = ytd.reduce((sum, p) => sum + p.netPay, 0);
+  const ytdTax = ytd.reduce((sum, p) => sum + p.taxDeduction, 0);
+  const ytdLabel = active ? `YTD ${active.payrollRun.year}` : "YTD";
 
   if (payslips.length === 0) {
     return (
@@ -93,15 +91,15 @@ export function PayslipsClient({ payslips }: PayslipsClientProps) {
         {/* YTD summary */}
         <div className="flex items-center gap-6 text-right">
           <div>
-            <p className="text-muted">YTD Gross</p>
+            <p className="text-muted">{ytdLabel} Gross</p>
             <p className="text-sm font-bold text-dark dark:text-white">{fmt(ytdGross)}</p>
           </div>
           <div>
-            <p className="text-muted">YTD Net</p>
+            <p className="text-muted">{ytdLabel} Net</p>
             <p className="text-sm font-bold text-emerald-600 dark:text-emerald">{fmt(ytdNet)}</p>
           </div>
           <div>
-            <p className="text-muted">YTD Tax</p>
+            <p className="text-muted">{ytdLabel} Tax</p>
             <p className="text-sm font-bold text-rose-600 dark:text-rose">{fmt(ytdTax)}</p>
           </div>
         </div>
@@ -139,8 +137,8 @@ export function PayslipsClient({ payslips }: PayslipsClientProps) {
             <div className="divider bg-gray-1 p-6 dark:bg-dark-3">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <h2 className="text-lg font-bold text-dark dark:text-white">Your Organisation</h2>
-                  <p className="text-muted">Payroll document</p>
+                  <h2 className="text-lg font-bold text-dark dark:text-white">{orgName}</h2>
+                  <p className="text-muted">{employeeName}</p>
                 </div>
                 <div className="text-right">
                   <p className="text-body-medium">PAYSLIP</p>
@@ -249,7 +247,6 @@ export function PayslipsClient({ payslips }: PayslipsClientProps) {
                     <p className="text-body-medium">
                       {MONTH_NAMES[active.payrollRun.month]} {active.payrollRun.year}
                     </p>
-                    <p className="text-muted mt-1">Mode: Bank Transfer</p>
                   </div>
                 </div>
               </div>
@@ -259,23 +256,14 @@ export function PayslipsClient({ payslips }: PayslipsClientProps) {
                 <button
                   onClick={() => {
                     const period = `${MONTH_NAMES[active.payrollRun.month]} ${active.payrollRun.year}`;
-                    const html = `<!DOCTYPE html><html><head><title>Payslip – ${period}</title>
-<style>body{font-family:Arial,sans-serif;padding:32px;color:#111}h1{font-size:20px;margin:0}p{margin:4px 0;color:#555;font-size:13px}table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}th{text-align:left;background:#f3f4f6;padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.05em}td{padding:8px 10px;border-bottom:1px solid #e5e7eb}.tr{font-weight:700;background:#f9fafb}.net{background:#eff6ff;padding:16px;border-radius:8px;border:2px solid #4f46e5;margin-top:16px;display:flex;justify-content:space-between}.amt{font-size:24px;font-weight:700}@media print{body{padding:16px}}</style></head><body>
-<h1>Payslip</h1><p>${period}</p><p>Status: ${active.payrollRun.status}</p>
-<table><tr><th>Earnings</th><th style="text-align:right">Amount</th></tr>
-<tr><td>Basic Salary</td><td style="text-align:right">${fmt(active.basicSalary)}</td></tr>
-<tr><td>HRA</td><td style="text-align:right">${fmt(active.hra)}</td></tr>
-<tr><td>Allowances</td><td style="text-align:right">${fmt(active.allowances)}</td></tr>
-<tr class="tr"><td>Gross Earnings</td><td style="text-align:right">${fmt(active.grossPay)}</td></tr></table>
-<table style="margin-top:16px"><tr><th>Deductions</th><th style="text-align:right">Amount</th></tr>
-<tr><td>Provident Fund</td><td style="text-align:right">${fmt(active.pfDeduction)}</td></tr>
-<tr><td>Income Tax (TDS)</td><td style="text-align:right">${fmt(active.taxDeduction)}</td></tr>
-${active.otherDeductions > 0 ? `<tr><td>Other Deductions</td><td style="text-align:right">${fmt(active.otherDeductions)}</td></tr>` : ""}
-<tr class="tr"><td>Total Deductions</td><td style="text-align:right">${fmt(active.taxDeduction + active.pfDeduction + active.otherDeductions)}</td></tr></table>
-<div class="net"><div><p>Net Pay (Take Home)</p><div class="amt">${fmt(active.netPay)}</div></div><div style="text-align:right"><p>Pay Period</p><p>${period}</p></div></div>
-<script>window.onload=()=>{window.print()}</script></body></html>`;
+                    const html = buildPayslipHtml(active, period, orgName, employeeName);
                     const w = window.open("", "_blank");
-                    if (w) { w.document.write(html); w.document.close(); }
+                    if (!w) {
+                      setToast("Allow pop-ups for this site to download the payslip");
+                      return;
+                    }
+                    w.document.write(html);
+                    w.document.close();
                   }}
                   className="btn-primary flex items-center gap-2"
                 >

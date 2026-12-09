@@ -1,6 +1,6 @@
-import { IsEmail } from 'class-validator';
+import { IsJWT } from 'class-validator';
 
 export class GoogleSignInDto {
-  @IsEmail()
-  email: string;
+  @IsJWT()
+  idToken: string;
 }

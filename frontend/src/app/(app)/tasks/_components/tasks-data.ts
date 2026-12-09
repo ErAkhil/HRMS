@@ -8,7 +8,8 @@ export interface Task {
   projectColor: string;
   priority: Priority;
   dueDate: string;
-  avatar: string;
+  avatar: string | null;
+  assigneeName: string | null;
   group: TaskGroup;
   completed?: boolean;
 }

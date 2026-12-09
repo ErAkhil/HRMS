@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
-import { enrollInCourse, updateCourseProgress } from "@/lib/actions/learning";
+import { enrollInCourse } from "@/lib/actions/learning";
 import { useRouter } from "next/navigation";
 
 type Enrollment = {
@@ -165,19 +165,10 @@ export function LearningPageClient({ enrollments, certifications, allCourses, st
                         </div>
                       </div>
                       <button
-                        onClick={async () => {
-                          try {
-                            if (enrollment.progress < 100) {
-                              await updateCourseProgress(enrollment.id, Math.min(100, enrollment.progress + 10));
-                            }
-                            router.push("/learning/courses");
-                          } catch {
-                            setToast("Failed to update progress");
-                          }
-                        }}
+                        onClick={() => router.push("/learning/courses")}
                         className="shrink-0 rounded-lg bg-primary-600 px-3 py-1 text-xs font-semibold text-white hover:bg-primary-700"
                       >
-                        {enrollment.progress >= 90 ? "Finish" : "Resume"}
+                        Update progress
                       </button>
                     </div>
                   ))}

@@ -5,6 +5,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { CreateOnboardingDto } from './dto/create-onboarding.dto';
+import { InitiateOffboardingDto } from './dto/initiate-offboarding.dto';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Controller('onboarding')
@@ -33,7 +34,7 @@ export class OnboardingController {
   @Post('offboarding')
   @Roles('SUPER_ADMIN', 'HR_ADMIN', 'MANAGER')
   initiateOffboarding(
-    @Body() dto: { employeeId: string; lastWorkingDay: string; reason?: string },
+    @Body() dto: InitiateOffboardingDto,
     @CurrentUser() user: JwtPayload,
   ) {
     return this.onboarding.initiateOffboarding(dto, user);
@@ -59,7 +60,7 @@ export class OnboardingController {
 
   @Post()
   @Roles('SUPER_ADMIN', 'HR_ADMIN', 'MANAGER')
-  createOrUpdate(@Body() dto: CreateOnboardingDto) {
-    return this.onboarding.createOrUpdate(dto);
+  createOrUpdate(@Body() dto: CreateOnboardingDto, @CurrentUser() user: JwtPayload) {
+    return this.onboarding.createOrUpdate(dto, user);
   }
 }

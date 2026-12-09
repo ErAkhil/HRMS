@@ -78,12 +78,12 @@ export function CoursesClient({ courses, stats }: Readonly<{ courses: Course[]; 
     });
   }
 
-  function handleContinue(course: Course) {
-    if (!course.enrollmentId) return;
+  function handleProgress(course: Course, newProgress: number) {
+    const { enrollmentId } = course;
+    if (!enrollmentId || newProgress <= course.progress) return;
     startTransition(async () => {
       try {
-        const newProgress = Math.min(100, course.progress + 10);
-        await updateCourseProgress(course.enrollmentId!, newProgress);
+        await updateCourseProgress(enrollmentId, newProgress);
         setToast(newProgress >= 100 ? `"${course.title}" marked as complete!` : `Progress updated to ${newProgress}%`);
         router.refresh();
       } catch {
@@ -180,13 +180,29 @@ export function CoursesClient({ courses, stats }: Readonly<{ courses: Course[]; 
                     </div>
                   </div>
                 )}
-                <button
-                  onClick={() => course.isEnrolled ? handleContinue(course) : handleEnroll(course.id, course.title)}
-                  disabled={course.progress >= 100}
-                  className={`w-full py-1.5 ${course.isEnrolled ? "btn-primary disabled:opacity-60" : "btn-secondary"}`}
-                >
-                  {course.isEnrolled ? (course.progress >= 100 ? "Completed ✓" : "Continue") : "Enroll"}
-                </button>
+                {!course.isEnrolled && (
+                  <button onClick={() => handleEnroll(course.id, course.title)} className="btn-secondary w-full py-1.5">
+                    Enroll
+                  </button>
+                )}
+                {course.isEnrolled && course.progress >= 100 && (
+                  <p className="py-1.5 text-center text-sm font-semibold text-emerald-600 dark:text-emerald-400">Completed ✓</p>
+                )}
+                {course.isEnrolled && course.progress < 100 && (
+                  <label className="flex items-center gap-2 text-xs text-muted">
+                    <span className="shrink-0">My progress</span>
+                    <select
+                      value={course.progress}
+                      onChange={(e) => handleProgress(course, Number(e.target.value))}
+                      className="input-field h-8 flex-1 py-0 text-xs"
+                    >
+                      <option value={course.progress}>{course.progress}%</option>
+                      {[25, 50, 75, 100].filter((p) => p > course.progress).map((p) => (
+                        <option key={p} value={p}>{p === 100 ? "Completed (100%)" : `${p}%`}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </div>
             </div>
           ))}

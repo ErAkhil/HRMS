@@ -6,6 +6,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { CreateTaskDto } from './dto/create-task.dto';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateTaskStatusDto } from './dto/update-task-status.dto';
+import { UpdateTaskDto } from './dto/update-task.dto';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Controller('tasks')
@@ -46,7 +47,7 @@ export class TasksController {
   @Patch(':id')
   updateTask(
     @Param('id') id: string,
-    @Body() body: { title?: string; priority?: string; dueDate?: string | null },
+    @Body() body: UpdateTaskDto,
     @CurrentUser() user: JwtPayload,
   ) {
     return this.tasks.updateTask(id, body, user);

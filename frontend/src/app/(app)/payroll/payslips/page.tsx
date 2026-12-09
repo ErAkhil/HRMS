@@ -1,7 +1,11 @@
 import { getMyPayslips } from "@/lib/actions/payroll";
+import { requireAuth } from "@/lib/session";
 import { PayslipsClient, type PayslipData } from "./_components/payslips-client";
 
+export const metadata = { title: "Payslips" };
+
 export default async function PayslipsPage() {
+  const user = await requireAuth();
   let rawPayslips: Awaited<ReturnType<typeof getMyPayslips>> = [];
 
   try {
@@ -28,5 +32,5 @@ export default async function PayslipsPage() {
     createdAt: p.createdAt,
   }));
 
-  return <PayslipsClient payslips={payslips} />;
+  return <PayslipsClient payslips={payslips} orgName={user.orgName} employeeName={user.name ?? ""} />;
 }

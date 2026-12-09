@@ -114,20 +114,23 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   callbacks: {
     async signIn({ user, account }) {
       if (account?.provider === "google") {
+        if (!account.id_token) return "/login?error=GoogleSignInFailed";
         try {
           const res = await fetch(`${API}/auth/google-signin`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email: user.email }),
+            body: JSON.stringify({ idToken: account.id_token }),
           });
           if (!res.ok) return "/login?error=GoogleAccountNotFound";
           const data = await res.json() as {
             accessToken: string;
             refreshToken: string;
-            user: { id: string; email: string; role: UserRole; orgId: string; orgName: string; plan: Plan; employeeId: string | null };
+            user: { id: string; email: string; role: UserRole; orgId: string; orgName: string; plan: Plan; employeeId: string | null; name: string | null; avatarUrl: string | null };
           };
           Object.assign(user, {
             id: data.user.id,
+            name: data.user.name ?? user.name,
+            image: data.user.avatarUrl ?? user.image,
             role: data.user.role,
             orgId: data.user.orgId,
             orgName: data.user.orgName,
@@ -226,12 +229,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               orgName: string;
               plan: Plan;
               employeeId: string | null;
+              name: string | null;
+              avatarUrl: string | null;
             };
           };
 
           return {
             id: data.user.id,
             email: data.user.email,
+            name: data.user.name,
+            image: data.user.avatarUrl,
             role: data.user.role,
             orgId: data.user.orgId,
             orgName: data.user.orgName,

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
@@ -24,6 +25,11 @@ const DEPT_COLORS = [
 ];
 
 export function LeadershipDashboardClient({ data, orgName }: Readonly<{ data: LeadershipData; orgName: string }>) {
+  // Rendered after mount: a server-rendered clock never matches the browser and the zone is the viewer's.
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  useEffect(() => {
+    setUpdatedAt(new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", timeZoneName: "short" }));
+  }, []);
   const { toast, setToast } = useToast();
 
   const done = data.taskMap["DONE"] ?? 0;
@@ -42,7 +48,7 @@ export function LeadershipDashboardClient({ data, orgName }: Readonly<{ data: Le
           <div className="flex-1">
             <h1 className="page-title text-white">{orgName} · Executive Overview</h1>
             <p className="mt-0.5 text-sm text-white/70">
-              {new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" })} · Q2 Performance
+              {new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" })} · Q{Math.floor(new Date().getMonth() / 3) + 1} Performance
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               <span className="rounded-lg bg-white/10 px-4 py-2 text-sm font-medium text-white">
@@ -63,7 +69,7 @@ export function LeadershipDashboardClient({ data, orgName }: Readonly<{ data: Le
           </div>
           <div className="flex flex-col items-end gap-3">
             <p className="text-xs text-white/50">
-              Last updated: {new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })} IST
+              {updatedAt && <>Last updated: {updatedAt}</>}
             </p>
             <button
               onClick={() => {

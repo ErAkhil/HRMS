@@ -28,7 +28,7 @@ function OrgLevel({ nodes, isRoot = false }: { nodes: OrgNodeTree[]; isRoot?: bo
         <div key={node.id} className="flex flex-col items-center">
           <OrgNode
             id={node.id}
-            avatar={node.avatarUrl ?? "/images/user/default-avatar.png"}
+            avatar={node.avatarUrl ?? null}
             name={`${node.firstName} ${node.lastName}`}
             title={node.title}
             department={node.department?.name}

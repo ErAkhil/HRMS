@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useMemo, useState, useCallback } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
+import { timeOfDayGreeting } from "@/lib/greeting";
 import { useSocket } from "@/hooks/use-socket";
 import type { AttendanceStatusChangePayload } from "@/lib/attendance-live";
 
@@ -127,8 +128,9 @@ function DashboardHeader({
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div className="flex flex-col gap-3">
           <div>
-            <h1 className="page-title text-white">Good morning, {userName} 👋</h1>
-            <p className="text-sm text-white/70 mt-0.5">
+            {/* Server and browser clocks/timezones can differ; the browser's value is the correct one. */}
+            <h1 className="page-title text-white" suppressHydrationWarning>{timeOfDayGreeting()}, {userName} 👋</h1>
+            <p className="text-sm text-white/70 mt-0.5" suppressHydrationWarning>
               {new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}
               &nbsp;|&nbsp;{teamSize} reports
             </p>

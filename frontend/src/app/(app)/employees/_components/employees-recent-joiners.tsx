@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { Avatar } from "@/components/ui/avatar";
 import Link from "next/link";
 
 interface Joiner {
@@ -40,7 +40,7 @@ export function EmployeesRecentJoiners({ newJoiners, deptBadgeColor }: Readonly<
             const badgeColor = deptBadgeColor[dept] ?? "bg-primary-50 text-primary-600";
             return (
               <div key={emp.id} className="flex items-center gap-3">
-                <Image src={emp.avatarUrl ?? "/images/user/user-03.png"} alt={fullName} width={36} height={36} className="h-9 w-9 rounded-full object-cover" />
+                <Avatar src={emp.avatarUrl} name={fullName} size={36} className="h-9 w-9" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <p className="truncate text-sm font-medium text-dark dark:text-white">{fullName}</p>
@@ -51,7 +51,7 @@ export function EmployeesRecentJoiners({ newJoiners, deptBadgeColor }: Readonly<
                     <span className="text-xs text-dark-5 dark:text-dark-6">· {da}d ago</span>
                   </div>
                 </div>
-                <Link href="/employees/profile" className="shrink-0 text-xs font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400">
+                <Link href={`/employees/profile?id=${emp.id}`} className="shrink-0 text-xs font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400">
                   View
                 </Link>
               </div>

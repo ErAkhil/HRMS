@@ -1,7 +1,14 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { CreateOnboardingDto } from './dto/create-onboarding.dto';
+import type { InitiateOffboardingDto } from './dto/initiate-offboarding.dto';
+
+function startOfToday() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
 
 const DEFAULT_TASKS = [
   { id: 1, title: 'IT Setup & Equipment', done: false },
@@ -112,7 +119,7 @@ export class OnboardingService {
     const employees = await this.prisma.employee.findMany({
       where: {
         orgId: user.orgId,
-        isActive: false,
+        exitReason: { not: null },
         endDate: { not: null, gte: cutoff },
       },
       include: { department: { select: { name: true } } },
@@ -133,34 +140,38 @@ export class OnboardingService {
     }));
   }
 
-  async initiateOffboarding(
-    dto: { employeeId: string; lastWorkingDay: string; reason?: string },
-    user: JwtPayload,
-  ) {
-    await this.prisma.employee.updateMany({
-      where: { id: dto.employeeId, orgId: user.orgId },
-      data: {
-        isActive: false,
-        endDate: new Date(dto.lastWorkingDay),
-        exitReason: dto.reason || 'Resignation',
-      },
+  async initiateOffboarding(dto: InitiateOffboardingDto, user: JwtPayload) {
+    if (dto.employeeId === user.employeeId) throw new BadRequestException('You cannot offboard yourself');
+    const employee = await this.prisma.employee.findFirst({
+      where: { id: dto.employeeId, orgId: user.orgId, isActive: true },
+      select: { id: true, userId: true, exitReason: true },
     });
+    if (!employee) throw new NotFoundException('Active employee not found');
+    if (employee.exitReason) throw new BadRequestException('This employee is already being offboarded');
+
+    const lastDay = new Date(dto.lastWorkingDay);
+    await this.prisma.employee.update({
+      where: { id: employee.id },
+      data: { endDate: lastDay, exitReason: dto.reason || 'Resignation' },
+    });
+    // They keep access through their last working day; the nightly job deactivates future exits.
+    if (lastDay < startOfToday()) await this.deactivateEmployees([employee.id]);
     return { success: true };
   }
 
   async sendOffboardingReminder(employeeId: string, user: JwtPayload) {
     const employee = await this.prisma.employee.findFirst({
-      where: { id: employeeId, orgId: user.orgId, isActive: false },
+      where: { id: employeeId, orgId: user.orgId, exitReason: { not: null } },
       select: { firstName: true, lastName: true },
     });
-    if (!employee) return { success: false };
+    if (!employee) throw new NotFoundException('Offboarding record not found');
     // Records the reminder intent; email delivery requires external mail service
     return { success: true, name: `${employee.firstName} ${employee.lastName}` };
   }
 
   async getActiveEmployees(user: JwtPayload) {
     return this.prisma.employee.findMany({
-      where: { orgId: user.orgId, isActive: true },
+      where: { orgId: user.orgId, isActive: true, exitReason: null },
       select: { id: true, firstName: true, lastName: true, title: true },
       orderBy: { firstName: 'asc' },
     });
@@ -177,7 +188,7 @@ export class OnboardingService {
       this.prisma.employee.count({
         where: {
           orgId: user.orgId,
-          isActive: false,
+          exitReason: { not: null },
           endDate: { gte: monthStart, lte: monthEnd },
         },
       }),
@@ -194,7 +205,27 @@ export class OnboardingService {
     };
   }
 
-  async createOrUpdate(dto: CreateOnboardingDto) {
+  /** Deactivates employees whose last working day has passed, together with their login. */
+  async deactivateExpiredExits() {
+    const due = await this.prisma.employee.findMany({
+      where: { isActive: true, exitReason: { not: null }, endDate: { lt: startOfToday() } },
+      select: { id: true },
+    });
+    if (due.length) await this.deactivateEmployees(due.map((e) => e.id));
+    return due.length;
+  }
+
+  private async deactivateEmployees(ids: string[]) {
+    const rows = await this.prisma.employee.findMany({ where: { id: { in: ids } }, select: { userId: true } });
+    await this.prisma.$transaction([
+      this.prisma.employee.updateMany({ where: { id: { in: ids } }, data: { isActive: false } }),
+      this.prisma.user.updateMany({ where: { id: { in: rows.map((r) => r.userId) } }, data: { isActive: false } }),
+    ]);
+  }
+
+  async createOrUpdate(dto: CreateOnboardingDto, user: JwtPayload) {
+    const target = await this.prisma.employee.findFirst({ where: { id: dto.employeeId, orgId: user.orgId }, select: { id: true } });
+    if (!target) throw new NotFoundException('Employee not found');
     const existing = await this.prisma.onboardingRecord.findFirst({
       where: { employeeId: dto.employeeId },
       select: { id: true },

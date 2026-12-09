@@ -8,8 +8,8 @@ self.addEventListener("push", (event) => {
   const title = data.title ?? "Monja HRMS";
   const options = {
     body: data.body,
-    icon: "/images/logo.png",
-    badge: "/images/badge.png",
+    icon: "/images/logo/logo-icon.svg",
+    badge: "/images/logo/logo-icon.svg",
     tag: data.tag ?? "notification",
     requireInteraction: data.requireInteraction ?? false,
     data: data.data ?? {},
@@ -64,8 +64,8 @@ self.addEventListener("sync", (event) => {
           notifications.forEach((notif) => {
             self.registration.showNotification(notif.title, {
               body: notif.body,
-              icon: notif.icon || "/images/logo.png",
-              badge: notif.badge || "/images/badge.png",
+              icon: notif.icon || "/images/logo/logo-icon.svg",
+              badge: notif.badge || "/images/logo/logo-icon.svg",
               tag: notif.tag,
               data: notif.data,
             });

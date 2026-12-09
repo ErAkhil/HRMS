@@ -1,8 +1,9 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { CreateGoalDto } from './dto/create-goal.dto';
 import type { CreateReviewCycleDto } from './dto/create-review-cycle.dto';
+import type { ScheduleSelfReviewDto } from './dto/schedule-self-review.dto';
 
 @Injectable()
 export class PerformanceService {
@@ -35,13 +36,14 @@ export class PerformanceService {
 
   async updateGoalProgress(goalId: string, progress: number, user: JwtPayload) {
     if (!user.employeeId) throw new BadRequestException('No employee profile');
-    await this.prisma.goal.updateMany({
+    const { count } = await this.prisma.goal.updateMany({
       where: { id: goalId, employeeId: user.employeeId },
       data: {
         progress,
         status: progress >= 100 ? 'COMPLETED' : progress > 0 ? 'IN_PROGRESS' : 'NOT_STARTED',
       },
     });
+    if (count === 0) throw new NotFoundException('Goal not found');
     return { success: true };
   }
 
@@ -66,7 +68,7 @@ export class PerformanceService {
     return { created: count };
   }
 
-  async scheduleSelfReview(dto: { type: string; period: string; notes?: string }, user: JwtPayload) {
+  async scheduleSelfReview(dto: ScheduleSelfReviewDto, user: JwtPayload) {
     if (!user.employeeId) throw new BadRequestException('No employee profile');
 
     const employee = await this.prisma.employee.findUnique({

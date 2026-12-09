@@ -15,9 +15,7 @@ interface Props {
   onInputChange: (v: string) => void;
   onSend: () => void;
   onCall: (type: "audio" | "video") => void;
-  onSearch: () => void;
-  onEmoji: () => void;
-  onAttach: () => void;
+  onEmoji: (emoji: string) => void;
   onStartDm?: (userId: string, name: string) => void;
   onCallUser?: (userId: string, name: string, type: "audio" | "video") => void;
 }
@@ -36,7 +34,7 @@ function isAreaEmpty(mode: "channel" | "dm", channel: ChannelItem | null, conver
 }
 
 export function DmChatArea(props: Readonly<Props>) {
-  const { mode, channel, conversation, messages, input, onInputChange, onSend, onCall, onSearch, onEmoji, onAttach, onStartDm, onCallUser } = props;
+  const { mode, channel, conversation, messages, input, onInputChange, onSend, onCall, onEmoji, onStartDm, onCallUser } = props;
 
   const inputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -68,9 +66,7 @@ export function DmChatArea(props: Readonly<Props>) {
       input={input}
       onInputChange={onInputChange}
       onCall={onCall}
-      onSearch={onSearch}
       onEmoji={onEmoji}
-      onAttach={onAttach}
       onSend={onSend}
       onStartDm={onStartDm}
       onCallUser={onCallUser}

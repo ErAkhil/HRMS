@@ -6,15 +6,13 @@ interface ChatHeaderProps {
   headerSub: string;
   headerAvatar?: string | null;
   onCall: (type: "audio" | "video") => void;
-  onSearch: () => void;
-  onSearchFocus: () => void;
 }
 
 function getInitials(name: string) {
   return name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2);
 }
 
-export function ChatHeader({ mode, headerName, headerSub, headerAvatar, onCall, onSearch, onSearchFocus }: Readonly<ChatHeaderProps>) {
+export function ChatHeader({ mode, headerName, headerSub, headerAvatar, onCall }: Readonly<ChatHeaderProps>) {
   return (
     <div className="flex items-center justify-between border-b border-gray-3 bg-white px-5 py-3 dark:border-dark-3 dark:bg-dark-2">
       <div className="flex items-center gap-3">
@@ -39,11 +37,6 @@ export function ChatHeader({ mode, headerName, headerSub, headerAvatar, onCall, 
         <button aria-label="Video call" onClick={() => onCall("video")} className="flex size-8 items-center justify-center rounded-lg text-dark-5 hover:bg-gray-2 dark:text-dark-6 dark:hover:bg-dark-3">
           <svg className="size-4.5" viewBox="0 0 24 24" fill="none">
             <path d="M15.75 10.5l4.72-4.72a.75.75 0 011.28.53v11.38a.75.75 0 01-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25h-9A2.25 2.25 0 002.25 7.5v9a2.25 2.25 0 002.25 2.25z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
-        <button aria-label="Search" onClick={() => { onSearchFocus(); onSearch(); }} className="flex size-8 items-center justify-center rounded-lg text-dark-5 hover:bg-gray-2 dark:text-dark-6 dark:hover:bg-dark-3">
-          <svg className="size-4.5" viewBox="0 0 24 24" fill="none">
-            <path d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </button>
       </div>

@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { Avatar } from "@/components/ui/avatar";
 
 export interface ExitTask {
   label: string;
@@ -56,7 +56,7 @@ interface Props {
 
 export function OffboardingCard({ ob, onViewDetails, onSendReminder }: Readonly<Props>) {
   const doneCount = ob.tasks.filter((t) => t.done).length;
-  const progress = Math.round((doneCount / ob.tasks.length) * 100);
+  const progress = ob.tasks.length ? Math.round((doneCount / ob.tasks.length) * 100) : 0;
   const progressColor =
     progress === 100 ? "bg-emerald-500" : progress >= 50 ? "bg-sky-500" : progress >= 25 ? "bg-amber-400" : "bg-rose-500";
 
@@ -64,13 +64,7 @@ export function OffboardingCard({ ob, onViewDetails, onSendReminder }: Readonly<
     <div className="card-p space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Image
-            src={ob.avatarUrl ?? "/images/user/default-avatar.png"}
-            alt={ob.name}
-            width={44}
-            height={44}
-            className="rounded-full object-cover"
-          />
+          <Avatar src={ob.avatarUrl} name={ob.name} size={44} />
           <div>
             <p className="text-body-medium font-semibold">{ob.name}</p>
             <p className="text-muted">{ob.role}</p>

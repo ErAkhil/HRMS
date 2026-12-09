@@ -7,7 +7,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
-import type { CreateDepartmentDto } from './dto/create-department.dto';
+import type { CreateDepartmentDto, UpdateDepartmentDto } from './dto/create-department.dto';
 
 const DEFAULT_COLOR = '#6366F1';
 
@@ -114,13 +114,13 @@ export class DepartmentsService {
     return dept;
   }
 
-  async update(id: string, dto: CreateDepartmentDto, user: JwtPayload, ipAddress: string) {
+  async update(id: string, dto: UpdateDepartmentDto, user: JwtPayload, ipAddress: string) {
     const current = await this.prisma.department.findFirst({
       where: { id, orgId: user.orgId },
     });
     if (!current) throw new NotFoundException('Department not found');
 
-    if (dto.name !== current.name) {
+    if (dto.name !== undefined && dto.name !== current.name) {
       const conflict = await this.prisma.department.findFirst({
         where: { name: dto.name, orgId: user.orgId, id: { not: id } },
       });
@@ -137,10 +137,11 @@ export class DepartmentsService {
     const dept = await this.prisma.department.update({
       where: { id },
       data: {
-        name: dto.name,
-        description: dto.description ?? null,
-        color: dto.color ?? DEFAULT_COLOR,
-        headId: dto.headId ?? null,
+        ...(dto.name !== undefined && { name: dto.name }),
+        ...(dto.description !== undefined && { description: dto.description || null }),
+        ...(dto.color !== undefined && { color: dto.color || DEFAULT_COLOR }),
+        // Empty string is the explicit "remove head" signal from the edit form.
+        ...(dto.headId !== undefined && { headId: dto.headId || null }),
       },
     });
 

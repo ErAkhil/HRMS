@@ -19,7 +19,7 @@ function mapCandidatesByStage(candidates: Awaited<ReturnType<typeof getCandidate
       .map((candidate): CandidateCard => ({
         id: candidate.id,
         name: candidate.name,
-        avatar: "/images/user/user-03.png",
+        avatar: null,
         currentRole: candidate.email,
         appliedFor: candidate.jobTitle ?? "Unknown Position",
         stageInfo: `Applied ${new Date(candidate.appliedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`,

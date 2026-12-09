@@ -1,10 +1,11 @@
 interface Props {
   email: string;
   password: string;
+  title?: string;
   onDone: () => void;
 }
 
-export function TempPasswordModal({ email, password, onDone }: Readonly<Props>) {
+export function TempPasswordModal({ email, password, title = "Employee Created", onDone }: Readonly<Props>) {
   return (
     <div className="modal-overlay">
       <div className="modal-panel w-full max-w-sm p-6">
@@ -13,7 +14,7 @@ export function TempPasswordModal({ email, password, onDone }: Readonly<Props>) 
             <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
           </svg>
         </div>
-        <h2 className="text-lg font-bold text-dark dark:text-white">Employee Created</h2>
+        <h2 className="text-lg font-bold text-dark dark:text-white">{title}</h2>
         <p className="mt-1 text-body text-dark-5 dark:text-dark-6">Share these login credentials with the employee. The password cannot be retrieved again.</p>
         <div className="mt-4 space-y-2 rounded-lg bg-gray-1 p-4 dark:bg-dark-3">
           <div>

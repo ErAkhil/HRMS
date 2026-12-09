@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { NotificationSettings } from "@/components/settings/notification-settings";
 import type { SecuritySettings } from "@/lib/actions/admin";
+import { RelativeTime } from "@/components/ui/relative-time";
 
 type OrgAdminSettingsClientProps = {
   totalUsers: number;
@@ -52,23 +53,6 @@ const adminModules: AdminModule[] = [
     badgeLabel: "Compliance",
   },
 ];
-
-function formatRelativeDate(value: string | null) {
-  if (!value) return "Never";
-
-  const date = new Date(value);
-  const diffMs = Date.now() - date.getTime();
-
-  if (diffMs < 60_000) return "Just now";
-
-  const diffMinutes = Math.floor(diffMs / 60_000);
-  if (diffMinutes < 60) return `${diffMinutes}m ago`;
-
-  const diffHours = Math.floor(diffMinutes / 60);
-  if (diffHours < 24) return `${diffHours}h ago`;
-
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-}
 
 function StatCard({ label, value, hint }: Readonly<{ label: string; value: string; hint: string }>) {
   return (
@@ -137,7 +121,7 @@ export function OrgAdminSettingsClient({
                 <p className="text-body-medium">{login.email}</p>
                 <span className="badge badge-gray">{login.role.replace("_", " ")}</span>
               </div>
-              <p className="text-muted mt-1">Last login: {formatRelativeDate(login.lastLoginAt)}</p>
+              <p className="text-muted mt-1">Last login: <RelativeTime value={login.lastLoginAt} /></p>
             </div>
           ))}
         </div>

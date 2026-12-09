@@ -123,8 +123,8 @@ class PushNotificationService {
     if (Notification.permission === "granted" && this.registration) {
       await this.registration.showNotification(options.title, {
         body: options.body,
-        icon: options.icon || "/images/logo.png",
-        badge: options.badge || "/images/badge.png",
+        icon: options.icon || "/images/logo/logo-icon.svg",
+        badge: options.badge || "/images/logo/logo-icon.svg",
         tag: options.tag,
         requireInteraction: options.requireInteraction ?? false,
         data: options.data,

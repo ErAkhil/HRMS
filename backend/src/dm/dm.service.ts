@@ -32,6 +32,9 @@ export class DmService {
   }
 
   async getOrCreateConversation(targetUserId: string, user: JwtPayload) {
+    if (targetUserId === user.sub) throw new ForbiddenException('You cannot message yourself');
+    const target = await this.prisma.employee.findFirst({ where: { userId: targetUserId, orgId: user.orgId }, select: { id: true } });
+    if (!target) throw new NotFoundException('User not found');
     const [u1, u2] = [user.sub, targetUserId].sort((a, b) => a.localeCompare(b));
     const convo = await this.prisma.directConversation.upsert({
       where: { user1Id_user2Id: { user1Id: u1, user2Id: u2 } },

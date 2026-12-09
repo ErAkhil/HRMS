@@ -1,9 +1,9 @@
-import Image from "next/image";
+import { Avatar } from "@/components/ui/avatar";
 import Link from "next/link";
 
 interface OrgNodeProps {
   id: string;
-  avatar: string;
+  avatar: string | null;
   name: string;
   title: string;
   department?: string;
@@ -53,16 +53,12 @@ export function OrgNode({
       href={`/employees/profile?id=${id}`}
       className={`group flex flex-col items-center rounded-xl bg-white p-4 shadow-card transition-all hover:-translate-y-0.5 hover:shadow-lg dark:bg-dark-2 dark:border dark:border-dark-3 ${minWidthClass}`}
     >
-      <div className="relative">
-        <Image
-          src={avatar}
-          width={avatarSize}
-          height={avatarSize}
-          alt={name}
-          className="rounded-full object-cover ring-2 ring-white dark:ring-dark-2"
-        />
-        <span className="absolute bottom-0.5 right-0.5 h-3 w-3 rounded-full border-2 border-white bg-emerald dark:border-dark-2" />
-      </div>
+      <Avatar
+        src={avatar}
+        name={name}
+        size={avatarSize}
+        className="ring-2 ring-white dark:ring-dark-2"
+      />
 
       <p className={`mt-2 text-center font-semibold text-dark dark:text-white ${nameSizeClass}`}>
         {name}

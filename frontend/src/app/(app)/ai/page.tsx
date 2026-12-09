@@ -1,6 +1,7 @@
 import { getAIContext } from "@/lib/actions/ai-context";
 import { AIChat } from "./_components/AIChat";
 import { requireAuth } from "@/lib/session";
+import { firstNameOf } from "@/lib/greeting";
 import { api } from "@/lib/api-client";
 import { getAiPlanInfo, listAiConversations } from "@/lib/actions/ai-conversations";
 import type { AiConversationSummary, AiPlanInfo } from "@/lib/actions/ai-conversations";
@@ -18,7 +19,7 @@ export default async function AIPage() {
   ]);
 
   const firstName = (profile as { firstName?: string } | null)?.firstName
-    ?? (user.email ?? "there").split("@")[0];
+    ?? firstNameOf(user.name);
 
   // Plan limits: BASIC=0, PRO=10, PRO_PLUS=50, PRO_MAX=Infinity
   const PLAN_LIMITS: Record<string, number> = { BASIC: 0, PRO: 10, PRO_PLUS: 50, PRO_MAX: Infinity };

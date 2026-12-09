@@ -39,3 +39,8 @@ yarn-error.log*
 
 # ─── Claude internal ─────────────────────────────────────────────────────────
 .claude/
+
+# Playwright e2e (auth states hold live session cookies)
+frontend/e2e/.auth/
+frontend/e2e/.results/
+frontend/e2e/.report/

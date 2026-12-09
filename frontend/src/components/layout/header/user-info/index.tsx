@@ -7,10 +7,10 @@ import {
   DropdownTrigger,
 } from "@/components/ui/dropdown";
 import { cn } from "@/lib/utils";
-import Image from "next/image";
+import { Avatar } from "@/components/ui/avatar";
 import Link from "next/link";
 import { useState } from "react";
-import { signOut, useSession } from "next-auth/react";
+import { useSession } from "next-auth/react";
 import { LogOutIcon, SettingsIcon, UserIcon } from "./icons";
 
 export function UserInfo() {
@@ -19,7 +19,8 @@ export function UserInfo() {
 
   const name = session?.user?.name ?? session?.user?.email?.split("@")[0] ?? "User";
   const email = session?.user?.email ?? "";
-  const img = session?.user?.image ?? "/images/user/user-03.png";
+  const img = session?.user?.image ?? null;
+  const canOpenSettings = session?.user?.role === "SUPER_ADMIN" || session?.user?.role === "HR_ADMIN";
 
   return (
     <Dropdown isOpen={isOpen} setIsOpen={setIsOpen}>
@@ -27,14 +28,7 @@ export function UserInfo() {
         <span className="sr-only">My Account</span>
 
         <figure className="flex items-center gap-3">
-          <Image
-            src={img}
-            className="size-10 rounded-full object-cover"
-            alt={`Avatar of ${name}`}
-            role="presentation"
-            width={40}
-            height={40}
-          />
+          <Avatar src={img} name={name} size={40} className="size-10" />
           <figcaption className="flex items-center gap-1 font-medium text-dark dark:text-dark-6 max-[1024px]:sr-only">
             <span className="text-sm">{name}</span>
             <ChevronUpIcon
@@ -53,14 +47,7 @@ export function UserInfo() {
         <h2 className="sr-only">User information</h2>
 
         <figure className="flex items-center gap-2.5 px-5 py-3.5">
-          <Image
-            src={img}
-            className="size-10 rounded-full object-cover"
-            alt={`Avatar for ${name}`}
-            role="presentation"
-            width={40}
-            height={40}
-          />
+          <Avatar src={img} name={name} size={40} className="size-10" />
           <figcaption className="space-y-1">
             <div className="text-sm font-semibold leading-none text-dark dark:text-white">
               {name}
@@ -86,26 +73,29 @@ export function UserInfo() {
             <span className="mr-auto text-sm font-medium">View profile</span>
           </Link>
 
-          <Link
-            href="/pages/settings"
-            onClick={() => setIsOpen(false)}
-            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-[9px] hover:bg-gray-2 hover:text-dark dark:hover:bg-dark-3 dark:hover:text-white"
-          >
-            <SettingsIcon />
-            <span className="mr-auto text-sm font-medium">Account Settings</span>
-          </Link>
+          {canOpenSettings && (
+            <Link
+              href="/pages/settings"
+              onClick={() => setIsOpen(false)}
+              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-[9px] hover:bg-gray-2 hover:text-dark dark:hover:bg-dark-3 dark:hover:text-white"
+            >
+              <SettingsIcon />
+              <span className="mr-auto text-sm font-medium">Organization Settings</span>
+            </Link>
+          )}
         </div>
 
         <hr className="border-[#E8E8E8] dark:border-dark-3" />
 
         <div className="p-2">
-          <button
+          {/* A plain <a>, not next/link: logout must be a full document navigation (see api/auth/logout). */}
+          <a
+            href="/api/auth/logout"
             className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-[9px] text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
-            onClick={() => signOut({ callbackUrl: "/login" })}
           >
             <LogOutIcon />
             <span className="text-sm font-medium">Sign out</span>
-          </button>
+          </a>
         </div>
       </DropdownContent>
     </Dropdown>

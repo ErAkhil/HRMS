@@ -9,7 +9,8 @@ export interface KanbanTask {
   priority: Priority;
   dueDate: string;
   overdue?: boolean;
-  avatar: string;
+  avatar: string | null;
+  assigneeName: string | null;
   comments: number;
   attachments: number;
   subtasks?: { done: number; total: number };

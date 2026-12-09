@@ -9,7 +9,7 @@ export default async function LeavePage() {
 
   const [balances, requests, calendarEvents] = await Promise.all([
     getMyLeaveBalances().catch(() => []),
-    getLeaveRequests().catch(() => []),
+    getLeaveRequests(undefined, "mine").catch(() => []),
     getLeaveCalendarEvents(currentMonth, currentYear).catch(() => []),
   ]);
 

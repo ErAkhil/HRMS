@@ -3,7 +3,8 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { deactivateEmployee, type EmployeeProfile } from "@/lib/actions/employees";
+import { deactivateEmployee, resetEmployeePassword, type EmployeeProfile } from "@/lib/actions/employees";
+import { TempPasswordModal } from "../../_components/temp-password-modal";
 import { type SerializedReview } from "@/lib/actions/performance";
 import { ProfileHeroCard } from "./profile-hero-card";
 import { EditProfileModal } from "./edit-profile-modal";
@@ -25,20 +26,34 @@ interface Props {
   employee: EmployeeProfile;
   departments: { id: string; name: string }[];
   reviews: SerializedReview[];
+  canManage: boolean;
+  isSelf: boolean;
 }
 
-export function ProfilePageClient({ employee, departments, reviews }: Readonly<Props>) {
+export function ProfilePageClient({ employee, departments, reviews, canManage, isSelf }: Readonly<Props>) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<Tab>("overview");
   const [showEdit, setShowEdit] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const [credentials, setCredentials] = useState<{ email: string; password: string } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   function handleDeactivate() {
     if (!confirm(`Deactivate ${employee.firstName} ${employee.lastName}? They will lose access immediately.`)) return;
     startTransition(async () => {
       await deactivateEmployee(employee.id);
       router.push("/employees");
+    });
+  }
+
+  function handleResetPassword() {
+    if (!confirm(`Reset the password for ${employee.firstName} ${employee.lastName}? Their current password will stop working.`)) return;
+    setActionError(null);
+    startTransition(async () => {
+      const result = await resetEmployeePassword(employee.id);
+      if (result.ok) setCredentials({ email: result.email, password: result.tempPassword });
+      else setActionError(result.error);
     });
   }
 
@@ -50,6 +65,7 @@ export function ProfilePageClient({ employee, departments, reviews }: Readonly<P
           <span>/</span>
           <span className="text-dark dark:text-white">{employee.firstName} {employee.lastName}</span>
         </nav>
+        {canManage && (
         <div className="flex items-center gap-2">
           <button
             onClick={() => setShowEdit(true)}
@@ -65,19 +81,40 @@ export function ProfilePageClient({ employee, departments, reviews }: Readonly<P
               &bull;&bull;&bull;
             </button>
             {showMenu && (
-              <div className="absolute right-0 top-10 z-20 w-48 rounded-xl border border-gray-3 bg-white shadow-floating dark:border-dark-3 dark:bg-dark-2" onMouseLeave={() => setShowMenu(false)}>
-                <button
-                  onClick={() => { setShowMenu(false); handleDeactivate(); }}
-                  disabled={isPending}
-                  className="block w-full px-4 py-2.5 text-left text-sm text-rose-600 hover:bg-gray-2 dark:hover:bg-dark-3 rounded-xl disabled:opacity-50"
-                >
-                  Deactivate Account
-                </button>
+              <div className="absolute right-0 top-10 z-20 w-48 overflow-hidden rounded-xl border border-gray-3 bg-white shadow-floating dark:border-dark-3 dark:bg-dark-2" onMouseLeave={() => setShowMenu(false)}>
+                {!isSelf && (
+                  <button
+                    onClick={() => { setShowMenu(false); handleResetPassword(); }}
+                    disabled={isPending}
+                    className="block w-full px-4 py-2.5 text-left text-sm text-dark hover:bg-gray-2 dark:text-white dark:hover:bg-dark-3 disabled:opacity-50"
+                  >
+                    Reset Password
+                  </button>
+                )}
+                {!isSelf && (
+                  <button
+                    onClick={() => { setShowMenu(false); handleDeactivate(); }}
+                    disabled={isPending}
+                    className="block w-full px-4 py-2.5 text-left text-sm text-rose-600 hover:bg-gray-2 dark:hover:bg-dark-3 disabled:opacity-50"
+                  >
+                    Deactivate Account
+                  </button>
+                )}
+                {isSelf && (
+                  <Link href="/profile" className="block px-4 py-2.5 text-sm text-dark hover:bg-gray-2 dark:text-white dark:hover:bg-dark-3">
+                    Change my password
+                  </Link>
+                )}
               </div>
             )}
           </div>
         </div>
+        )}
       </div>
+
+      {actionError && (
+        <p role="alert" className="rounded-lg bg-rose-50 px-4 py-2.5 text-sm text-rose-700 dark:bg-rose-900/20 dark:text-rose-300">{actionError}</p>
+      )}
 
       <ProfileHeroCard employee={employee} />
 
@@ -112,6 +149,15 @@ export function ProfilePageClient({ employee, departments, reviews }: Readonly<P
           employee={employee}
           departments={departments}
           onClose={() => setShowEdit(false)}
+        />
+      )}
+
+      {credentials && (
+        <TempPasswordModal
+          title="Password Reset"
+          email={credentials.email}
+          password={credentials.password}
+          onDone={() => setCredentials(null)}
         />
       )}
     </div>

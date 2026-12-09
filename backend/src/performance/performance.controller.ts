@@ -7,6 +7,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CreateGoalDto } from './dto/create-goal.dto';
 import { UpdateGoalProgressDto } from './dto/update-goal-progress.dto';
 import { CreateReviewCycleDto } from './dto/create-review-cycle.dto';
+import { ScheduleSelfReviewDto } from './dto/schedule-self-review.dto';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Controller('performance')
@@ -35,7 +36,7 @@ export class PerformanceController {
 
   @Post('reviews/self')
   scheduleSelfReview(
-    @Body() dto: { type: string; period: string; notes?: string },
+    @Body() dto: ScheduleSelfReviewDto,
     @CurrentUser() user: JwtPayload,
   ) {
     return this.performance.scheduleSelfReview(dto, user);

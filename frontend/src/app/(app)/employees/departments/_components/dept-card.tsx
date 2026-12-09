@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { Avatar } from "@/components/ui/avatar";
 import Link from "next/link";
 import type { DepartmentRow } from "@/lib/actions/departments";
 import { AvatarStack } from "./avatar-stack";
@@ -51,14 +51,17 @@ export function DeptCard({
         <div className="mt-4 flex items-center gap-2.5">
           {dept.head ? (
             <>
-              <Image
-                src={dept.head.avatarUrl ?? "/images/user/user-03.png"}
-                alt={`${dept.head.firstName} ${dept.head.lastName}`}
-                width={32}
-                height={32}
-                className="h-8 w-8 flex-shrink-0 rounded-full object-cover ring-2 ring-white dark:ring-dark-2"
+              <span
+                className="flex flex-shrink-0 rounded-full ring-2 ring-white dark:ring-dark-2"
                 style={{ "--tw-ring-color": dept.color } as React.CSSProperties}
-              />
+              >
+                <Avatar
+                  src={dept.head.avatarUrl}
+                  name={`${dept.head.firstName} ${dept.head.lastName}`}
+                  size={32}
+                  className="h-8 w-8"
+                />
+              </span>
               <div className="min-w-0">
                 <p className="truncate text-xs font-semibold text-dark dark:text-white">
                   {dept.head.firstName} {dept.head.lastName}

@@ -28,7 +28,8 @@ export type EmployeeProfile = {
   employeeCode: string;
   employmentType: string;
   startDate: string;
-  salary: number;
+  /** null when the viewer isn't allowed to see compensation */
+  salary: number | null;
   avatarUrl: string | null;
   isActive: boolean;
   departmentId: string | null;
@@ -143,4 +144,16 @@ export type OrgEmployee = {
 export async function getOrgChartData(): Promise<OrgEmployee[]> {
   await requireAuth();
   return api.get<OrgEmployee[]>("/employees/org-chart");
+}
+
+export type ResetPasswordResult = { ok: true; email: string; tempPassword: string } | { ok: false; error: string };
+
+export async function resetEmployeePassword(id: string): Promise<ResetPasswordResult> {
+  await requireRole("SUPER_ADMIN", "HR_ADMIN");
+  try {
+    const result = await api.post<{ email: string; tempPassword: string }>(`/employees/${id}/reset-password`);
+    return { ok: true, ...result };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Could not reset the password" };
+  }
 }

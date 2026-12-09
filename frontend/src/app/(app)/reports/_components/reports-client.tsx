@@ -34,12 +34,6 @@ export function ReportsClient({ data }: Readonly<{ data: ReportsData }>) {
         </div>
         <div className="flex gap-2">
           <button
-            onClick={() => setToast("Report scheduled for weekly delivery!")}
-            className="rounded-lg border border-gray-3 px-4 py-2 text-sm font-medium text-dark-5 hover:bg-gray-2 dark:border-dark-3 dark:text-dark-6"
-          >
-            Schedule
-          </button>
-          <button
             onClick={() => {
               const lines = [
                 "Workforce Report",

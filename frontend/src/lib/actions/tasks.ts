@@ -32,6 +32,7 @@ const taskSchema = z.object({
   title: z.string().min(1),
   description: z.string().optional(),
   priority: z.enum(["HIGH", "MEDIUM", "LOW"]).default("MEDIUM"),
+  status: z.enum(["TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"]).optional(),
   dueDate: z.string().optional(),
   assigneeId: z.string().optional(),
   projectId: z.string().optional(),

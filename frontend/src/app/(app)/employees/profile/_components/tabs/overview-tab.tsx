@@ -113,10 +113,12 @@ export function OverviewTab({ employee, onGoToPerformance, onGoToLeave }: Readon
           <div className="rounded-xl bg-white p-5 shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
             <h2 className="mb-3 text-base font-semibold text-dark dark:text-white">Quick Info</h2>
             <dl className="space-y-2 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-dark-5 dark:text-dark-6">Salary</dt>
-                <dd className="font-semibold text-dark dark:text-white">₹{employee.salary.toLocaleString("en-IN")}</dd>
-              </div>
+              {employee.salary != null && (
+                <div className="flex justify-between">
+                  <dt className="text-dark-5 dark:text-dark-6">Salary</dt>
+                  <dd className="font-semibold text-dark dark:text-white">₹{employee.salary.toLocaleString("en-IN")}</dd>
+                </div>
+              )}
               <div className="flex justify-between">
                 <dt className="text-dark-5 dark:text-dark-6">Active Goals</dt>
                 <dd className="font-semibold text-dark dark:text-white">{employee.goals.length}</dd>

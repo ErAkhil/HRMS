@@ -49,9 +49,13 @@ export async function getMyLeaveBalances(): Promise<SerializedLeaveBalance[]> {
   return api.get<SerializedLeaveBalance[]>("/leave/balances");
 }
 
-export async function getLeaveRequests(status?: string): Promise<SerializedLeaveRequest[]> {
+/** scope "mine" = only the caller's requests; "approvals" = requests the caller may decide (excludes their own). */
+export async function getLeaveRequests(status?: string, scope?: "mine" | "approvals"): Promise<SerializedLeaveRequest[]> {
   await requireAuth();
-  const qs = status && status !== "All" ? `?status=${status}` : "";
+  const params = new URLSearchParams();
+  if (status && status !== "All") params.set("status", status);
+  if (scope) params.set("scope", scope);
+  const qs = params.size ? `?${params}` : "";
   return api.get<SerializedLeaveRequest[]>(`/leave/requests${qs}`);
 }
 

@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { Avatar } from "@/components/ui/avatar";
 import type { EmployeeProfile } from "@/lib/actions/employees";
 
 function tenure(startDate: string) {
@@ -23,12 +23,10 @@ export function ProfileHeroCard({ employee }: Readonly<Props>) {
     <div className="rounded-xl bg-white p-6 shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
       <div className="flex flex-wrap items-start gap-6">
         <div className="relative shrink-0">
-          <Image
-            src={employee.avatarUrl ?? "/images/user/user-01.png"}
-            alt={`${employee.firstName} ${employee.lastName}`}
-            width={80}
-            height={80}
-            className="rounded-full object-cover"
+          <Avatar
+            src={employee.avatarUrl}
+            name={`${employee.firstName} ${employee.lastName}`}
+            size={80}
           />
           {employee.isActive && (
             <span className="absolute bottom-1 right-1 h-3.5 w-3.5 rounded-full border-2 border-white bg-emerald dark:border-dark-2" />

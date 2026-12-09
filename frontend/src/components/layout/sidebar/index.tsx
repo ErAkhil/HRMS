@@ -83,7 +83,8 @@ function useExpandedItems(pathname: string) {
 function getSidebarAsideClass(isMobile: boolean, isOpen: boolean) {
   return cn(
     "flex max-w-[260px] flex-col border-r border-gray-3 bg-white transition-[width] duration-200 ease-linear dark:border-dark-3 dark:bg-dark-2",
-    isMobile ? "fixed bottom-0 top-0 z-50" : "sticky top-0 h-screen",
+    // Before hydration isMobile is false, so hide the desktop sidebar on small screens via CSS to avoid an open-then-close flash.
+    isMobile ? "fixed bottom-0 top-0 z-50" : "sticky top-0 h-screen max-[849px]:hidden",
     isOpen ? "w-full" : "w-0 overflow-hidden",
   );
 }
@@ -118,7 +119,7 @@ function getSidebarUserData(session: ReturnType<typeof useSession>["data"]) {
     userRole,
     userPlan,
     orgName: session?.user?.orgName ?? "Monja",
-    userImage: session?.user?.image ?? "/images/user/user-03.png",
+    userImage: session?.user?.image ?? null,
     planLabel: formatPlanLabel(userPlan),
     roleLabel: formatRoleLabel(userRole),
   };
@@ -162,6 +163,7 @@ export function Sidebar() {
           userName={userName}
           roleLabel={roleLabel}
           userImage={userImage}
+          canOpenSettings={userRole === "SUPER_ADMIN" || userRole === "HR_ADMIN"}
           onNavigate={() => isMobile && toggleSidebar()}
         />
       </aside>

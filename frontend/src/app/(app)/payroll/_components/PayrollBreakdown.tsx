@@ -1,3 +1,5 @@
+import type { PayslipRow } from "@/lib/actions/payroll";
+
 interface Stats {
   totalGross: number;
   totalNet: number;
@@ -10,8 +12,13 @@ function fmt(n: number) {
   return "₹" + Math.round(n).toLocaleString("en-IN");
 }
 
-export function PayrollBreakdown({ stats }: { stats?: Stats }) {
-  if (!stats) {
+const sum = (rows: PayslipRow[], key: keyof Pick<PayslipRow, "basicSalary" | "hra" | "allowances" | "taxDeduction" | "pfDeduction" | "otherDeductions">) =>
+  rows.reduce((total, r) => total + r[key], 0);
+
+const share = (part: number, whole: number) => (whole > 0 ? (part / whole) * 100 : 0);
+
+export function PayrollBreakdown({ stats, payslips }: { stats?: Stats; payslips: PayslipRow[] }) {
+  if (!stats || payslips.length === 0) {
     return (
       <div className="rounded-xl bg-white p-5 shadow-card dark:bg-dark-2 dark:border dark:border-dark-3 h-full flex items-center justify-center">
         <p className="text-sm text-dark-5 dark:text-dark-6 text-center">No payroll data yet.<br />Run payroll to see breakdown.</p>
@@ -23,28 +30,29 @@ export function PayrollBreakdown({ stats }: { stats?: Stats }) {
   const deductions = stats.totalDeductions;
   const net = stats.totalNet;
 
-  // Basic = totalGross / 1.5 (since gross = basic + 0.4*basic + 0.1*basic = 1.5*basic)
-  const basic = gross / 1.5;
-  const hra = basic * 0.4;
-  const allowances = basic * 0.1;
-  const tax = deductions * (10 / 22);
-  const pf = deductions * (12 / 22);
+  const basic = sum(payslips, "basicSalary");
+  const hra = sum(payslips, "hra");
+  const allowances = sum(payslips, "allowances");
+  const tax = sum(payslips, "taxDeduction");
+  const pf = sum(payslips, "pfDeduction");
+  const other = sum(payslips, "otherDeductions");
 
   const earnings = [
-    { label: "Basic Salary", amount: basic, pct: (basic / gross) * 100, color: "text-primary-600", barColor: "bg-primary-500" },
-    { label: "HRA", amount: hra, pct: (hra / gross) * 100, color: "text-violet-dark", barColor: "bg-violet-500" },
-    { label: "Allowances", amount: allowances, pct: (allowances / gross) * 100, color: "text-sky-dark", barColor: "bg-sky-500" },
+    { label: "Basic Salary", amount: basic, pct: share(basic, gross), color: "text-primary-600", barColor: "bg-primary-500" },
+    { label: "HRA", amount: hra, pct: share(hra, gross), color: "text-violet-dark", barColor: "bg-violet-500" },
+    { label: "Allowances", amount: allowances, pct: share(allowances, gross), color: "text-sky-dark", barColor: "bg-sky-500" },
   ];
 
   const deductionItems = [
-    { label: "Income Tax (TDS)", amount: tax, pct: (tax / deductions) * 100, barColor: "bg-rose-500" },
-    { label: "Provident Fund", amount: pf, pct: (pf / deductions) * 100, barColor: "bg-amber-500" },
+    { label: "Income Tax (TDS)", amount: tax, pct: share(tax, deductions), barColor: "bg-rose-500" },
+    { label: "Provident Fund", amount: pf, pct: share(pf, deductions), barColor: "bg-amber-500" },
+    ...(other > 0 ? [{ label: "Other Deductions", amount: other, pct: share(other, deductions), barColor: "bg-gray-400" }] : []),
   ];
 
   const segments = [
-    { pct: Math.round((basic / gross) * 100), color: "#6366F1" },
-    { pct: Math.round((hra / gross) * 100), color: "#8B5CF6" },
-    { pct: Math.round((allowances / gross) * 100), color: "#0EA5E9" },
+    { pct: Math.round(share(basic, gross)), color: "#6366F1" },
+    { pct: Math.round(share(hra, gross)), color: "#8B5CF6" },
+    { pct: Math.round(share(allowances, gross)), color: "#0EA5E9" },
   ];
   const r = 38;
   const circumference = 2 * Math.PI * r;

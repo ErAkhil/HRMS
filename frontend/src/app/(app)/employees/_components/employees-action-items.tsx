@@ -4,7 +4,7 @@ import { getOrgReviews } from "@/lib/actions/performance";
 
 export async function EmployeesActionItems() {
   const [pendingLeave, pendingReviews] = await Promise.all([
-    getLeaveRequests("PENDING").catch(() => []),
+    getLeaveRequests("PENDING", "approvals").catch(() => []),
     getOrgReviews().catch(() => []),
   ]);
 
@@ -39,18 +39,6 @@ export async function EmployeesActionItems() {
           href: "/performance/reviews",
         }]
       : []),
-    {
-      icon: (
-        <svg className="h-5 w-5 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-        </svg>
-      ),
-      description: "Annual performance cycle — configure reviewers",
-      badge: "Upcoming",
-      badgeClass: "bg-emerald-light text-emerald-dark dark:bg-emerald-dark/20 dark:text-emerald",
-      action: "Setup",
-      href: "/performance",
-    },
   ];
 
   return (

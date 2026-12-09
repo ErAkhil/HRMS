@@ -10,7 +10,6 @@ import { AttendanceWidget } from "../(home)/_components/attendance-widget";
 import { BirthdayStrip } from "../(home)/_components/birthday-strip";
 import { CalendarPreview } from "../(home)/_components/calendar-preview";
 import { CollaborationPreview } from "../(home)/_components/collaboration-preview";
-import { CompanyNews } from "../(home)/_components/company-news";
 import { GreetingHeader } from "../(home)/_components/greeting-header";
 import { LeaveBalanceCard } from "../(home)/_components/leave-balance-card";
 import { QuickActionsGrid } from "../(home)/_components/quick-actions-grid";
@@ -53,11 +52,8 @@ export default async function EmployeeDashboard() {
         </div>
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-12 md:gap-6">
-        <div className="md:col-span-7">
+        <div className="md:col-span-12">
           <CollaborationPreview channels={channels} liveMeetings={liveMeetings} />
-        </div>
-        <div className="md:col-span-5">
-          <CompanyNews />
         </div>
       </div>
       <BirthdayStrip celebrations={celebrations} />

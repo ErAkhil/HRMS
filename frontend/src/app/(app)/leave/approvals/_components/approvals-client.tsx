@@ -142,7 +142,8 @@ export function ApprovalsClient({ requests }: Readonly<{ requests: LeaveRequest[
               );
             }
 
-            const daysAgo = Math.floor((Date.now() - new Date(req.createdAt).getTime()) / 86400000);
+            const created = new Date(req.createdAt);
+            const daysAgo = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(created).setHours(0, 0, 0, 0)) / 86400000);
 
             return (
               <div key={req.id} className="card-p">
@@ -173,7 +174,7 @@ export function ApprovalsClient({ requests }: Readonly<{ requests: LeaveRequest[
                           {req.days} day{req.days > 1 ? "s" : ""}
                         </span>
                         <span className="text-muted">
-                          {daysAgo === 0 ? "Today" : `${daysAgo}d ago`}
+                          {daysAgo === 0 ? "Today" : daysAgo === 1 ? "Yesterday" : `${daysAgo}d ago`}
                         </span>
                       </div>
                       {req.reason && (

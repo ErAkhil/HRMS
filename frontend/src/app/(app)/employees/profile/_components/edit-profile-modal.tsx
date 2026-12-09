@@ -23,7 +23,7 @@ export function EditProfileModal({ employee, departments, onClose }: Readonly<Pr
     title: employee.title,
     departmentId: employee.departmentId ?? "",
     employmentType: employee.employmentType,
-    salary: String(employee.salary),
+    salary: employee.salary == null ? "" : String(employee.salary),
   });
 
   function set(field: keyof typeof form, value: string) {

@@ -15,6 +15,7 @@ import {
 } from "@/lib/actions/attendance-shifts";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
+import { Avatar } from "@/components/ui/avatar";
 
 type Props = {
   weekStart: string;
@@ -58,9 +59,9 @@ function toShiftCellValue(value: ShiftType | undefined): ShiftCellValue {
   return value ?? "NOT_SET";
 }
 
-function resolveAvatar(value: string | null | undefined): { src: string; unoptimized: boolean } {
+function resolveAvatar(value: string | null | undefined): { src: string; unoptimized: boolean } | null {
   if (!value || value.trim().length === 0) {
-    return { src: "/images/user/user-01.png", unoptimized: false };
+    return null;
   }
 
   const src = value.trim();
@@ -405,14 +406,18 @@ export function ShiftSchedulingClient({ weekStart, weekEnd, days, employees, can
                     )}
                     <td className="px-5 py-3">
                       <div className="flex items-center gap-2.5">
-                        <Image
-                          src={avatar.src}
-                          unoptimized={avatar.unoptimized}
-                          alt={`${employee.firstName} ${employee.lastName}`}
-                          width={32}
-                          height={32}
-                          className="rounded-full object-cover"
-                        />
+                        {avatar ? (
+                          <Image
+                            src={avatar.src}
+                            unoptimized={avatar.unoptimized}
+                            alt={`${employee.firstName} ${employee.lastName}`}
+                            width={32}
+                            height={32}
+                            className="rounded-full object-cover"
+                          />
+                        ) : (
+                          <Avatar name={`${employee.firstName} ${employee.lastName}`} size={32} />
+                        )}
                         <div>
                           <p className="text-sm font-medium text-dark dark:text-white">{employee.firstName} {employee.lastName}</p>
                           <p className="text-xs text-dark-5 dark:text-dark-6">{employee.title}</p>

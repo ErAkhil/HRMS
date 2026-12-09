@@ -1,4 +1,5 @@
 import { IsString, MinLength, MaxLength, IsOptional, Matches } from 'class-validator';
+import { PartialType } from '@nestjs/swagger';
 
 export class CreateDepartmentDto {
   @IsString()
@@ -20,3 +21,5 @@ export class CreateDepartmentDto {
   @IsString()
   headId?: string;
 }
+
+export class UpdateDepartmentDto extends PartialType(CreateDepartmentDto) {}

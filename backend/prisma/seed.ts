@@ -729,26 +729,26 @@ async function main() {
   await seedMeridian(hash);
   console.log("  âœ… Meridian Health Systems â€” 10 employees");
 
-  console.log(“Seeding Org 3: Apex Financial Group…”);
+  console.log("Seeding Org 3: Apex Financial Group…");
   await seedApex(hash);
-  console.log(“  ✅ Apex Financial Group — 8 employees”);
+  console.log("  ✅ Apex Financial Group — 8 employees");
 
   // Promote the Monja Technologies admin to platform SUPER_ADMIN.
   // SUPER_ADMIN must belong to an org; Monja is the primary platform org.
   await db.user.update({
-    where: { email: “admin@Monja.com” },
-    data: { role: “SUPER_ADMIN” },
+    where: { email: "admin@Monja.com" },
+    data: { role: "SUPER_ADMIN" },
   });
 
-  console.log(“\n✅ Seed complete — 3 organisations, 45 employees total\n”);
-  console.log(“📋 Demo accounts (all passwords: password123)”);
-  console.log(“  SUPER_ADMIN : admin@Monja.com          (platform admin — sees all orgs)”);
-  console.log(“               james.williams@Monja.com  (Manager)”);
-  console.log(“               sarah.mitchell@Monja.com  (Employee)”);
-  console.log(“  HR_ADMIN    : admin@meridian.com        (Meridian Health Systems)”);
-  console.log(“               dr.kane@meridian.com      (Manager / CMO)”);
-  console.log(“  HR_ADMIN    : admin@apex.com             (Apex Financial Group)”);
-  console.log(“               j.ford@apex.com            (Manager / MD)”);
+  console.log("\n✅ Seed complete — 3 organisations, 45 employees total\n");
+  console.log("📋 Demo accounts (all passwords: password123)");
+  console.log("  SUPER_ADMIN : admin@Monja.com          (platform admin — sees all orgs)");
+  console.log("               james.williams@Monja.com  (Manager)");
+  console.log("               sarah.mitchell@Monja.com  (Employee)");
+  console.log("  HR_ADMIN    : admin@meridian.com        (Meridian Health Systems)");
+  console.log("               dr.kane@meridian.com      (Manager / CMO)");
+  console.log("  HR_ADMIN    : admin@apex.com             (Apex Financial Group)");
+  console.log("               j.ford@apex.com            (Manager / MD)");
 }
 
 main()

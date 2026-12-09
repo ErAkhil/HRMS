@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import * as bcrypt from 'bcryptjs';
+import { generateTempPassword } from '../common/utils/temp-password';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { CreateEmployeeDto } from './dto/create-employee.dto';
 import type { UpdateEmployeeDto } from './dto/update-employee.dto';
@@ -45,6 +46,11 @@ export class EmployeesService {
 
     if (!emp) throw new NotFoundException('Employee not found');
 
+    // Compensation, leave and goals are private to the employee, their manager and HR.
+    const canSeePrivate =
+      user.role === 'HR_ADMIN' || user.role === 'SUPER_ADMIN' ||
+      emp.id === user.employeeId || (!!user.employeeId && emp.managerId === user.employeeId);
+
     return {
       id: emp.id,
       firstName: emp.firstName,
@@ -55,13 +61,13 @@ export class EmployeesService {
       employeeCode: emp.employeeCode,
       employmentType: emp.employmentType,
       startDate: emp.startDate.toISOString(),
-      salary: Number(emp.salary),
+      salary: canSeePrivate ? Number(emp.salary) : null,
       avatarUrl: emp.avatarUrl,
       isActive: emp.isActive,
       departmentId: emp.departmentId,
       department: emp.department,
       manager: emp.manager,
-      leaveBalances: emp.leaveBalances.map((lb) => ({
+      leaveBalances: (canSeePrivate ? emp.leaveBalances : []).map((lb) => ({
         id: lb.id,
         leaveType: lb.leaveType,
         total: lb.total,
@@ -69,7 +75,7 @@ export class EmployeesService {
         pending: lb.pending,
         year: lb.year,
       })),
-      goals: emp.goals.map((g) => ({
+      goals: (canSeePrivate ? emp.goals : []).map((g) => ({
         id: g.id,
         title: g.title,
         status: g.status,
@@ -136,17 +142,16 @@ export class EmployeesService {
   }
 
   async create(dto: CreateEmployeeDto, user: JwtPayload) {
-    const existing = await this.prisma.user.findUnique({ where: { email: dto.email } });
+    const email = dto.email.trim().toLowerCase();
+    const existing = await this.prisma.user.findUnique({ where: { email } });
     if (existing) throw new BadRequestException('A user with this email already exists');
 
-    const tempPassword =
-      Math.random().toString(36).slice(-10) +
-      Math.random().toString(36).slice(-4).toUpperCase();
+    const tempPassword = generateTempPassword();
     const passwordHash = await bcrypt.hash(tempPassword, 12);
 
     const newUser = await this.prisma.user.create({
       data: {
-        email: dto.email,
+        email,
         passwordHash,
         role: dto.role ?? 'EMPLOYEE',
         orgId: user.orgId,
@@ -163,7 +168,7 @@ export class EmployeesService {
         employeeCode,
         firstName: dto.firstName,
         lastName: dto.lastName,
-        email: dto.email,
+        email,
         phone: dto.phone,
         title: dto.title,
         departmentId: dto.departmentId,
@@ -180,7 +185,7 @@ export class EmployeesService {
     const employee = await this.prisma.employee.findFirst({ where: { id, orgId: user.orgId } });
     if (!employee) throw new NotFoundException('Employee not found');
 
-    return this.prisma.employee.update({
+    const updated = await this.prisma.employee.update({
       where: { id },
       data: {
         firstName: dto.firstName,
@@ -192,6 +197,29 @@ export class EmployeesService {
         salary: dto.salary,
       },
     });
+    return { ...updated, salary: Number(updated.salary) };
+  }
+
+  async resetPassword(id: string, user: JwtPayload) {
+    const employee = await this.prisma.employee.findFirst({
+      where: { id, orgId: user.orgId },
+      include: { user: { select: { role: true, isActive: true } } },
+    });
+    if (!employee) throw new NotFoundException('Employee not found');
+    if (employee.id === user.employeeId) {
+      throw new BadRequestException('Use "Change password" to update your own password');
+    }
+    if (!employee.user.isActive) throw new BadRequestException('This account is deactivated');
+    if (employee.user.role === 'SUPER_ADMIN' && user.role !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Only a super admin can reset this account');
+    }
+
+    const tempPassword = generateTempPassword();
+    await this.prisma.user.update({
+      where: { id: employee.userId },
+      data: { passwordHash: await bcrypt.hash(tempPassword, 12) },
+    });
+    return { email: employee.email, tempPassword };
   }
 
   async deactivate(id: string, user: JwtPayload) {

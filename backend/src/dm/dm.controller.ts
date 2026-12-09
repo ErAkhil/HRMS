@@ -6,6 +6,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { CreateConversationDto } from './dto/create-conversation.dto';
 import { SendDmDto } from './dto/send-dm.dto';
+import { InitiateDmCallDto } from './dto/initiate-dm-call.dto';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Controller('dm')
@@ -53,7 +54,7 @@ export class DmController {
   @Post('calls/initiate')
   @Throttle({ default: { ttl: 60_000, limit: 20 } })
   initiateCall(
-    @Body() data: { conversationId: string; callType: 'audio' | 'video' },
+    @Body() data: InitiateDmCallDto,
     @CurrentUser() user: JwtPayload,
   ) {
     return this.dm.initiateCall(data.conversationId, data.callType, user);

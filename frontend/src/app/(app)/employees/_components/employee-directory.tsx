@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { EmployeeCard } from "./employee-card";
 import { EmployeeListRow } from "./employee-list-row";
 import { StatCard } from "./stat-card";
@@ -22,9 +22,13 @@ interface Props { employees: EmployeeWithDept[]; departments: Department[]; tota
 export function EmployeeDirectory({ employees, departments, totalCount }: Props) {
   const router = useRouter();
   const [search, setSearch] = useState("");
-  const [department, setDepartment] = useState("All");
+  const searchParams = useSearchParams();
+  const deptParam = searchParams.get("dept");
+  const [department, setDepartment] = useState(
+    () => departments.find((d) => d.id === deptParam || d.name === deptParam)?.name ?? "All",
+  );
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
-  const [showAddModal, setShowAddModal] = useState(false);
+  const [showAddModal, setShowAddModal] = useState(() => searchParams.get("add") === "1");
   const [createdPassword, setCreatedPassword] = useState<{ email: string; password: string } | null>(null);
   const [isPending, startTransition] = useTransition();
   const [formError, setFormError] = useState<string | null>(null);

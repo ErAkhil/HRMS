@@ -6,6 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { MeetingCard } from "./meeting-card";
 import { ScheduleMeetingModal } from "./schedule-meeting-modal";
+import { MeetingDetailsModal } from "./meeting-details-modal";
 import type { SerializedMeeting, MeetingEmployee } from "@/lib/actions/meetings";
 
 type TabKey = "upcoming" | "live" | "past";
@@ -14,12 +15,14 @@ const TAB_KEYS: TabKey[] = ["upcoming", "live", "past"];
 interface Props {
   meetings: SerializedMeeting[];
   employees: MeetingEmployee[];
+  openSchedule: boolean;
 }
 
-export function MeetingsPageClient({ meetings, employees }: Readonly<Props>) {
+export function MeetingsPageClient({ meetings, employees, openSchedule }: Readonly<Props>) {
   const router = useRouter();
   const [tab, setTab] = useState<TabKey>("upcoming");
-  const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [showScheduleModal, setShowScheduleModal] = useState(openSchedule);
+  const [selected, setSelected] = useState<SerializedMeeting | null>(null);
   const { toast, setToast } = useToast();
 
   const liveMeetings = meetings.filter((m) => m.isLive);
@@ -148,7 +151,7 @@ export function MeetingsPageClient({ meetings, employees }: Readonly<Props>) {
                     setToast("No meeting link — add one when scheduling");
                   }
                 }}
-                onDetails={() => setToast("Opening meeting details...")}
+                onDetails={() => setSelected(meeting)}
               />
             );
           })}
@@ -166,6 +169,8 @@ export function MeetingsPageClient({ meetings, employees }: Readonly<Props>) {
           }}
         />
       )}
+
+      {selected && <MeetingDetailsModal meeting={selected} onClose={() => setSelected(null)} />}
 
       <Toast message={toast} />
     </div>

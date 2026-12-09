@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../events/events.gateway';
 import { GeolocationService } from '../common/services/geolocation.service';
@@ -494,11 +494,12 @@ export class AttendanceService {
     return { success: true, updated: true };
   }
 
-  async updateStatus(employeeId: string, date: string, status: AttendanceStatus) {
+  async updateStatus(employeeId: string, date: string, status: AttendanceStatus, orgId: string) {
+    const employee = await this.prisma.employee.findFirst({ where: { id: employeeId, orgId }, select: { orgId: true } });
+    if (!employee) throw new NotFoundException('Employee not found');
     const d = new Date(date);
     const existing = await this.prisma.attendanceRecord.findUnique({
       where: { employeeId_date: { employeeId, date: d } },
-      include: { employee: { select: { orgId: true } } },
     });
 
     await this.prisma.attendanceRecord.upsert({
@@ -507,16 +508,11 @@ export class AttendanceService {
       create: { employeeId, date: d, status },
     });
 
-    const employee = existing?.employee
-      ?? await this.prisma.employee.findUnique({ where: { id: employeeId }, select: { orgId: true } });
-
-    if (employee?.orgId) {
-      this.events.emitToOrg(employee.orgId, 'attendance:status-changed', {
-        employeeId,
-        previousStatus: existing?.status ?? null,
-        status,
-      });
-    }
+    this.events.emitToOrg(employee.orgId, 'attendance:status-changed', {
+      employeeId,
+      previousStatus: existing?.status ?? null,
+      status,
+    });
 
     return { success: true };
   }

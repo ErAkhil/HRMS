@@ -1,9 +1,9 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { TaskPriority } from '@prisma/client';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { CreateTaskDto } from './dto/create-task.dto';
 import type { CreateProjectDto } from './dto/create-project.dto';
+import type { UpdateTaskDto } from './dto/update-task.dto';
 import type { TaskStatus } from '@prisma/client';
 
 @Injectable()
@@ -96,12 +96,19 @@ export class TasksService {
 
   async createTask(dto: CreateTaskDto, user: JwtPayload) {
     if (!user.employeeId) throw new BadRequestException('No employee profile');
+    const [assignee, project] = await Promise.all([
+      dto.assigneeId ? this.prisma.employee.findFirst({ where: { id: dto.assigneeId, orgId: user.orgId }, select: { id: true } }) : true,
+      dto.projectId ? this.prisma.project.findFirst({ where: { id: dto.projectId, orgId: user.orgId }, select: { id: true } }) : true,
+    ]);
+    if (!assignee) throw new NotFoundException('Assignee not found');
+    if (!project) throw new NotFoundException('Project not found');
     return this.prisma.task.create({
       data: {
         orgId: user.orgId,
         title: dto.title,
         description: dto.description,
         priority: dto.priority ?? 'MEDIUM',
+        ...(dto.status && { status: dto.status }),
         dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
         assigneeId: dto.assigneeId,
         projectId: dto.projectId,
@@ -110,24 +117,39 @@ export class TasksService {
     });
   }
 
-  async updateTaskStatus(taskId: string, status: TaskStatus, user: JwtPayload) {
-    await this.prisma.task.updateMany({
+  // Employees may only touch tasks they created or are assigned; deleting is creator-only.
+  private async findOwnedTask(taskId: string, user: JwtPayload, action: 'edit' | 'delete') {
+    const task = await this.prisma.task.findFirst({
       where: { id: taskId, orgId: user.orgId },
+      select: { id: true, createdById: true, assigneeId: true },
+    });
+    if (!task) throw new NotFoundException('Task not found');
+    if (user.role === 'EMPLOYEE') {
+      const isCreator = !!user.employeeId && task.createdById === user.employeeId;
+      const isAssignee = !!user.employeeId && task.assigneeId === user.employeeId;
+      if (action === 'delete' ? !isCreator : !(isCreator || isAssignee)) {
+        throw new ForbiddenException(`You cannot ${action} this task`);
+      }
+    }
+    return task;
+  }
+
+  async updateTaskStatus(taskId: string, status: TaskStatus, user: JwtPayload) {
+    await this.findOwnedTask(taskId, user, 'edit');
+    await this.prisma.task.update({
+      where: { id: taskId },
       data: { status, updatedAt: new Date() },
     });
     return { success: true };
   }
 
-  async updateTask(
-    taskId: string,
-    dto: { title?: string; priority?: string; dueDate?: string | null },
-    user: JwtPayload,
-  ) {
-    await this.prisma.task.updateMany({
-      where: { id: taskId, orgId: user.orgId },
+  async updateTask(taskId: string, dto: UpdateTaskDto, user: JwtPayload) {
+    await this.findOwnedTask(taskId, user, 'edit');
+    await this.prisma.task.update({
+      where: { id: taskId },
       data: {
         ...(dto.title !== undefined && { title: dto.title }),
-        ...(dto.priority !== undefined && { priority: dto.priority as TaskPriority }),
+        ...(dto.priority !== undefined && { priority: dto.priority }),
         ...(dto.dueDate !== undefined && {
           dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
         }),
@@ -138,9 +160,8 @@ export class TasksService {
   }
 
   async deleteTask(taskId: string, user: JwtPayload) {
-    await this.prisma.task.deleteMany({
-      where: { id: taskId, orgId: user.orgId },
-    });
+    await this.findOwnedTask(taskId, user, 'delete');
+    await this.prisma.task.delete({ where: { id: taskId } });
     return { success: true };
   }
 

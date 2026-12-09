@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getHrDashboardData } from "@/lib/actions/dashboard";
+import { getPayrollRuns } from "@/lib/actions/payroll";
 import { HrKpiRow } from "./_components/hr-kpi-row";
 import { HrThreeColumns } from "./_components/hr-three-columns";
 import { HrHeadcountAttrition } from "./_components/hr-headcount-attrition";
@@ -18,7 +19,10 @@ function formatDate(iso: string) {
 }
 
 export default async function HRDashboardPage() {
-  const data = await getHrDashboardData().catch(() => null);
+  const [data, payrollRuns] = await Promise.all([
+    getHrDashboardData().catch(() => null),
+    getPayrollRuns().catch(() => []),
+  ]);
 
   const firstName = data?.userName ?? "there";
   const att = data?.attendance ?? { present: 0, late: 0, onLeave: 0, remote: 0 };
@@ -29,6 +33,11 @@ export default async function HRDashboardPage() {
   const totalActions = pendingLeaveCount + (pendingReviewsCount > 0 ? 1 : 0);
 
   const now = new Date();
+  const hour = now.getHours();
+  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const currentRun = payrollRuns.find((r) => r.month === now.getMonth() + 1 && r.year === now.getFullYear());
+  const payrollDone = currentRun?.status === "PROCESSED";
+  const payrollStatus = currentRun ? currentRun.status.charAt(0) + currentRun.status.slice(1).toLowerCase() : "Not started";
   const dateStr = now.toLocaleDateString("en-US", {
     weekday: "long", month: "long", day: "numeric", year: "numeric",
   });
@@ -43,14 +52,14 @@ export default async function HRDashboardPage() {
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div className="flex flex-col gap-3">
             <div>
-              <h1 className="text-xl font-bold text-white">Good morning, {firstName} 👋</h1>
+              <h1 className="text-xl font-bold text-white">{greeting}, {firstName} 👋</h1>
               <p className="text-sm text-white/70 mt-0.5">{dateStr} &nbsp;·&nbsp; HR Operations Center</p>
             </div>
             <div className="flex flex-wrap gap-2">
               <Link href="/payroll" className="rounded-lg border border-white/30 bg-white/10 px-4 py-2 text-sm font-semibold text-white hover:bg-white/20 transition-colors">
                 Run Payroll
               </Link>
-              <Link href="/employees/new" className="rounded-lg border border-white/30 bg-white/10 px-4 py-2 text-sm font-semibold text-white hover:bg-white/20 transition-colors">
+              <Link href="/employees?add=1" className="rounded-lg border border-white/30 bg-white/10 px-4 py-2 text-sm font-semibold text-white hover:bg-white/20 transition-colors">
                 Add Employee
               </Link>
             </div>
@@ -71,9 +80,11 @@ export default async function HRDashboardPage() {
                 {pendingReviewsCount} Pending Review{pendingReviewsCount === 1 ? "" : "s"}
               </span>
             )}
-            <span className="rounded-full bg-white/10 border border-white/20 px-3 py-1.5 text-xs font-semibold text-white">
-              Payroll Due {monthStr}
-            </span>
+            {!payrollDone && (
+              <span className="rounded-full bg-white/10 border border-white/20 px-3 py-1.5 text-xs font-semibold text-white">
+                Payroll Due {monthStr}
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -150,11 +161,16 @@ export default async function HRDashboardPage() {
               <span className="text-xs text-dark-5 dark:text-dark-6">{monthStr}</span>
             </div>
             <div className="flex items-center justify-between mb-3">
-              <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge.amber}`}>Processing not started</span>
+              <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${payrollDone ? "bg-emerald-light text-emerald-dark dark:bg-emerald-dark/20 dark:text-emerald" : badge.amber}`}>{payrollStatus}</span>
             </div>
-            <p className="text-xs text-dark-5 dark:text-dark-6 mb-3">Cutoff: 25th &nbsp;·&nbsp; Payday: 31st</p>
+            {currentRun && (
+              <p className="text-xs text-dark-5 dark:text-dark-6 mb-3">
+                Net ₹{Math.round(currentRun.totalNet).toLocaleString("en-IN")}
+                {currentRun.processedAt && <> &nbsp;·&nbsp; Processed {formatDate(currentRun.processedAt)}</>}
+              </p>
+            )}
             <Link href="/payroll" className="block w-full rounded-lg bg-primary-600 px-4 py-2 text-center text-sm font-semibold text-white hover:bg-primary-700">
-              Start Payroll →
+              {payrollDone ? "View Payroll →" : "Run Payroll →"}
             </Link>
           </div>
 

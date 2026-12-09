@@ -19,6 +19,7 @@ export type Claim = {
   date: string;
   description: string;
   status: string;
+  employeeId: string;
   employee: { firstName: string; lastName: string };
 };
 

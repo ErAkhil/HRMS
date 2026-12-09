@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useSession } from "next-auth/react";
+import type { Session } from "next-auth";
+import { firstNameOf, timeOfDayGreeting } from "@/lib/greeting";
 
 const QUICK_ACTIONS = [
   {
@@ -36,13 +38,6 @@ const QUICK_ACTIONS = [
   },
 ];
 
-function getGreeting() {
-  const hour = new Date().getHours();
-  if (hour < 12) return "Good morning";
-  if (hour < 17) return "Good afternoon";
-  return "Good evening";
-}
-
 function formatDate() {
   return new Date().toLocaleDateString("en-US", {
     weekday: "long",
@@ -52,9 +47,9 @@ function formatDate() {
   });
 }
 
-function extractUserInfo(session: any) {
+function extractUserInfo(session: Session | null) {
   return {
-    name: session?.user?.name ?? session?.user?.email?.split("@")[0] ?? "there",
+    name: firstNameOf(session?.user?.name),
     role: (session?.user?.role ?? "EMPLOYEE").replaceAll("_", " ").toLowerCase(),
     org: session?.user?.orgName ?? "Monja",
   };
@@ -77,8 +72,9 @@ export function GreetingHeader() {
     <div className="card-p md:p-6">
       <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
-          <p className="text-muted font-medium">{formatDate()}</p>
-          <h2 className="page-title md:text-2xl capitalize">{getGreeting()}, {user.name}</h2>
+          {/* Server and browser clocks/timezones can differ; the browser's value is the correct one. */}
+          <p className="text-muted font-medium" suppressHydrationWarning>{formatDate()}</p>
+          <h2 className="page-title md:text-2xl" suppressHydrationWarning>{timeOfDayGreeting()}, {user.name}</h2>
           <p className="text-sm text-dark-5 dark:text-dark-6 capitalize">{user.role} · {user.org}</p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">

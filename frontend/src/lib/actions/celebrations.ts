@@ -5,6 +5,8 @@ import { api } from "@/lib/api-client";
 
 export type CelebrationItem = {
   id: string;
+  userId: string;
+  isSelf: boolean;
   name: string;
   avatarUrl: string | null;
   dept: string;

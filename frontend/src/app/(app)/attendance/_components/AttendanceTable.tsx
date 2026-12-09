@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { Avatar } from "@/components/ui/avatar";
 import type { AttendanceRecord, MyTodayStatus } from "@/lib/actions/attendance";
 import { LocationName } from "@/components/location/location-name";
 
@@ -60,11 +60,11 @@ export function AttendanceTable({ records, myStatus }: Readonly<Props>) {
                 <tr key={r.id} className="border-b border-gray-2 dark:border-dark-3 last:border-0 hover:bg-gray-1 dark:hover:bg-dark-3/30 transition-colors">
                   <td className="px-5 py-3.5">
                     <div className="flex items-center gap-3">
-                      <Image
-                        src={r.employee.avatarUrl ?? "/images/user/user-01.png"}
-                        alt={r.employee.firstName}
-                        width={32} height={32}
-                        className="rounded-full object-cover shrink-0"
+                      <Avatar
+                        src={r.employee.avatarUrl}
+                        name={`${r.employee.firstName} ${r.employee.lastName}`}
+                        size={32}
+                        className="shrink-0"
                       />
                       <div>
                         <p className="font-medium text-dark dark:text-white">{r.employee.firstName} {r.employee.lastName}</p>

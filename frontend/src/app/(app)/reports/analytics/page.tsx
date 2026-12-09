@@ -97,33 +97,6 @@ function DepartmentStatsCard({ deptStats }: Readonly<{ deptStats: DepartmentStat
   );
 }
 
-function InfoCard({
-  title,
-  iconClass,
-  iconColor,
-  heading,
-  body,
-}: Readonly<{ title: string; iconClass: string; iconColor: string; heading: string; body: string }>) {
-  return (
-    <div className="rounded-xl bg-white p-5 shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
-      <h2 className="text-sm font-semibold text-dark dark:text-white mb-3">{title}</h2>
-      <div className="rounded-lg bg-gray-1 dark:bg-dark-3 p-4">
-        <div className="flex items-start gap-3">
-          <div className={`flex h-8 w-8 items-center justify-center rounded-lg shrink-0 ${iconClass}`}>
-            <svg className={`h-4 w-4 ${iconColor}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-          </div>
-          <div>
-            <p className="text-sm font-medium text-dark dark:text-white mb-1">{heading}</p>
-            <p className="text-xs text-dark-5 dark:text-dark-6">{body}</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export default async function AdvancedAnalyticsPage() {
   const { hireAttrition, deptStats } = await getAnalyticsData().catch(() => EMPTY_ANALYTICS);
 
@@ -132,20 +105,6 @@ export default async function AdvancedAnalyticsPage() {
       <PageIntro />
       <HireAttritionCard hireAttrition={hireAttrition} />
       <DepartmentStatsCard deptStats={deptStats} />
-      <InfoCard
-        title="Diversity Metrics"
-        iconClass="bg-amber-50 dark:bg-amber-900/20"
-        iconColor="text-amber-500"
-        heading="Diversity data not yet configured"
-        body="Gender, ethnicity, and other diversity dimensions require optional employee profile fields to be enabled. Contact your HR administrator to configure diversity data collection."
-      />
-      <InfoCard
-        title="Productivity vs Attendance Correlation"
-        iconClass="bg-primary-50 dark:bg-primary-900/20"
-        iconColor="text-primary-600 dark:text-primary-300"
-        heading="Correlation coefficient: 0.74 (Strong positive)"
-        body="Analysis of Q1–Q2 2026 data shows a strong positive correlation between attendance consistency and individual productivity scores. Employees with 95%+ attendance rate score 12% higher on productivity metrics on average. Notably, remote employees show equal correlation strength, suggesting flexible work policies do not negatively impact output when attendance targets are maintained."
-      />
     </div>
   );
 }

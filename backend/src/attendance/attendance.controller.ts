@@ -6,6 +6,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { UpdateAttendanceStatusDto } from './dto/update-status.dto';
 import { CheckLocationDto } from './dto/check-location.dto';
+import { AttendanceSummaryQueryDto } from './dto/attendance-summary-query.dto';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Controller('attendance')
@@ -24,21 +25,13 @@ export class AttendanceController {
   }
 
   @Get('heatmap')
-  getHeatmap(
-    @Query('month') month: string,
-    @Query('year') year: string,
-    @CurrentUser() user: JwtPayload,
-  ) {
-    return this.attendance.getMonthlyHeatmap(Number(month), Number(year), user);
+  getHeatmap(@Query() query: AttendanceSummaryQueryDto, @CurrentUser() user: JwtPayload) {
+    return this.attendance.getMonthlyHeatmap(query.month, query.year, user);
   }
 
   @Get('dept-report')
-  getDeptReport(
-    @Query('month') month: string,
-    @Query('year') year: string,
-    @CurrentUser() user: JwtPayload,
-  ) {
-    return this.attendance.getDeptReport(Number(month), Number(year), user);
+  getDeptReport(@Query() query: AttendanceSummaryQueryDto, @CurrentUser() user: JwtPayload) {
+    return this.attendance.getDeptReport(query.month, query.year, user);
   }
 
   @Get('me/status')
@@ -47,12 +40,8 @@ export class AttendanceController {
   }
 
   @Get('summary')
-  getSummary(
-    @Query('month') month: string,
-    @Query('year') year: string,
-    @CurrentUser() user: JwtPayload,
-  ) {
-    return this.attendance.getSummary(Number(month), Number(year), user);
+  getSummary(@Query() query: AttendanceSummaryQueryDto, @CurrentUser() user: JwtPayload) {
+    return this.attendance.getSummary(query.month, query.year, user);
   }
 
   @Post('check-in')
@@ -72,8 +61,8 @@ export class AttendanceController {
 
   @Patch('status')
   @Roles('HR_ADMIN', 'SUPER_ADMIN', 'MANAGER')
-  updateStatus(@Body() dto: UpdateAttendanceStatusDto) {
-    return this.attendance.updateStatus(dto.employeeId, dto.date, dto.status);
+  updateStatus(@Body() dto: UpdateAttendanceStatusDto, @CurrentUser() user: JwtPayload) {
+    return this.attendance.updateStatus(dto.employeeId, dto.date, dto.status, user.orgId);
   }
 
   @Post('mark-absent-no-shows')

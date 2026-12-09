@@ -1,7 +1,9 @@
-import NextAuth from "next-auth";
-import { authConfig } from "./auth.config";
-
-const { auth } = NextAuth(authConfig);
+// Uses the full auth instance (with the jwt refresh callback) so an expired backend access
+// token is refreshed here and the rotated session cookie is written on the response.
+// Server Components and server actions can't set cookies, so without this every request
+// after expiry re-refreshes and quickly hits the /auth/refresh rate limit.
+import { auth } from "./auth";
+import { checkRouteAccess } from "./lib/route-access";
 
 const PUBLIC_PATHS = [
   "/login",
@@ -36,6 +38,10 @@ export default auth((req) => {
     loginUrl.searchParams.set("callbackUrl", pathname);
     return Response.redirect(loginUrl);
   }
+
+  const access = checkRouteAccess(pathname, req.auth.user?.role, req.auth.user?.plan);
+  if (access === "forbidden") return Response.redirect(new URL("/dashboard?denied=1", req.url));
+  if (access === "upgrade") return Response.redirect(new URL("/upgrade", req.url));
 });
 
 export const config = {

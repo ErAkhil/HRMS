@@ -25,9 +25,12 @@ export type PayslipRow = {
   employeeTitle: string;
   avatarUrl: string | null;
   basicSalary: number;
+  hra: number;
+  allowances: number;
   grossPay: number;
   taxDeduction: number;
   pfDeduction: number;
+  otherDeductions: number;
   netPay: number;
   status: string;
 };

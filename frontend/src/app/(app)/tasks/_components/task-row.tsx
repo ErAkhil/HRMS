@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
+import { Avatar } from "@/components/ui/avatar";
 import type { Task } from "./tasks-data";
 import { PROJECT_COLORS, PRIORITY_COLORS } from "./tasks-data";
 
@@ -86,7 +86,11 @@ export function TaskRow({ task, completed, onToggle, onDelete, overdue }: Readon
         {task.dueDate}
       </span>
 
-      <Image src={task.avatar} alt="" width={24} height={24} className="size-6 flex-shrink-0 rounded-full" />
+      {task.assigneeName ? (
+        <Avatar src={task.avatar} name={task.assigneeName} size={24} className="size-6 flex-shrink-0" />
+      ) : (
+        <span className="size-6 flex-shrink-0" />
+      )}
 
       <TaskRowMenu completed={completed} onToggle={() => onToggle(task.id)} onDelete={() => onDelete(task.id)} />
     </div>

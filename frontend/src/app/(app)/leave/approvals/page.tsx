@@ -4,7 +4,7 @@ import { ApprovalsClient } from "./_components/approvals-client";
 export const metadata = { title: "Leave Approvals" };
 
 export default async function ApprovalsPage() {
-  const raw = await getLeaveRequests("PENDING").catch(() => []);
+  const raw = await getLeaveRequests("PENDING", "approvals").catch(() => []);
 
   const requests = raw.map((r) => ({
     id: r.id,

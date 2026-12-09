@@ -6,6 +6,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { SendMessageDto } from './dto/send-message.dto';
 import { CreateChannelDto } from './dto/create-channel.dto';
+import { InitiateChannelCallDto } from './dto/initiate-channel-call.dto';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Controller('collaboration')
@@ -53,7 +54,7 @@ export class CollaborationController {
   @Post('calls/channel')
   @Throttle({ default: { ttl: 60_000, limit: 20 } })
   initiateChannelCall(
-    @Body() data: { channelId: string; callType: 'audio' | 'video' },
+    @Body() data: InitiateChannelCallDto,
     @CurrentUser() user: JwtPayload,
   ) {
     return this.collaboration.initiateChannelCall(data.channelId, data.callType, user);

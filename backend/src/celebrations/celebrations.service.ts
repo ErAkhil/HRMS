@@ -13,7 +13,7 @@ export class CelebrationsService {
     const employees = await this.prisma.employee.findMany({
       where: { orgId: user.orgId, isActive: true },
       select: {
-        id: true, firstName: true, lastName: true,
+        id: true, userId: true, firstName: true, lastName: true,
         avatarUrl: true, startDate: true,
         department: { select: { name: true } },
       },
@@ -21,6 +21,8 @@ export class CelebrationsService {
 
     const results: {
       id: string;
+      userId: string;
+      isSelf: boolean;
       name: string;
       avatarUrl: string | null;
       dept: string;
@@ -51,6 +53,8 @@ export class CelebrationsService {
 
       results.push({
         id: emp.id,
+        userId: emp.userId,
+        isSelf: emp.userId === user.sub,
         name: `${emp.firstName} ${emp.lastName}`,
         avatarUrl: emp.avatarUrl,
         dept: emp.department?.name ?? '—',

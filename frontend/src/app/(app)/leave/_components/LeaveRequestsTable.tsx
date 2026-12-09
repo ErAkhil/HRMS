@@ -5,12 +5,13 @@ interface LeaveRequestsTableProps {
   onView?: (req: SerializedLeaveRequest) => void;
 }
 
-type DisplayStatus = "Approved" | "Pending" | "Rejected";
+type DisplayStatus = "Approved" | "Pending" | "Rejected" | "Cancelled";
 
 const statusBadge: Record<DisplayStatus, string> = {
   Approved: "rounded-full bg-emerald-light px-2.5 py-0.5 text-xs font-medium text-emerald-dark dark:bg-emerald-dark/20 dark:text-emerald",
   Pending: "rounded-full bg-amber-light px-2.5 py-0.5 text-xs font-medium text-amber-dark dark:bg-amber-dark/20 dark:text-amber",
   Rejected: "rounded-full bg-rose-light px-2.5 py-0.5 text-xs font-medium text-rose-dark dark:bg-rose-dark/20 dark:text-rose",
+  Cancelled: "rounded-full bg-gray-2 px-2.5 py-0.5 text-xs font-medium text-dark-5 dark:bg-dark-3 dark:text-dark-6",
 };
 
 const typeColors: Record<string, string> = {
@@ -36,6 +37,7 @@ const LEAVE_TYPE_DISPLAY: Record<string, string> = {
 function mapStatus(status: string): DisplayStatus {
   if (status === "APPROVED") return "Approved";
   if (status === "REJECTED") return "Rejected";
+  if (status === "CANCELLED") return "Cancelled";
   return "Pending";
 }
 

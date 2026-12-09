@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { Avatar } from "@/components/ui/avatar";
 
 export function AvatarStack({
   employees,
@@ -13,13 +13,12 @@ export function AvatarStack({
     <div className="flex items-center gap-2">
       <div className="flex -space-x-2">
         {shown.map((e) => (
-          <Image
+          <Avatar
             key={e.id}
-            src={e.avatarUrl ?? "/images/user/user-03.png"}
-            alt={`${e.firstName} ${e.lastName}`}
-            width={28}
-            height={28}
-            className="h-7 w-7 rounded-full border-2 border-white object-cover dark:border-dark-2"
+            src={e.avatarUrl}
+            name={`${e.firstName} ${e.lastName}`}
+            size={28}
+            className="h-7 w-7 border-2 border-white dark:border-dark-2"
           />
         ))}
         {overflow > 0 && (

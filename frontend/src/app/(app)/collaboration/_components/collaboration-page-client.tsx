@@ -8,7 +8,6 @@ import { sendMessage, createChannel } from "@/lib/actions/collaboration";
 import { useRouter } from "next/navigation";
 import { NewMessageModal } from "./new-message-modal";
 import { CreateChannelModal } from "./create-channel-modal";
-import { StartMeetingModal } from "./start-meeting-modal";
 
 type Channel = {
   id: string;
@@ -19,7 +18,7 @@ type Channel = {
   lastMessageAt: Date | string | null;
 };
 
-type Stats = { channelCount: number; messagesToday: number };
+type Stats = { channelCount: number; messagesToday: number; meetingsToday: number };
 
 function formatTime(date: Date | string | null) {
   if (!date) return "";
@@ -37,7 +36,6 @@ export function CollaborationPageClient({ channels, stats }: Readonly<{ channels
   const { toast, setToast } = useToast();
   const router = useRouter();
   const [showNewMessageModal, setShowNewMessageModal] = useState(false);
-  const [showMeetingModal, setShowMeetingModal] = useState(false);
   const [showChannelModal, setShowChannelModal] = useState(false);
 
   async function handleSendMessage(channelId: string, body: string) {
@@ -81,9 +79,9 @@ export function CollaborationPageClient({ channels, stats }: Readonly<{ channels
           <button onClick={() => setShowNewMessageModal(true)} className="rounded-lg border border-gray-3 bg-white px-4 py-2 text-sm font-medium text-dark hover:bg-gray-2 dark:border-dark-3 dark:bg-dark-2 dark:text-white">
             New Message
           </button>
-          <button onClick={() => setShowMeetingModal(true)} className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700">
-            Start Meeting
-          </button>
+          <Link href="/collaboration/meetings?schedule=1" className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700">
+            Schedule Meeting
+          </Link>
         </div>
       </div>
 
@@ -106,9 +104,9 @@ export function CollaborationPageClient({ channels, stats }: Readonly<{ channels
         </div>
         <div className={card}>
           <p className="text-sm font-medium text-dark-5 dark:text-dark-6">Meetings Today</p>
-          <p className="mt-2 text-3xl font-bold text-dark dark:text-white">—</p>
+          <p className="mt-2 text-3xl font-bold text-dark dark:text-white">{stats.meetingsToday}</p>
           <p className="mt-1 text-xs text-dark-5 dark:text-dark-6">
-            <Link href="/collaboration/meetings" className="text-primary-600 hover:underline">Schedule one →</Link>
+            <Link href="/collaboration/meetings" className="text-primary-600 hover:underline">View meetings →</Link>
           </p>
         </div>
       </div>
@@ -176,13 +174,6 @@ export function CollaborationPageClient({ channels, stats }: Readonly<{ channels
         <CreateChannelModal
           onCreate={handleCreateChannel}
           onClose={() => setShowChannelModal(false)}
-        />
-      )}
-
-      {showMeetingModal && (
-        <StartMeetingModal
-          onStart={() => { setShowMeetingModal(false); setToast("Meeting started! Share the link with your team."); }}
-          onClose={() => setShowMeetingModal(false)}
         />
       )}
 

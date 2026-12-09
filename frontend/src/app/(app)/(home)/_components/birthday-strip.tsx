@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
+import { Avatar } from "@/components/ui/avatar";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import type { CelebrationItem } from "@/lib/actions/celebrations";
+import { getOrCreateConversation, sendDmMessage } from "@/lib/actions/dm";
 
 interface Props {
   celebrations: CelebrationItem[];
@@ -23,24 +24,28 @@ function CelebrationCard({
   person,
   isWished,
   onWish,
-}: Readonly<{ person: CelebrationItem; isWished: boolean; onWish: (id: string, name: string) => void }>) {
+}: Readonly<{ person: CelebrationItem; isWished: boolean; onWish: (person: CelebrationItem) => void }>) {
+  let action: React.ReactNode = null;
+  if (isWished) {
+    action = <button disabled className="ml-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[10px] font-semibold text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-300 cursor-default">Wished ✓</button>;
+  } else if (!person.isSelf) {
+    action = (
+      <button
+        onClick={() => onWish(person)}
+        className="ml-1 rounded-lg bg-primary-50 px-2.5 py-1.5 text-[10px] font-semibold text-primary-600 transition-colors hover:bg-primary-100 dark:bg-primary-900/20 dark:text-primary-300 dark:hover:bg-primary-900/30"
+      >
+        Wish
+      </button>
+    );
+  }
   return (
     <div className="flex items-center gap-2.5 rounded-xl border border-gray-3 px-3 py-2.5 dark:border-dark-3">
-      <Image src={person.avatarUrl ?? "/images/user/user-03.png"} width={36} height={36} alt={person.name} className="rounded-full object-cover" />
+      <Avatar src={person.avatarUrl} name={person.name} size={36} />
       <div>
         <p className="text-xs font-semibold text-dark dark:text-white">{person.name}</p>
         <p className="text-[10px] text-dark-5 dark:text-dark-6">{person.label}</p>
       </div>
-      {isWished ? (
-        <button disabled className="ml-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[10px] font-semibold text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-300 cursor-default">Wished ✓</button>
-      ) : (
-        <button
-          onClick={() => onWish(person.id, person.name)}
-          className="ml-1 rounded-lg bg-primary-50 px-2.5 py-1.5 text-[10px] font-semibold text-primary-600 transition-colors hover:bg-primary-100 dark:bg-primary-900/20 dark:text-primary-300 dark:hover:bg-primary-900/30"
-        >
-          Wish
-        </button>
-      )}
+      {action}
     </div>
   );
 }
@@ -49,9 +54,21 @@ export function BirthdayStrip({ celebrations }: Readonly<Props>) {
   const [wished, setWished] = useState<Set<string>>(new Set());
   const { toast, setToast } = useToast();
 
-  const handleWish = (id: string, name: string) => {
-    setWished((prev) => new Set(prev).add(id));
-    setToast(`Wish sent to ${name}! 🎉`);
+  const handleWish = async (person: CelebrationItem) => {
+    setWished((prev) => new Set(prev).add(person.id));
+    try {
+      const { id } = await getOrCreateConversation(person.userId);
+      const years = `${person.yearsOfService} year${person.yearsOfService === 1 ? "" : "s"}`;
+      await sendDmMessage(id, `Happy work anniversary, ${person.name.split(" ")[0]}! 🎉 Congratulations on ${years}.`);
+      setToast(`Wish sent to ${person.name} as a direct message`);
+    } catch {
+      setWished((prev) => {
+        const next = new Set(prev);
+        next.delete(person.id);
+        return next;
+      });
+      setToast("Could not send wish. Please try again.");
+    }
   };
 
   if (celebrations.length === 0) {

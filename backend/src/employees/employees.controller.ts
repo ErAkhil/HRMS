@@ -2,6 +2,7 @@ import {
   Controller, Get, Post, Patch, Body, Param,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { EmployeesService } from './employees.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -55,6 +56,13 @@ export class EmployeesController {
     @CurrentUser() user: JwtPayload,
   ) {
     return this.employees.update(id, dto, user);
+  }
+
+  @Post(':id/reset-password')
+  @Roles('HR_ADMIN', 'SUPER_ADMIN')
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  resetPassword(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.employees.resetPassword(id, user);
   }
 
   @Patch(':id/deactivate')

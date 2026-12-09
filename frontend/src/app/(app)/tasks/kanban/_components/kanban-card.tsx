@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { Avatar } from "@/components/ui/avatar";
 import { useRef, useEffect } from "react";
 import { PRIORITY_CONFIG, PROJECT_COLORS } from "./kanban-types";
 import type { KanbanTask, ColumnKey } from "./kanban-types";
@@ -111,7 +111,9 @@ export function KanbanCard({ task, colKey, openMenu, setOpenMenu, onMoveNext, on
             </span>
           )}
         </div>
-        <Image src={task.avatar} alt="" width={24} height={24} className="size-6 rounded-full ring-2 ring-white dark:ring-dark-2" />
+        {task.assigneeName && (
+          <Avatar src={task.avatar} name={task.assigneeName} size={24} className="size-6 ring-2 ring-white dark:ring-dark-2" />
+        )}
       </div>
     </div>
   );

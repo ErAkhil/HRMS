@@ -7,6 +7,7 @@ import { useSession } from "next-auth/react";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { updateUserRole, toggleUserActive } from "@/lib/actions/admin";
+import { RelativeTime } from "@/components/ui/relative-time";
 
 type UserRole = "SUPER_ADMIN" | "HR_ADMIN" | "MANAGER" | "EMPLOYEE";
 
@@ -41,18 +42,6 @@ const ROLE_COLORS: Record<UserRole, string> = {
 
 function getInitials(name: string) {
   return name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2);
-}
-
-function formatDate(iso: string | null) {
-  if (!iso) return "Never";
-  const d = new Date(iso);
-  const diff = Date.now() - d.getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 export function AdminUsersClient({ users }: Readonly<{ users: OrgUser[] }>) {
@@ -190,7 +179,7 @@ export function AdminUsersClient({ users }: Readonly<{ users: OrgUser[] }>) {
                       {u.isActive ? "Active" : "Inactive"}
                     </span>
                   </td>
-                  <td className="td text-muted">{formatDate(u.lastLoginAt)}</td>
+                  <td className="td text-muted"><RelativeTime value={u.lastLoginAt} /></td>
                   <td className="td text-right">
                     <button
                       onClick={() => handleToggleActive(u.id, u.isActive)}

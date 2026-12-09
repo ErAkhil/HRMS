@@ -44,9 +44,12 @@ export class PayrollService {
       employeeTitle: p.employee.title ?? '—',
       avatarUrl: p.employee.avatarUrl,
       basicSalary: Number(p.basicSalary),
+      hra: Number(p.hra),
+      allowances: Number(p.allowances),
       grossPay: Number(p.grossPay),
       taxDeduction: Number(p.taxDeduction),
       pfDeduction: Number(p.pfDeduction),
+      otherDeductions: Number(p.otherDeductions),
       netPay: Number(p.netPay),
       status: latestRun.status,
     }));
@@ -54,11 +57,23 @@ export class PayrollService {
 
   async getMyPayslips(user: JwtPayload) {
     if (!user.employeeId) return [];
-    return this.prisma.payslip.findMany({
+    const rows = await this.prisma.payslip.findMany({
       where: { employeeId: user.employeeId },
       include: { payrollRun: { select: { month: true, year: true, status: true } } },
       orderBy: { createdAt: 'desc' },
     });
+    // Decimal serializes to a JSON string; payslip pages do arithmetic on these.
+    return rows.map((p) => ({
+      ...p,
+      basicSalary: Number(p.basicSalary),
+      hra: Number(p.hra),
+      allowances: Number(p.allowances),
+      grossPay: Number(p.grossPay),
+      taxDeduction: Number(p.taxDeduction),
+      pfDeduction: Number(p.pfDeduction),
+      otherDeductions: Number(p.otherDeductions),
+      netPay: Number(p.netPay),
+    }));
   }
 
   async getPayslip(id: string, user: JwtPayload) {

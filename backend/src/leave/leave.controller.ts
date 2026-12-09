@@ -17,8 +17,12 @@ export class LeaveController {
   }
 
   @Get('requests')
-  getRequests(@CurrentUser() user: JwtPayload, @Query('status') status?: string) {
-    return this.leave.getRequests(user, status);
+  getRequests(
+    @CurrentUser() user: JwtPayload,
+    @Query('status') status?: string,
+    @Query('scope') scope?: string,
+  ) {
+    return this.leave.getRequests(user, status, scope === 'mine' || scope === 'approvals' ? scope : undefined);
   }
 
   @Get('summary')

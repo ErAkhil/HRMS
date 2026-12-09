@@ -26,7 +26,7 @@ interface Props {
 }
 
 function LeaveBalanceHeader() {
-  const fy = new Date().getFullYear();
+  const year = new Date().getFullYear();
   return (
     <div className="flex items-center justify-between">
       <div className="flex items-center gap-2">
@@ -37,7 +37,7 @@ function LeaveBalanceHeader() {
         </div>
         <h3 className="section-title">Leave Balance</h3>
       </div>
-      <span className="text-muted">FY {fy}–{String(fy + 1).slice(2)}</span>
+      <span className="text-muted">{year}</span>
     </div>
   );
 }
@@ -77,20 +77,18 @@ function LeaveBalanceItem({ leave }: Readonly<{ leave: SerializedLeaveBalance }>
 
 export function LeaveBalanceCard({ balances }: Readonly<Props>) {
   const totalRemaining = balances.reduce((sum, b) => sum + (b.total - b.used - b.pending), 0);
-  const displayBalances = balances.length > 0 ? balances.slice(0, 4) : [
-    { id: "mock1", employeeId: "", leaveType: "ANNUAL", year: new Date().getFullYear(), used: 0, total: 30, pending: 0, updatedAt: "" },
-    { id: "mock2", employeeId: "", leaveType: "SICK", year: new Date().getFullYear(), used: 0, total: 10, pending: 0, updatedAt: "" },
-    { id: "mock3", employeeId: "", leaveType: "CASUAL", year: new Date().getFullYear(), used: 0, total: 10, pending: 0, updatedAt: "" },
-  ];
+  const displayBalances = balances.slice(0, 4);
 
   return (
     <div className="flex h-full flex-col card-p">
       <LeaveBalanceHeader />
       <LeaveBalanceTotal totalRemaining={totalRemaining} />
       <div className="mt-4 flex-1 space-y-3">
-        {displayBalances.map((l) => (
-          <LeaveBalanceItem key={l.leaveType} leave={l} />
-        ))}
+        {displayBalances.length === 0 ? (
+          <p className="text-sm text-dark-5 dark:text-dark-6">No leave balances have been set up for you this year.</p>
+        ) : (
+          displayBalances.map((l) => <LeaveBalanceItem key={l.leaveType} leave={l} />)
+        )}
       </div>
       <Link
         href="/leave"

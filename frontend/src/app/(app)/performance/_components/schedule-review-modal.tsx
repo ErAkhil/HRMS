@@ -4,7 +4,17 @@ interface Props {
   isPending?: boolean;
 }
 
+// Previous, current and next two quarters, so the list never goes stale.
+function reviewPeriods(now = new Date()) {
+  const q = Math.floor(now.getMonth() / 3);
+  return [-1, 0, 1, 2].map((offset) => {
+    const idx = now.getFullYear() * 4 + q + offset;
+    return `Q${(idx % 4) + 1} ${Math.floor(idx / 4)}`;
+  });
+}
+
 export function ScheduleReviewModal({ onClose, onSubmit, isPending }: Readonly<Props>) {
+  const periods = reviewPeriods();
   return (
     <div className="modal-overlay">
       <div className="modal-panel max-w-lg p-6">
@@ -24,15 +34,15 @@ export function ScheduleReviewModal({ onClose, onSubmit, isPending }: Readonly<P
                 <option value="Annual Review">Annual Review</option>
                 <option value="Mid-year Review">Mid-year Review</option>
                 <option value="Quarterly Check-in">Quarterly Check-in</option>
-                <option value="360� Feedback">360� Feedback</option>
+                <option value="360° Feedback">360° Feedback</option>
               </select>
             </div>
             <div>
               <label className="label-field">Review Period</label>
-              <select name="period" className="input-field">
-                <option value="Q2 2026">Q2 2026</option>
-                <option value="Q3 2026">Q3 2026</option>
-                <option value="Q4 2026">Q4 2026</option>
+              <select name="period" defaultValue={periods[1]} className="input-field">
+                {periods.map((p) => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
               </select>
             </div>
           </div>
@@ -44,7 +54,7 @@ export function ScheduleReviewModal({ onClose, onSubmit, isPending }: Readonly<P
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={onClose} disabled={isPending} className="btn-secondary">Cancel</button>
             <button type="submit" disabled={isPending} className="btn-primary disabled:opacity-60">
-              {isPending ? "Scheduling�" : "Schedule Review"}
+              {isPending ? "Scheduling…" : "Schedule Review"}
             </button>
           </div>
         </form>

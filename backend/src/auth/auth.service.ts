@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import * as bcrypt from 'bcryptjs';
 import { validatePasswordStrength } from '../common/utils/password-validator';
 import type { JwtPayload } from './types/jwt-payload.type';
+import { GoogleTokenVerifier } from './google-token.verifier';
 
 @Injectable()
 export class AuthService {
@@ -12,6 +13,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly google: GoogleTokenVerifier,
   ) {}
 
   private buildPayload(
@@ -35,7 +37,7 @@ export class AuthService {
       where: { email: email.toLowerCase() },
       include: {
         org: { select: { name: true, plan: true } },
-        employee: { select: { id: true } },
+        employee: { select: { id: true, firstName: true, lastName: true, avatarUrl: true } },
       },
     });
 
@@ -62,6 +64,8 @@ export class AuthService {
         orgName: user.org.name,
         plan: user.org.plan,
         employeeId: user.employee?.id ?? null,
+        name: user.employee ? `${user.employee.firstName} ${user.employee.lastName}` : null,
+        avatarUrl: user.employee?.avatarUrl ?? null,
       },
     };
   }
@@ -114,12 +118,13 @@ export class AuthService {
     };
   }
 
-  async googleSignIn(email: string) {
+  async googleSignIn(idToken: string) {
+    const email = await this.google.verifiedEmail(idToken);
     const user = await this.prisma.user.findUnique({
-      where: { email: email.toLowerCase() },
+      where: { email },
       include: {
         org: { select: { name: true, plan: true } },
-        employee: { select: { id: true } },
+        employee: { select: { id: true, firstName: true, lastName: true, avatarUrl: true } },
       },
     });
 
@@ -143,6 +148,8 @@ export class AuthService {
         orgName: user.org.name,
         plan: user.org.plan,
         employeeId: user.employee?.id ?? null,
+        name: user.employee ? `${user.employee.firstName} ${user.employee.lastName}` : null,
+        avatarUrl: user.employee?.avatarUrl ?? null,
       },
     };
   }
@@ -210,8 +217,29 @@ export class AuthService {
         orgName: result.org.name,
         plan: result.org.plan,
         employeeId: result.employee.id,
+        name: `${result.employee.firstName} ${result.employee.lastName}`,
+        avatarUrl: null,
       },
     };
+  }
+
+  async changePassword(userId: string, currentPassword: string, newPassword: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user?.isActive) throw new UnauthorizedException('Invalid credentials');
+
+    const valid = await bcrypt.compare(currentPassword, user.passwordHash);
+    if (!valid) throw new BadRequestException('Current password is incorrect');
+    if (currentPassword === newPassword) {
+      throw new BadRequestException('New password must be different from the current one');
+    }
+
+    const strength = validatePasswordStrength(newPassword);
+    if (!strength.isValid) throw new BadRequestException(strength.errors.join('. '));
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash: await bcrypt.hash(newPassword, 12) },
+    });
   }
 
   private signAccess(payload: JwtPayload) {

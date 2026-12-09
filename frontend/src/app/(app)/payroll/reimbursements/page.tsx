@@ -18,6 +18,7 @@ export default async function ReimbursementsPage() {
     date: c.date,
     description: c.description,
     status: c.status,
+    isOwn: !!session?.user?.employeeId && c.employeeId === session.user.employeeId,
   }));
 
   const pendingTotal = claims.filter((c) => c.status === "PENDING").reduce((s, c) => s + c.amount, 0);

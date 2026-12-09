@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
@@ -22,17 +22,20 @@ export class ReimbursementsService {
       where.status = status;
     }
 
-    return this.prisma.claim.findMany({
+    const claims = await this.prisma.claim.findMany({
       where,
       include: {
         employee: { select: { firstName: true, lastName: true, avatarUrl: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
+    // Decimal serializes to a JSON string; clients sum these, so send numbers.
+    return claims.map((c) => ({ ...c, amount: Number(c.amount) }));
   }
 
   async submitClaim(dto: SubmitClaimDto, user: JwtPayload) {
     if (!user.employeeId) throw new BadRequestException('No employee profile');
+    if (new Date(dto.date) > new Date()) throw new BadRequestException('Expense date cannot be in the future');
 
     return this.prisma.claim.create({
       data: {
@@ -55,10 +58,7 @@ export class ReimbursementsService {
       throw new NotFoundException('Claim not found');
     }
 
-    const claim = await this.prisma.claim.update({
-      where: { id: claimId },
-      data: { status: 'APPROVED', reviewedBy: user.sub, reviewedAt: new Date() },
-    });
+    const claim = await this.transition(claimId, user, 'APPROVED');
     const amount = Number(claim.amount);
 
     await this.audit.log(user, {
@@ -81,10 +81,7 @@ export class ReimbursementsService {
       throw new NotFoundException('Claim not found');
     }
 
-    const claim = await this.prisma.claim.update({
-      where: { id: claimId },
-      data: { status: 'REJECTED', reviewedBy: user.sub, reviewedAt: new Date() },
-    });
+    const claim = await this.transition(claimId, user, 'REJECTED');
     const amount = Number(claim.amount);
 
     await this.audit.log(user, {
@@ -95,5 +92,19 @@ export class ReimbursementsService {
     });
 
     return claim;
+  }
+
+  // Only PENDING claims can be decided; the conditional update makes repeat clicks a 409 instead of a silent flip.
+  private async transition(claimId: string, user: JwtPayload, status: 'APPROVED' | 'REJECTED') {
+    const existing = await this.prisma.claim.findUnique({ where: { id: claimId }, select: { employeeId: true, status: true } });
+    if (existing?.employeeId === user.employeeId && user.role !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('You cannot review your own claim');
+    }
+    const { count } = await this.prisma.claim.updateMany({
+      where: { id: claimId, status: 'PENDING' },
+      data: { status, reviewedBy: user.sub, reviewedAt: new Date() },
+    });
+    if (count === 0) throw new ConflictException(`Claim is already ${existing?.status.toLowerCase()}`);
+    return this.prisma.claim.findUniqueOrThrow({ where: { id: claimId } });
   }
 }

@@ -43,7 +43,8 @@ function mapDbTaskToTask(t: SerializedTask): Task {
     dueDate: t.dueDate
       ? new Date(t.dueDate).toLocaleDateString("en-US", { month: "short", day: "numeric" })
       : "No due date",
-    avatar: t.assignee?.avatarUrl ?? "/images/user/user-01.png",
+    avatar: t.assignee?.avatarUrl ?? null,
+    assigneeName: t.assignee ? `${t.assignee.firstName} ${t.assignee.lastName}` : null,
     group,
   };
 }

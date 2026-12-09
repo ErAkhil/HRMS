@@ -23,7 +23,6 @@ export const NAV_DATA = [
         items: [
           { title: "Directory",    url: "/employees",             roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER"] },
           { title: "Departments", url: "/employees/departments", roles: ["SUPER_ADMIN","HR_ADMIN"] },
-          { title: "Profiles",    url: "/employees/profile",     roles: ["SUPER_ADMIN","HR_ADMIN"] },
           { title: "Org Chart",   url: "/employees/org-chart",   roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER"] },
         ],
       },
@@ -51,8 +50,8 @@ export const NAV_DATA = [
         minPlan: "PRO",
         items: [
           { title: "Overview",          url: "/payroll",                roles: ["SUPER_ADMIN","HR_ADMIN"],            minPlan: "PRO" },
-          { title: "Payslips",          url: "/payroll/payslips",       roles: ["SUPER_ADMIN","HR_ADMIN","EMPLOYEE"], minPlan: "PRO" },
-          { title: "Reimbursements",    url: "/payroll/reimbursements", roles: ["SUPER_ADMIN","HR_ADMIN","EMPLOYEE"], minPlan: "PRO" },
+          { title: "Payslips",          url: "/payroll/payslips",       roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"], minPlan: "PRO" },
+          { title: "Reimbursements",    url: "/payroll/reimbursements", roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"], minPlan: "PRO" },
         ],
       },
     ],

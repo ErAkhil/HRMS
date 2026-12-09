@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Breadcrumb from "@/components/layout/breadcrumb";
+import { ChangePasswordCard } from "./change-password-card";
 
 type Profile = {
   id: string;
@@ -31,12 +32,12 @@ export function ProfileClient({ profile }: Readonly<{ profile: Profile | null }>
         <div className="card flex h-40 items-center justify-center">
           <p className="text-muted">No employee profile found. Contact HR to set up your profile.</p>
         </div>
+        <ChangePasswordCard />
       </div>
     );
   }
 
   const fullName = `${profile.firstName} ${profile.lastName}`;
-  const avatar = profile.avatarUrl ?? "/images/user/user-01.png";
   const initials = `${profile.firstName[0]}${profile.lastName[0]}`.toUpperCase();
 
   return (
@@ -62,7 +63,7 @@ export function ProfileClient({ profile }: Readonly<{ profile: Profile | null }>
             <div className="relative">
               {profile.avatarUrl ? (
                 <Image
-                  src={avatar}
+                  src={profile.avatarUrl}
                   width={160}
                   height={160}
                   className="overflow-hidden rounded-full object-cover"
@@ -114,6 +115,7 @@ export function ProfileClient({ profile }: Readonly<{ profile: Profile | null }>
           </div>
         </div>
       </div>
+      <ChangePasswordCard />
     </div>
   );
 }

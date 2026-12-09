@@ -64,7 +64,7 @@ export function DepartmentsClient({ departments, employees }: Readonly<Props>) {
     setError("");
     startTransition(async () => {
       try {
-        await updateDepartment(editDept.id, { ...form, headId: form.headId || undefined });
+        await updateDepartment(editDept.id, { ...form, headId: form.headId ?? "" });
         setEditDept(null);
         router.refresh();
       } catch (err) {

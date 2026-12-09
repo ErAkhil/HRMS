@@ -9,6 +9,13 @@ import { createTask, updateTaskStatus, updateTask, deleteTask } from "@/lib/acti
 import type { SerializedTask } from "@/lib/actions/tasks";
 import type { KanbanColumn as KanbanColumnType, KanbanTask, ColumnKey, Priority } from "./kanban-types";
 
+const COLUMN_TO_STATUS = {
+  todo: "TODO",
+  inprogress: "IN_PROGRESS",
+  review: "IN_REVIEW",
+  done: "DONE",
+} as const satisfies Record<ColumnKey, string>;
+
 const STATUS_TO_COLUMN: Record<string, ColumnKey> = {
   TODO: "todo",
   IN_PROGRESS: "inprogress",
@@ -49,7 +56,8 @@ function toKanbanTask(t: SerializedTask): KanbanTask {
     priority: PRIORITY_MAP[t.priority] ?? "Medium",
     dueDate: due ? due.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "No due date",
     overdue: due ? due < todayStart && t.status !== "DONE" : false,
-    avatar: t.assignee?.avatarUrl ?? "/images/user/user-01.png",
+    avatar: t.assignee?.avatarUrl ?? null,
+    assigneeName: t.assignee ? `${t.assignee.firstName} ${t.assignee.lastName}` : null,
     comments: 0,
     attachments: 0,
   };
@@ -118,6 +126,7 @@ export function KanbanPageClient({ tasks }: Readonly<Props>) {
           title: fd.get("title") as string,
           priority: (fd.get("priority") as "HIGH" | "MEDIUM" | "LOW") || "MEDIUM",
           dueDate: (fd.get("dueDate") as string) || undefined,
+          status: COLUMN_TO_STATUS[addColumn],
         });
         setShowAddModal(false);
         setToast("Task added to board!");
@@ -180,7 +189,7 @@ export function KanbanPageClient({ tasks }: Readonly<Props>) {
         <div className="modal-overlay">
           <div className="modal-panel max-w-md p-6">
             <div className="mb-5 flex items-center justify-between">
-              <h2 className="section-title">Add Task</h2>
+              <h2 className="section-title">Add Task · {COLUMN_CONFIG.find((c) => c.key === addColumn)?.label}</h2>
               <button onClick={() => setShowAddModal(false)} className="flex size-8 items-center justify-center rounded-lg text-dark-5 hover:bg-gray-2 dark:text-dark-6 dark:hover:bg-dark-3">
                 <svg className="size-4" viewBox="0 0 24 24" fill="none">
                   <path d="M6 18L18 6M6 6l12 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />

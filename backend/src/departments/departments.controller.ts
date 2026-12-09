@@ -5,7 +5,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { CreateDepartmentDto } from './dto/create-department.dto';
+import { CreateDepartmentDto, UpdateDepartmentDto } from './dto/create-department.dto';
 import { extractIp } from '../common/utils/extract-ip';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
@@ -38,7 +38,7 @@ export class DepartmentsController {
   @Roles('SUPER_ADMIN', 'HR_ADMIN')
   update(
     @Param('id') id: string,
-    @Body() dto: CreateDepartmentDto,
+    @Body() dto: UpdateDepartmentDto,
     @CurrentUser() user: JwtPayload,
     @Req() req: Request,
   ) {

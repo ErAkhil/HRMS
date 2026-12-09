@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
-import { submitClaim, approveClaim } from "@/lib/actions/reimbursements";
+import { submitClaim, approveClaim, rejectClaim } from "@/lib/actions/reimbursements";
 
 type ClaimItem = {
   id: string;
@@ -14,6 +14,7 @@ type ClaimItem = {
   date: string;
   description: string;
   status: string;
+  isOwn: boolean;
 };
 
 const STATUS_BADGE: Record<string, string> = {
@@ -49,6 +50,7 @@ export function ReimbursementsClient({
   const [filterStatus, setFilterStatus] = useState("All");
   const [form, setForm] = useState({ category: "TRAVEL", amount: "", date: "", description: "" });
   const [submitting, setSubmitting] = useState(false);
+  const [deciding, setDeciding] = useState<string | null>(null);
 
   const update = (k: string, v: string) => setForm((p) => ({ ...p, [k]: v }));
 
@@ -77,13 +79,16 @@ export function ReimbursementsClient({
     }
   }
 
-  async function handleApprove(id: string) {
+  async function handleDecide(id: string, decision: "approve" | "reject") {
+    setDeciding(id);
     try {
-      await approveClaim(id);
-      setToast("Claim approved!");
-      router.refresh();
+      await (decision === "approve" ? approveClaim(id) : rejectClaim(id));
+      setToast(decision === "approve" ? "Claim approved" : "Claim rejected");
     } catch {
-      setToast("Failed to approve claim.");
+      setToast(`Failed to ${decision} claim. It may have already been reviewed.`);
+    } finally {
+      setDeciding(null);
+      router.refresh();
     }
   }
 
@@ -146,6 +151,7 @@ export function ReimbursementsClient({
               <option value="EQUIPMENT">Equipment</option>
               <option value="MEDICAL">Medical</option>
               <option value="TRAINING">Training</option>
+              <option value="OTHER">Other</option>
             </select>
             <select
               value={filterStatus}
@@ -199,13 +205,26 @@ export function ReimbursementsClient({
                     </td>
                     {isAdmin && (
                       <td className="td">
-                        {claim.status === "PENDING" && (
-                          <button
-                            onClick={() => handleApprove(claim.id)}
-                            className="rounded-lg bg-emerald-light px-3 py-1.5 text-xs font-medium text-emerald-dark hover:bg-emerald-100 dark:bg-emerald-dark/20 dark:text-emerald"
-                          >
-                            Approve
-                          </button>
+                        {claim.status === "PENDING" && !claim.isOwn && (
+                          <div className="flex gap-2">
+                            <button
+                              onClick={() => handleDecide(claim.id, "approve")}
+                              disabled={deciding === claim.id}
+                              className="rounded-lg bg-emerald-light px-3 py-1.5 text-xs font-medium text-emerald-dark hover:bg-emerald-100 disabled:opacity-60 dark:bg-emerald-dark/20 dark:text-emerald"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              onClick={() => handleDecide(claim.id, "reject")}
+                              disabled={deciding === claim.id}
+                              className="rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-60 dark:bg-rose-900/20 dark:text-rose-300"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        )}
+                        {claim.status === "PENDING" && claim.isOwn && (
+                          <span className="text-xs text-dark-5 dark:text-dark-6">Awaiting another reviewer</span>
                         )}
                       </td>
                     )}
@@ -247,7 +266,7 @@ export function ReimbursementsClient({
               </div>
               <div>
                 <label className="label-field">Date</label>
-                <input type="date" value={form.date} onChange={(e) => update("date", e.target.value)} className="input-field h-9 w-full" />
+                <input type="date" max={new Date().toISOString().slice(0, 10)} value={form.date} onChange={(e) => update("date", e.target.value)} className="input-field h-9 w-full" />
               </div>
               <div>
                 <label className="label-field">Description</label>

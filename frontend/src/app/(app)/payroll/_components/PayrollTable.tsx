@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { Avatar } from "@/components/ui/avatar";
 import type { PayslipRow } from "@/lib/actions/payroll";
 
 function fmt(n: number) {
@@ -35,13 +35,7 @@ export function PayrollTable({ rows }: { rows: PayslipRow[] }) {
                 <tr key={row.id} className="border-b border-gray-3 last:border-0 hover:bg-gray-1 dark:border-dark-3 dark:hover:bg-dark-3">
                   <td className="px-5 py-3">
                     <div className="flex items-center gap-3">
-                      <Image
-                        src={row.avatarUrl ?? "/images/user/user-01.png"}
-                        alt={row.employeeName}
-                        width={36}
-                        height={36}
-                        className="rounded-full object-cover shrink-0"
-                      />
+                      <Avatar src={row.avatarUrl} name={row.employeeName} size={36} className="shrink-0" />
                       <div>
                         <p className="text-sm font-medium text-dark dark:text-white">{row.employeeName}</p>
                         <p className="text-xs text-dark-5 dark:text-dark-6">{row.employeeTitle}</p>

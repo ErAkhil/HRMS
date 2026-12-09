@@ -109,7 +109,7 @@ export function PayrollPageClient({ payrollRuns, payslipRows, latestStats, isAdm
           <PayrollTable rows={payslipRows} />
         </div>
         <div className="lg:col-span-4">
-          <PayrollBreakdown stats={latestStats} />
+          <PayrollBreakdown stats={latestStats} payslips={payslipRows} />
         </div>
       </div>
 

@@ -20,9 +20,10 @@ const STAGE_BADGE: Record<string, string> = {
 interface Props {
   candidates: SerializedCandidate[];
   jobs: SerializedJobPosting[];
+  activeJob: SerializedJobPosting | null;
 }
 
-export function CandidatesClient({ candidates, jobs }: Readonly<Props>) {
+export function CandidatesClient({ candidates, jobs, activeJob }: Readonly<Props>) {
   const router = useRouter();
   const { toast, setToast } = useToast();
   const [showModal, setShowModal] = useState(false);
@@ -74,8 +75,16 @@ export function CandidatesClient({ candidates, jobs }: Readonly<Props>) {
             <span>/</span>
             <span>Candidates</span>
           </div>
-          <h1 className="page-title">All Candidates</h1>
-          <p className="text-muted">{candidates.length} candidate{candidates.length !== 1 ? "s" : ""} across all stages</p>
+          <h1 className="page-title">{activeJob ? `Candidates · ${activeJob.title}` : "All Candidates"}</h1>
+          <p className="text-muted">
+            {candidates.length} candidate{candidates.length !== 1 ? "s" : ""} across all stages
+            {activeJob && (
+              <>
+                {" · "}
+                <Link href="/recruitment/candidates" className="text-primary-600 hover:text-primary-700">Show all positions</Link>
+              </>
+            )}
+          </p>
         </div>
         <button onClick={() => setShowModal(true)} className="btn-primary flex items-center gap-2">
           <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -166,7 +175,7 @@ export function CandidatesClient({ candidates, jobs }: Readonly<Props>) {
             <form onSubmit={handleAdd} className="space-y-4">
               <div>
                 <label className="label-field">Position <span className="text-rose-500">*</span></label>
-                <select name="jobId" required className="input-field">
+                <select name="jobId" required defaultValue={activeJob?.isActive ? activeJob.id : ""} className="input-field">
                   <option value="">Select a position</option>
                   {jobs.filter((j) => j.isActive).map((j) => (
                     <option key={j.id} value={j.id}>{j.title}</option>

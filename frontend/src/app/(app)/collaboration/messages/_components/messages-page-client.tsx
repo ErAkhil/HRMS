@@ -533,9 +533,7 @@ export function MessagesPageClient({
             onInputChange={setInput}
             onSend={handleSend}
             onCall={handleCall}
-            onSearch={() => setToast("Search coming soon")}
-            onEmoji={() => setToast("Emoji picker coming soon!")}
-            onAttach={() => setToast("File attachment coming soon!")}
+            onEmoji={(emoji) => setInput((v) => v + emoji)}
             onStartDm={(userId, name) => openDmWith(userId, name)}
             onCallUser={handleCallUser}
           />
