@@ -1,25 +1,8 @@
 import Link from "next/link";
 import type { SerializedLeaveBalance } from "@/lib/actions/leave";
+import { leaveTypeBar } from "@/lib/leave-format";
 
-const LEAVE_COLORS: Record<string, string> = {
-  ANNUAL: "bg-primary-500",
-  SICK: "bg-amber",
-  CASUAL: "bg-emerald",
-  MATERNITY: "bg-rose-400",
-  PATERNITY: "bg-violet-DEFAULT",
-  OTHER: "bg-sky-500",
-  UNPAID: "bg-gray-400",
-};
-
-const LEAVE_LABELS: Record<string, string> = {
-  ANNUAL: "Annual Leave",
-  SICK: "Sick Leave",
-  CASUAL: "Casual Leave",
-  MATERNITY: "Maternity Leave",
-  PATERNITY: "Paternity Leave",
-  UNPAID: "Unpaid Leave",
-  OTHER: "Other Leave",
-};
+const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 interface Props {
   balances: SerializedLeaveBalance[];
@@ -47,7 +30,7 @@ function LeaveBalanceTotal({ totalRemaining }: Readonly<{ totalRemaining: number
     <div className="mt-3 rounded-lg bg-gradient-ai-soft px-3 py-2.5">
       <p className="text-muted">Total Available</p>
       <div className="flex items-baseline gap-1">
-        <span className="text-2xl font-bold text-primary-600 dark:text-primary-300">{totalRemaining}</span>
+        <span className="text-2xl font-bold text-primary-600 dark:text-primary-300">{fmt(totalRemaining)}</span>
         <span className="text-muted">days remaining</span>
       </div>
     </div>
@@ -55,29 +38,29 @@ function LeaveBalanceTotal({ totalRemaining }: Readonly<{ totalRemaining: number
 }
 
 function LeaveBalanceItem({ leave }: Readonly<{ leave: SerializedLeaveBalance }>) {
-  const remaining = leave.total - leave.used - (leave.pending ?? 0);
-  const pct = leave.total > 0 ? Math.round((remaining / leave.total) * 100) : 0;
-  const color = LEAVE_COLORS[leave.leaveType] ?? "bg-gray-400";
-  const label = LEAVE_LABELS[leave.leaveType] ?? leave.leaveType;
+  const total = leave.allowance ?? 0;
+  const remaining = leave.remaining ?? 0;
+  const pct = total > 0 ? Math.max(0, Math.round((remaining / total) * 100)) : 0;
 
   return (
     <div>
       <div className="mb-1 flex items-center justify-between">
-        <span className="text-xs font-medium text-dark dark:text-white">{label}</span>
+        <span className="text-xs font-medium text-dark dark:text-white">{leave.label}</span>
         <span className="text-muted">
-          <span className="font-semibold text-dark dark:text-white">{remaining}</span>/{leave.total}d
+          <span className="font-semibold text-dark dark:text-white">{fmt(remaining)}</span>/{fmt(total)}d
         </span>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-gray-3 dark:bg-dark-3">
-        <div className={`h-full rounded-full transition-all duration-700 ${color}`} style={{ width: `${pct}%` }} />
+        <div className={`h-full rounded-full transition-all duration-700 ${leaveTypeBar(leave.leaveType)}`} style={{ width: `${pct}%` }} />
       </div>
     </div>
   );
 }
 
 export function LeaveBalanceCard({ balances }: Readonly<Props>) {
-  const totalRemaining = balances.reduce((sum, b) => sum + (b.total - b.used - b.pending), 0);
-  const displayBalances = balances.slice(0, 4);
+  const limited = balances.filter((b) => !b.unlimited);
+  const totalRemaining = limited.reduce((sum, b) => sum + (b.remaining ?? 0), 0);
+  const displayBalances = limited.slice(0, 4);
 
   return (
     <div className="flex h-full flex-col card-p">

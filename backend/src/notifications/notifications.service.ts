@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { approvableBy } from '../leave/leave-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
@@ -30,7 +31,7 @@ export class NotificationsService {
       await Promise.all([
         isManager
           ? this.prisma.leaveRequest.findMany({
-              where: { employee: { orgId: user.orgId }, status: 'PENDING' },
+              where: { ...(approvableBy(user) ?? { id: '__none__' }), status: 'PENDING' },
               include: { employee: { select: { firstName: true, lastName: true } } },
               orderBy: { createdAt: 'desc' },
               take: 5,

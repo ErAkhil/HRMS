@@ -6,6 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { approveLeave, rejectLeave } from "@/lib/actions/leave";
 import Link from "next/link";
+import { formatDays, formatLeaveDate, halfDayText, leaveTypeBadge, leaveTypeLabel } from "@/lib/leave-format";
 
 type LeaveRequest = {
   id: string;
@@ -15,19 +16,11 @@ type LeaveRequest = {
   startDate: string;
   endDate: string;
   days: number;
+  halfDay: boolean;
+  halfDayPeriod: "FIRST" | "SECOND" | null;
   reason: string;
   status: string;
   createdAt: string;
-};
-
-const LEAVE_BADGE: Record<string, string> = {
-  ANNUAL: "badge-info",
-  SICK: "badge-error",
-  CASUAL: "badge-warning",
-  MATERNITY: "badge-ai",
-  PATERNITY: "badge-ai",
-  UNPAID: "badge-gray",
-  OTHER: "badge-ai",
 };
 
 export function ApprovalsClient({ requests }: Readonly<{ requests: LeaveRequest[] }>) {
@@ -35,6 +28,7 @@ export function ApprovalsClient({ requests }: Readonly<{ requests: LeaveRequest[
   const { toast, setToast } = useToast();
   const [filter, setFilter] = useState("All");
   const [processing, setProcessing] = useState<string | null>(null);
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [actionedIds, setActionedIds] = useState<Record<string, "approved" | "rejected">>({});
 
   const filtered = requests.filter((r) => {
@@ -42,32 +36,17 @@ export function ApprovalsClient({ requests }: Readonly<{ requests: LeaveRequest[
     return r.leaveType === filter.toUpperCase();
   });
 
-  async function handleApprove(id: string) {
+  async function decide(id: string, outcome: "approved" | "rejected") {
     setProcessing(id);
-    try {
-      await approveLeave(id);
-      setActionedIds((p) => ({ ...p, [id]: "approved" }));
-      setToast("Leave approved successfully!");
-      router.refresh();
-    } catch {
-      setToast("Failed to approve leave.");
-    } finally {
-      setProcessing(null);
+    const result = outcome === "approved" ? await approveLeave(id, notes[id]) : await rejectLeave(id, notes[id]);
+    setProcessing(null);
+    if (!result.ok) {
+      setToast(result.error);
+      return;
     }
-  }
-
-  async function handleReject(id: string) {
-    setProcessing(id);
-    try {
-      await rejectLeave(id);
-      setActionedIds((p) => ({ ...p, [id]: "rejected" }));
-      setToast("Leave rejected.");
-      router.refresh();
-    } catch {
-      setToast("Failed to reject leave.");
-    } finally {
-      setProcessing(null);
-    }
+    setActionedIds((p) => ({ ...p, [id]: outcome }));
+    setToast(outcome === "approved" ? "Leave approved successfully!" : "Leave rejected.");
+    router.refresh();
   }
 
   const pendingCount = requests.filter((r) => !actionedIds[r.id]).length;
@@ -96,13 +75,13 @@ export function ApprovalsClient({ requests }: Readonly<{ requests: LeaveRequest[
 
       {/* Filter tabs */}
       <div className="flex flex-wrap items-center gap-1">
-        {["All", "Annual", "Sick", "Casual"].map((cat) => (
+        {["All", "Annual", "Sick", "Casual", "Restricted_Holiday"].map((cat) => (
           <button
             key={cat}
             onClick={() => setFilter(cat)}
             className={filter === cat ? "btn-primary" : "btn-secondary"}
           >
-            {cat}
+            {cat === "Restricted_Holiday" ? "Restricted Holiday" : cat}
           </button>
         ))}
       </div>
@@ -132,7 +111,7 @@ export function ApprovalsClient({ requests }: Readonly<{ requests: LeaveRequest[
                     </div>
                     <div className="flex-1">
                       <p className="text-body-medium">{req.employeeName}</p>
-                      <p className="text-muted">{req.leaveType} leave</p>
+                      <p className="text-muted">{leaveTypeLabel(req.leaveType)}</p>
                     </div>
                     <span className={actioned === "approved" ? "badge-success" : "badge-error"}>
                       {actioned === "approved" ? "Approved" : "Rejected"}
@@ -155,8 +134,8 @@ export function ApprovalsClient({ requests }: Readonly<{ requests: LeaveRequest[
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="text-body-medium font-semibold">{req.employeeName}</p>
-                        <span className={LEAVE_BADGE[req.leaveType] ?? LEAVE_BADGE.OTHER}>
-                          {req.leaveType.charAt(0) + req.leaveType.slice(1).toLowerCase()} Leave
+                        <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${leaveTypeBadge(req.leaveType)}`}>
+                          {leaveTypeLabel(req.leaveType)}
                         </span>
                       </div>
                       <p className="text-muted mt-0.5">{req.employeeDept}</p>
@@ -166,12 +145,13 @@ export function ApprovalsClient({ requests }: Readonly<{ requests: LeaveRequest[
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                           </svg>
                           <span className="text-body-medium text-xs">
-                            {new Date(req.startDate).toLocaleDateString("en-US", { month: "short", day: "numeric" })} —{" "}
-                            {new Date(req.endDate).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                            {req.startDate === req.endDate
+                              ? `${formatLeaveDate(req.startDate)}${req.halfDay ? ` · ${halfDayText(req)}` : ""}`
+                              : `${formatLeaveDate(req.startDate)} — ${formatLeaveDate(req.endDate)}`}
                           </span>
                         </div>
                         <span className="badge-gray">
-                          {req.days} day{req.days > 1 ? "s" : ""}
+                          {formatDays(req.days)}
                         </span>
                         <span className="text-muted">
                           {daysAgo === 0 ? "Today" : daysAgo === 1 ? "Yesterday" : `${daysAgo}d ago`}
@@ -183,21 +163,31 @@ export function ApprovalsClient({ requests }: Readonly<{ requests: LeaveRequest[
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                  <div className="flex flex-col gap-2 sm:w-64 sm:shrink-0">
+                    <input
+                      aria-label={`Note for ${req.employeeName}`}
+                      value={notes[req.id] ?? ""}
+                      onChange={(e) => setNotes((n) => ({ ...n, [req.id]: e.target.value }))}
+                      maxLength={500}
+                      placeholder="Note to employee (optional)"
+                      className="h-9 w-full rounded-lg border border-gray-3 bg-transparent px-3 text-xs outline-none focus:border-primary-600 dark:border-dark-3 dark:text-white"
+                    />
+                  <div className="flex flex-wrap items-center justify-end gap-2">
                     <button
-                      onClick={() => handleReject(req.id)}
+                      onClick={() => decide(req.id, "rejected")}
                       disabled={processing === req.id}
                       className="btn-danger"
                     >
                       Reject
                     </button>
                     <button
-                      onClick={() => handleApprove(req.id)}
+                      onClick={() => decide(req.id, "approved")}
                       disabled={processing === req.id}
                       className="btn rounded-lg bg-emerald-500 text-white hover:bg-emerald-600"
                     >
                       {processing === req.id ? "..." : "Approve"}
                     </button>
+                  </div>
                   </div>
                 </div>
               </div>

@@ -14,6 +14,8 @@ export default async function ApprovalsPage() {
     startDate: r.startDate,
     endDate: r.endDate,
     days: r.days,
+    halfDay: r.halfDay,
+    halfDayPeriod: r.halfDayPeriod,
     reason: r.reason,
     status: r.status,
     createdAt: r.createdAt,

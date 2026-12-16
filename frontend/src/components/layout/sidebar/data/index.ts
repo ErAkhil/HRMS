@@ -42,6 +42,8 @@ export const NAV_DATA = [
           { title: "My Leave",       url: "/leave",           roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"] },
           { title: "Team Calendar",  url: "/leave/calendar",  roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER"] },
           { title: "Approvals",      url: "/leave/approvals", roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER"] },
+          { title: "Holidays",       url: "/leave/holidays",  roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"] },
+          { title: "Leave Policies", url: "/leave/policies",  roles: ["SUPER_ADMIN","HR_ADMIN"] },
         ],
       },
       {

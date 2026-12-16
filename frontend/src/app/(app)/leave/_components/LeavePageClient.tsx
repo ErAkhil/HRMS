@@ -3,6 +3,8 @@
 import { useState } from "react";
 import type { SerializedLeaveBalance, SerializedLeaveRequest } from "@/lib/actions/leave";
 import type { LeaveCalendarEvent } from "@/lib/actions/reports";
+import type { Holiday, LeavePolicy } from "@/lib/actions/leave-settings";
+import Link from "next/link";
 import { LeaveBalanceCards } from "./LeaveBalanceCards";
 import { LeaveRequestsTable } from "./LeaveRequestsTable";
 import { ApplyLeaveModal } from "./ApplyLeaveModal";
@@ -17,15 +19,21 @@ interface LeavePageClientProps {
   calendarEvents: LeaveCalendarEvent[];
   calendarMonth: number;
   calendarYear: number;
+  policies: LeavePolicy[];
+  holidays: Holiday[];
+  today: string;
 }
 
-export function LeavePageClient({ balances, requests, calendarEvents, calendarMonth, calendarYear }: Readonly<LeavePageClientProps>) {
+export function LeavePageClient({ balances, requests, calendarEvents, calendarMonth, calendarYear, policies, holidays, today }: Readonly<LeavePageClientProps>) {
   const [activeTab, setActiveTab] = useState<Tab>("My Requests");
   const [showModal, setShowModal] = useState(false);
   const [viewRequest, setViewRequest] = useState<SerializedLeaveRequest | null>(null);
 
-  const pendingRequests = requests.filter((r) => r.status === "PENDING");
-  const historyRequests = requests.filter((r) => r.status !== "PENDING");
+  // Pending and upcoming approved leave stay actionable; everything else is history.
+  const isOpen = (r: SerializedLeaveRequest) => r.status === "PENDING" || (r.status === "APPROVED" && r.endDate >= today);
+  const pendingRequests = requests.filter(isOpen);
+  const historyRequests = requests.filter((r) => !isOpen(r));
+  const awaiting = requests.filter((r) => r.status === "PENDING").length;
 
   return (
     <div className="page-container">
@@ -35,6 +43,10 @@ export function LeavePageClient({ balances, requests, calendarEvents, calendarMo
           <h1 className="page-title">My Leave</h1>
           <p className="text-muted mt-0.5">Manage your leave requests and balances</p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        <Link href="/leave/holidays" className="rounded-lg border border-gray-3 px-4 py-2 text-sm font-medium text-dark hover:bg-gray-2 dark:border-dark-3 dark:text-white dark:hover:bg-dark-3">
+          Holidays
+        </Link>
         <button
           onClick={() => setShowModal(true)}
           className="btn-primary flex items-center gap-1.5 w-fit"
@@ -44,6 +56,7 @@ export function LeavePageClient({ balances, requests, calendarEvents, calendarMo
           </svg>
           Apply Leave
         </button>
+        </div>
       </div>
 
       {/* Leave Balance Cards */}
@@ -63,9 +76,9 @@ export function LeavePageClient({ balances, requests, calendarEvents, calendarMo
               }`}
             >
               {tab}
-              {tab === "My Requests" && pendingRequests.length > 0 && (
+              {tab === "My Requests" && awaiting > 0 && (
                 <span className="ml-1.5 rounded-full bg-amber-light px-1.5 py-0.5 text-[10px] font-medium text-amber-dark dark:bg-amber-dark/20 dark:text-amber">
-                  {pendingRequests.length}
+                  {awaiting}
                 </span>
               )}
             </button>
@@ -80,8 +93,8 @@ export function LeavePageClient({ balances, requests, calendarEvents, calendarMo
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
                 </svg>
               </div>
-              <p className="text-body-medium">No pending requests</p>
-              <p className="text-muted mt-1">You have no leave requests awaiting approval.</p>
+              <p className="text-body-medium">No open requests</p>
+              <p className="text-muted mt-1">Pending and upcoming leave will appear here.</p>
             </div>
           ) : (
             <LeaveRequestsTable
@@ -120,12 +133,13 @@ export function LeavePageClient({ balances, requests, calendarEvents, calendarMo
       </div>
 
       {/* Apply Leave Modal */}
-      {showModal && <ApplyLeaveModal onClose={() => setShowModal(false)} />}
+      {showModal && <ApplyLeaveModal onClose={() => setShowModal(false)} policies={policies} holidays={holidays} today={today} />}
 
       {/* View / Cancel Modal */}
       {viewRequest && (
         <LeaveViewModal
           request={viewRequest}
+          today={today}
           onClose={() => setViewRequest(null)}
         />
       )}

@@ -1,3 +1,4 @@
+import { leaveTypeLabel } from "@/lib/leave-format";
 import type { EmployeeProfile } from "@/lib/actions/employees";
 
 const LEAVE_BAR_COLORS: Record<string, string> = {
@@ -94,7 +95,7 @@ export function OverviewTab({ employee, onGoToPerformance, onGoToLeave }: Readon
                   return (
                     <div key={lb.id}>
                       <div className="mb-1 flex justify-between text-xs">
-                        <span className="text-dark-5 dark:text-dark-6 capitalize">{lb.leaveType.toLowerCase()} Leave</span>
+                        <span className="text-dark-5 dark:text-dark-6">{leaveTypeLabel(lb.leaveType)}</span>
                         <span className="font-semibold text-dark dark:text-white">{lb.used} / {lb.total} days</span>
                       </div>
                       <div className="relative h-1.5 overflow-hidden rounded-full bg-gray-2 dark:bg-dark-3">

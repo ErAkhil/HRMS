@@ -1,4 +1,5 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { TIME_OFF } from '../leave/leave-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../events/events.gateway';
 import { GeolocationService } from '../common/services/geolocation.service';
@@ -78,6 +79,7 @@ export class AttendanceService {
       this.prisma.leaveRequest.findMany({
         where: {
           status: 'APPROVED',
+          ...TIME_OFF,
           employee: { orgId },
           startDate: { lte: day },
           endDate: { gte: day },
@@ -333,6 +335,9 @@ export class AttendanceService {
       where: {
         employeeId: user.employeeId,
         status: 'APPROVED',
+        ...TIME_OFF,
+        // A half day off still leaves half a working day to clock in for.
+        halfDay: false,
         startDate: { lte: today },
         endDate: { gte: today },
       },

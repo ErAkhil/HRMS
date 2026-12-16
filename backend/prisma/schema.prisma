@@ -62,6 +62,18 @@ enum LeaveType {
   PATERNITY
   UNPAID
   OTHER
+  WORK_FROM_HOME
+  RESTRICTED_HOLIDAY
+}
+
+enum HalfDayPeriod {
+  FIRST
+  SECOND
+}
+
+enum LeaveAccrual {
+  YEARLY
+  MONTHLY
 }
 
 enum PayrollStatus {
@@ -143,90 +155,95 @@ enum LocationType {
 // ─── Core ─────────────────────────────────────────────────────────────────────
 
 model Organization {
-  id          String   @id @default(cuid())
-  name        String
-  slug        String   @unique
-  plan        Plan     @default(BASIC)
-  logoUrl     String?
-  address     String?
-  taxId       String?
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  plan      Plan     @default(BASIC)
+  logoUrl   String?
+  address   String?
+  taxId     String?
   /// IANA zone used for every "today" / day boundary (attendance, leave, jobs).
-  timezone    String   @default("Asia/Kolkata")
+  timezone  String   @default("Asia/Kolkata")
   /// Working weekdays, 0 = Sunday … 6 = Saturday.
-  workDays    Int[]    @default([1, 2, 3, 4, 5])
+  workDays  Int[]    @default([1, 2, 3, 4, 5])
   /// Copied on HR notifications (leave, absences) when set.
-  hrEmail     String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  hrEmail   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  users       User[]
-  emailLogs   EmailLog[]
-  departments Department[]
-  employees   Employee[]
-  payrollRuns PayrollRun[]
-  workflows   Workflow[]
-  auditLogs   AuditLog[]
-  subscription Subscription?
-  shiftAssignments ShiftAssignment[]
-  officeLocations OfficeLocation[]
+  users             User[]
+  emailLogs         EmailLog[]
+  holidays          Holiday[]
+  leavePolicies     LeavePolicy[]
+  // Self-service leave booking window, in days relative to today (org time zone).
+  leaveBackdateDays Int               @default(60)
+  leaveAheadDays    Int               @default(60)
+  departments       Department[]
+  employees         Employee[]
+  payrollRuns       PayrollRun[]
+  workflows         Workflow[]
+  auditLogs         AuditLog[]
+  subscription      Subscription?
+  shiftAssignments  ShiftAssignment[]
+  officeLocations   OfficeLocation[]
 
   @@map("organizations")
 }
 
 model Subscription {
-  id             String   @id @default(cuid())
-  orgId          String   @unique
-  plan           Plan
-  status         String   @default("active") // active | cancelled | past_due
+  id               String   @id @default(cuid())
+  orgId            String   @unique
+  plan             Plan
+  status           String   @default("active") // active | cancelled | past_due
   currentPeriodEnd DateTime
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
-  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@map("subscriptions")
 }
 
 model OfficeLocation {
-  id            String   @id @default(cuid())
-  orgId         String
-  name          String   // "Headquarters", "Branch Office", etc.
-  address       String
-  latitude      Float
-  longitude     Float
-  radiusMeters  Float    @default(500) // Geofence radius
-  isActive      Boolean  @default(true)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id           String   @id @default(cuid())
+  orgId        String
+  name         String // "Headquarters", "Branch Office", etc.
+  address      String
+  latitude     Float
+  longitude    Float
+  radiusMeters Float    @default(500) // Geofence radius
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
-  org           Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@unique([orgId, name])
   @@map("office_locations")
 }
 
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  passwordHash String
-  role         UserRole @default(EMPLOYEE)
-  lastReadMessageId String?
-  lastReadAt DateTime?
-  orgId        String
-  isActive     Boolean  @default(true)
-  lastLoginAt  DateTime?
+  id                 String    @id @default(cuid())
+  email              String    @unique
+  passwordHash       String
+  role               UserRole  @default(EMPLOYEE)
+  lastReadMessageId  String?
+  lastReadAt         DateTime?
+  orgId              String
+  isActive           Boolean   @default(true)
+  lastLoginAt        DateTime?
   /// Bumped to revoke every issued token (password change/reset, "sign out everywhere").
-  tokenVersion Int      @default(0)
+  tokenVersion       Int       @default(0)
   /// Set for admin-issued temporary passwords; the user must pick their own before using the app.
-  mustChangePassword Boolean @default(false)
+  mustChangePassword Boolean   @default(false)
   passwordChangedAt  DateTime?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
-  org          Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  employee     Employee?
-  sessions     Session[]
-  accounts     Account[]
+  org            Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  employee       Employee?
+  sessions       Session[]
+  accounts       Account[]
   passwordResets PasswordResetToken[]
 
   @@map("users")
@@ -258,7 +275,7 @@ model Session {
   userId       String
   expires      DateTime
 
-  user         User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("sessions")
 }
@@ -284,8 +301,8 @@ model Department {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @default(now()) @updatedAt
 
-  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  employees   Employee[]
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  employees Employee[]
 
   @@unique([name, orgId])
   @@map("departments")
@@ -313,76 +330,76 @@ model Employee {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  department     Department? @relation(fields: [departmentId], references: [id])
-  manager        Employee?   @relation("Reports", fields: [managerId], references: [id])
-  reports        Employee[]  @relation("Reports")
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  department Department?  @relation(fields: [departmentId], references: [id])
+  manager    Employee?    @relation("Reports", fields: [managerId], references: [id])
+  reports    Employee[]   @relation("Reports")
 
-  attendance     AttendanceRecord[]
+  attendance       AttendanceRecord[]
   shiftAssignments ShiftAssignment[]
-  leaveRequests  LeaveRequest[]
-  leaveBalances  LeaveBalance[]
-  payslips       Payslip[]
-  claims         Claim[]
-  tasks          Task[]         @relation("AssignedTasks")
-  createdTasks   Task[]         @relation("CreatedTasks")
-  goals          Goal[]
-  reviews        PerformanceReview[] @relation("RevieweeReviews")
-  conductedReviews PerformanceReview[] @relation("ReviewerReviews")
-  enrollments    CourseEnrollment[]
-  certifications EmployeeCertification[]
-  onboardings    OnboardingRecord[]
-  meetingSlots   MeetingParticipant[]
+  leaveRequests    LeaveRequest[]
+  leaveBalances    LeaveBalance[]
+  payslips         Payslip[]
+  claims           Claim[]
+  tasks            Task[]                  @relation("AssignedTasks")
+  createdTasks     Task[]                  @relation("CreatedTasks")
+  goals            Goal[]
+  reviews          PerformanceReview[]     @relation("RevieweeReviews")
+  conductedReviews PerformanceReview[]     @relation("ReviewerReviews")
+  enrollments      CourseEnrollment[]
+  certifications   EmployeeCertification[]
+  onboardings      OnboardingRecord[]
+  meetingSlots     MeetingParticipant[]
 
+  @@unique([employeeCode, orgId])
   @@index([orgId, isActive])
   @@index([orgId, departmentId])
   @@index([orgId, managerId])
-  @@unique([employeeCode, orgId])
   @@map("employees")
 }
 
 // ─── Attendance ───────────────────────────────────────────────────────────────
 
 model AttendanceRecord {
-  id                    String           @id @default(cuid())
-  employeeId            String
-  date                  DateTime         @db.Date
-  checkIn               DateTime?
-  checkOut              DateTime?
-  checkInLatitude       Float?
-  checkInLongitude      Float?
-  checkInLocationName   String?          // Reverse geocoded address
-  checkInLocationType   LocationType?    // IN_OFFICE, NEARBY, ELSEWHERE
-  checkOutLatitude      Float?
-  checkOutLongitude     Float?
-  checkOutLocationName  String?          // Reverse geocoded address
-  checkOutLocationType  LocationType?    // IN_OFFICE, NEARBY, ELSEWHERE
-  status                AttendanceStatus @default(PRESENT)
-  hoursWorked           Decimal?         @db.Decimal(4, 2)
-  notes                 String?
-  createdAt             DateTime         @default(now())
+  id                   String           @id @default(cuid())
+  employeeId           String
+  date                 DateTime         @db.Date
+  checkIn              DateTime?
+  checkOut             DateTime?
+  checkInLatitude      Float?
+  checkInLongitude     Float?
+  checkInLocationName  String? // Reverse geocoded address
+  checkInLocationType  LocationType? // IN_OFFICE, NEARBY, ELSEWHERE
+  checkOutLatitude     Float?
+  checkOutLongitude    Float?
+  checkOutLocationName String? // Reverse geocoded address
+  checkOutLocationType LocationType? // IN_OFFICE, NEARBY, ELSEWHERE
+  status               AttendanceStatus @default(PRESENT)
+  hoursWorked          Decimal?         @db.Decimal(4, 2)
+  notes                String?
+  createdAt            DateTime         @default(now())
 
-  employee              Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
-  @@index([date])
   @@unique([employeeId, date])
+  @@index([date])
   @@map("attendance_records")
 }
 
 model ShiftAssignment {
-  id          String    @id @default(cuid())
-  orgId       String
-  employeeId  String
-  date        DateTime  @db.Date
-  shiftType   ShiftType
-  notes       String?
-  assignedBy  String
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id         String    @id @default(cuid())
+  orgId      String
+  employeeId String
+  date       DateTime  @db.Date
+  shiftType  ShiftType
+  notes      String?
+  assignedBy String
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
 
-  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  employee    Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  employee Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@unique([employeeId, date])
   @@index([orgId, date])
@@ -402,72 +419,115 @@ model LeaveBalance {
   pending    Int       @default(0)
   updatedAt  DateTime  @updatedAt
 
-  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@unique([employeeId, leaveType, year])
   @@map("leave_balances")
 }
 
 model LeaveRequest {
-  id         String      @id @default(cuid())
-  employeeId String
-  leaveType  LeaveType
-  startDate  DateTime    @db.Date
-  endDate    DateTime    @db.Date
-  days       Int
-  reason     String
-  status     LeaveStatus @default(PENDING)
-  approvedBy String?
-  approvedAt DateTime?
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
+  id            String         @id @default(cuid())
+  employeeId    String
+  leaveType     LeaveType
+  startDate     DateTime       @db.Date
+  endDate       DateTime       @db.Date
+  days          Decimal        @db.Decimal(5, 1)
+  halfDay       Boolean        @default(false)
+  halfDayPeriod HalfDayPeriod?
+  reason        String
+  status        LeaveStatus    @default(PENDING)
+  approvedBy    String?
+  approvedAt    DateTime?
+  decisionNote  String?
+  cancelledBy   String?
+  cancelledAt   DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 
-  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@index([employeeId, status])
   @@index([startDate, endDate])
   @@map("leave_requests")
 }
 
+model Holiday {
+  id        String   @id @default(cuid())
+  orgId     String
+  date      DateTime @db.Date
+  name      String
+  // Optional = a working day employees may take as a Restricted Holiday.
+  optional  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, date])
+  @@map("holidays")
+}
+
+// Org overrides of the built-in per-type defaults (see leave-policy.defaults.ts).
+model LeavePolicy {
+  id               String       @id @default(cuid())
+  orgId            String
+  leaveType        LeaveType
+  allowance        Decimal      @db.Decimal(5, 1)
+  unlimited        Boolean      @default(false)
+  paid             Boolean      @default(true)
+  requiresApproval Boolean      @default(true)
+  active           Boolean      @default(true)
+  accrual          LeaveAccrual @default(YEARLY)
+  prorate          Boolean      @default(false)
+  carryForwardMax  Decimal      @default(0) @db.Decimal(5, 1)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, leaveType])
+  @@map("leave_policies")
+}
+
 // ─── Payroll ──────────────────────────────────────────────────────────────────
 
 model PayrollRun {
-  id          String        @id @default(cuid())
-  orgId       String
-  month       Int
-  year        Int
-  status      PayrollStatus @default(DRAFT)
-  totalGross  Decimal       @db.Decimal(14, 2)
-  totalNet    Decimal       @db.Decimal(14, 2)
-  totalDeductions Decimal   @db.Decimal(14, 2)
-  processedAt DateTime?
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  id              String        @id @default(cuid())
+  orgId           String
+  month           Int
+  year            Int
+  status          PayrollStatus @default(DRAFT)
+  totalGross      Decimal       @db.Decimal(14, 2)
+  totalNet        Decimal       @db.Decimal(14, 2)
+  totalDeductions Decimal       @db.Decimal(14, 2)
+  processedAt     DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
 
-  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  payslips    Payslip[]
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  payslips Payslip[]
 
   @@unique([orgId, month, year])
   @@map("payroll_runs")
 }
 
 model Payslip {
-  id           String   @id @default(cuid())
-  employeeId   String
-  payrollRunId String
-  basicSalary  Decimal  @db.Decimal(12, 2)
-  hra          Decimal  @db.Decimal(12, 2) @default(0)
-  allowances   Decimal  @db.Decimal(12, 2) @default(0)
-  grossPay     Decimal  @db.Decimal(12, 2)
-  taxDeduction Decimal  @db.Decimal(12, 2) @default(0)
-  pfDeduction  Decimal  @db.Decimal(12, 2) @default(0)
-  otherDeductions Decimal @db.Decimal(12, 2) @default(0)
-  netPay       Decimal  @db.Decimal(12, 2)
-  pdfUrl       String?
-  createdAt    DateTime @default(now())
+  id              String   @id @default(cuid())
+  employeeId      String
+  payrollRunId    String
+  basicSalary     Decimal  @db.Decimal(12, 2)
+  hra             Decimal  @default(0) @db.Decimal(12, 2)
+  allowances      Decimal  @default(0) @db.Decimal(12, 2)
+  grossPay        Decimal  @db.Decimal(12, 2)
+  taxDeduction    Decimal  @default(0) @db.Decimal(12, 2)
+  pfDeduction     Decimal  @default(0) @db.Decimal(12, 2)
+  otherDeductions Decimal  @default(0) @db.Decimal(12, 2)
+  netPay          Decimal  @db.Decimal(12, 2)
+  pdfUrl          String?
+  createdAt       DateTime @default(now())
 
-  employee     Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  payrollRun   PayrollRun @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  employee   Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  payrollRun PayrollRun @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
 
   @@unique([employeeId, payrollRunId])
   @@map("payslips")
@@ -487,7 +547,7 @@ model Claim {
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
-  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@map("claims")
 }
@@ -506,7 +566,7 @@ model Project {
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
-  tasks       Task[]
+  tasks Task[]
 
   @@index([orgId, status])
   @@map("projects")
@@ -526,9 +586,9 @@ model Task {
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 
-  project     Project?  @relation(fields: [projectId], references: [id])
-  assignee    Employee? @relation("AssignedTasks", fields: [assigneeId], references: [id])
-  createdBy   Employee  @relation("CreatedTasks", fields: [createdById], references: [id])
+  project   Project?  @relation(fields: [projectId], references: [id])
+  assignee  Employee? @relation("AssignedTasks", fields: [assigneeId], references: [id])
+  createdBy Employee  @relation("CreatedTasks", fields: [createdById], references: [id])
 
   @@index([orgId, status])
   @@index([orgId, assigneeId, status])
@@ -549,7 +609,7 @@ model Goal {
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
 
-  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@index([employeeId, status])
   @@map("goals")
@@ -568,8 +628,8 @@ model PerformanceReview {
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 
-  reviewee    Employee @relation("RevieweeReviews", fields: [revieweeId], references: [id], onDelete: Cascade)
-  reviewer    Employee @relation("ReviewerReviews", fields: [reviewerId], references: [id])
+  reviewee Employee @relation("RevieweeReviews", fields: [revieweeId], references: [id], onDelete: Cascade)
+  reviewer Employee @relation("ReviewerReviews", fields: [reviewerId], references: [id])
 
   @@index([revieweeId, status])
   @@index([reviewerId, status])
@@ -579,16 +639,16 @@ model PerformanceReview {
 // ─── Learning ─────────────────────────────────────────────────────────────────
 
 model Course {
-  id          String   @id @default(cuid())
-  orgId       String
-  title       String
-  description String?
-  category    String
-  duration    String
-  level       String   @default("Beginner")
+  id           String   @id @default(cuid())
+  orgId        String
+  title        String
+  description  String?
+  category     String
+  duration     String
+  level        String   @default("Beginner")
   thumbnailUrl String?
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
 
   enrollments CourseEnrollment[]
 
@@ -597,31 +657,31 @@ model Course {
 }
 
 model CourseEnrollment {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   courseId    String
   employeeId  String
-  progress    Int      @default(0)
+  progress    Int       @default(0)
   completedAt DateTime?
-  enrolledAt  DateTime @default(now())
+  enrolledAt  DateTime  @default(now())
 
-  course      Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  course   Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@unique([courseId, employeeId])
   @@map("course_enrollments")
 }
 
 model EmployeeCertification {
-  id           String   @id @default(cuid())
-  employeeId   String
-  name         String
-  issuer       String
-  credential   String?
-  earnedAt     DateTime @db.Date
-  expiresAt    DateTime? @db.Date
-  createdAt    DateTime @default(now())
+  id         String    @id @default(cuid())
+  employeeId String
+  name       String
+  issuer     String
+  credential String?
+  earnedAt   DateTime  @db.Date
+  expiresAt  DateTime? @db.Date
+  createdAt  DateTime  @default(now())
 
-  employee     Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@map("employee_certifications")
 }
@@ -629,19 +689,19 @@ model EmployeeCertification {
 // ─── Recruitment ──────────────────────────────────────────────────────────────
 
 model JobPosting {
-  id           String   @id @default(cuid())
+  id           String    @id @default(cuid())
   orgId        String
   title        String
   department   String
   location     String
-  type         String   @default("Full-time")
+  type         String    @default("Full-time")
   description  String?
   requirements String?
-  isActive     Boolean  @default(true)
-  postedAt     DateTime @default(now())
+  isActive     Boolean   @default(true)
+  postedAt     DateTime  @default(now())
   closedAt     DateTime?
 
-  candidates   Candidate[]
+  candidates Candidate[]
 
   @@index([orgId, isActive])
   @@index([orgId, postedAt])
@@ -649,19 +709,19 @@ model JobPosting {
 }
 
 model Candidate {
-  id          String         @id @default(cuid())
-  jobId       String
-  name        String
-  email       String
-  phone       String?
-  resumeUrl   String?
-  stage       CandidateStage @default(APPLIED)
-  source      String?
-  notes       String?
-  appliedAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
+  id        String         @id @default(cuid())
+  jobId     String
+  name      String
+  email     String
+  phone     String?
+  resumeUrl String?
+  stage     CandidateStage @default(APPLIED)
+  source    String?
+  notes     String?
+  appliedAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
 
-  job         JobPosting @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  job JobPosting @relation(fields: [jobId], references: [id], onDelete: Cascade)
 
   @@index([jobId, stage])
   @@index([email])
@@ -680,7 +740,7 @@ model OnboardingRecord {
   createdAt  DateTime         @default(now())
   updatedAt  DateTime         @updatedAt
 
-  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@index([employeeId, status])
   @@map("onboarding_records")
@@ -693,44 +753,44 @@ model Channel {
   orgId     String
   name      String
   isPrivate Boolean  @default(false)
-  createdBy String   // userId of channel creator
+  createdBy String // userId of channel creator
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  messages      Message[]
-  videoCalls    VideoCall[] @relation("ChannelCalls")
-  participants  ChannelParticipant[]
+  messages     Message[]
+  videoCalls   VideoCall[]          @relation("ChannelCalls")
+  participants ChannelParticipant[]
 
-  @@index([orgId, createdAt])
   @@unique([name, orgId])
+  @@index([orgId, createdAt])
   @@map("channels")
 }
 
 model ChannelParticipant {
-  id        String   @id @default(cuid())
-  channelId String
-  userId    String
-  joinedAt  DateTime @default(now())
+  id                String    @id @default(cuid())
+  channelId         String
+  userId            String
+  joinedAt          DateTime  @default(now())
   lastReadMessageId String?
   lastReadAt        DateTime?
 
-  channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
+  @@unique([channelId, userId])
   @@index([userId, channelId])
   @@index([channelId, lastReadAt])
-  @@unique([channelId, userId])
   @@map("channel_participants")
 }
 
 model Message {
-  id         String   @id @default(cuid())
-  channelId  String
-  senderId   String
-  content    String
-  isEdited   Boolean  @default(false)
-  createdAt  DateTime @default(now())
+  id        String   @id @default(cuid())
+  channelId String
+  senderId  String
+  content   String
+  isEdited  Boolean  @default(false)
+  createdAt DateTime @default(now())
 
-  channel    Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
   @@index([channelId, createdAt])
   @@index([channelId, senderId, createdAt])
@@ -738,31 +798,31 @@ model Message {
 }
 
 model DirectConversation {
-  id        String          @id @default(cuid())
+  id        String   @id @default(cuid())
   orgId     String
   user1Id   String
   user2Id   String
-  createdAt DateTime        @default(now())
-  
-  messages  DirectMessage[]
-  videoCalls VideoCall[] @relation("DMCalls")
+  createdAt DateTime @default(now())
 
+  messages   DirectMessage[]
+  videoCalls VideoCall[]     @relation("DMCalls")
+
+  @@unique([user1Id, user2Id])
   @@index([orgId, createdAt])
   @@index([orgId, user1Id])
   @@index([orgId, user2Id])
-  @@unique([user1Id, user2Id])
   @@map("direct_conversations")
 }
 
 model DirectMessage {
-  id             String             @id @default(cuid())
+  id             String    @id @default(cuid())
   conversationId String
   senderId       String
   content        String
   readAt         DateTime?
-  createdAt      DateTime           @default(now())
+  createdAt      DateTime  @default(now())
 
-  conversation   DirectConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  conversation DirectConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@index([conversationId, createdAt])
   @@index([conversationId, readAt])
@@ -771,21 +831,21 @@ model DirectMessage {
 }
 
 model VideoCall {
-  id                String     @id @default(cuid())
-  orgId             String
-  callType          String     @default("audio")
-  status            CallStatus @default(INITIATED)
-  initiatorId       String     // userId
-  channelId         String?    // null for DMs
-  conversationId    String?    // null for channels
-  startedAt         DateTime?
-  endedAt           DateTime?
-  durationSeconds   Int?
-  createdAt         DateTime   @default(now())
+  id              String     @id @default(cuid())
+  orgId           String
+  callType        String     @default("audio")
+  status          CallStatus @default(INITIATED)
+  initiatorId     String // userId
+  channelId       String? // null for DMs
+  conversationId  String? // null for channels
+  startedAt       DateTime?
+  endedAt         DateTime?
+  durationSeconds Int?
+  createdAt       DateTime   @default(now())
 
-  channel           Channel?           @relation("ChannelCalls", fields: [channelId], references: [id], onDelete: Cascade)
-  conversation      DirectConversation? @relation("DMCalls", fields: [conversationId], references: [id], onDelete: Cascade)
-  participants      CallParticipant[]
+  channel      Channel?            @relation("ChannelCalls", fields: [channelId], references: [id], onDelete: Cascade)
+  conversation DirectConversation? @relation("DMCalls", fields: [conversationId], references: [id], onDelete: Cascade)
+  participants CallParticipant[]
 
   @@index([orgId, status, createdAt])
   @@index([conversationId])
@@ -794,34 +854,34 @@ model VideoCall {
 }
 
 model CallParticipant {
-  id       String   @id @default(cuid())
+  id       String    @id @default(cuid())
   callId   String
   userId   String
-  joinedAt DateTime @default(now())
+  joinedAt DateTime  @default(now())
   leftAt   DateTime?
 
-  call     VideoCall @relation(fields: [callId], references: [id], onDelete: Cascade)
+  call VideoCall @relation(fields: [callId], references: [id], onDelete: Cascade)
 
-  @@index([userId, callId])
   @@unique([callId, userId])
+  @@index([userId, callId])
   @@map("call_participants")
 }
 
 // ─── Meetings ────────────────────────────────────────────────────────────────
 
 model Meeting {
-  id           String   @id @default(cuid())
+  id           String               @id @default(cuid())
   orgId        String
   title        String
-  type         String   @default("Team")
+  type         String               @default("Team")
   scheduledAt  DateTime
-  durationMins Int      @default(30)
-  platform     String   @default("Zoom")
+  durationMins Int                  @default(30)
+  platform     String               @default("Zoom")
   meetingUrl   String?
   agenda       String?
   createdById  String
   participants MeetingParticipant[]
-  createdAt    DateTime @default(now())
+  createdAt    DateTime             @default(now())
 
   @@index([orgId, scheduledAt])
   @@index([createdById])
@@ -836,26 +896,26 @@ model MeetingParticipant {
   meeting  Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
   employee Employee @relation(fields: [employeeId], references: [id])
 
-  @@index([employeeId, meetingId])
   @@unique([meetingId, employeeId])
+  @@index([employeeId, meetingId])
   @@map("meeting_participants")
 }
 
 // ─── Workflows ────────────────────────────────────────────────────────────────
 
 model Workflow {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   orgId       String
   name        String
   description String?
   trigger     String
-  isEnabled   Boolean  @default(true)
-  runsCount   Int      @default(0)
+  isEnabled   Boolean   @default(true)
+  runsCount   Int       @default(0)
   lastRunAt   DateTime?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
-  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@index([orgId, isEnabled])
   @@map("workflows")
@@ -875,7 +935,7 @@ model AuditLog {
   severity  String   @default("Info")
   createdAt DateTime @default(now())
 
-  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@index([orgId, createdAt])
   @@index([orgId, severity])
@@ -890,7 +950,7 @@ model AiConversation {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  messages  AiMessage[]
+  messages AiMessage[]
 
   @@index([userId, createdAt])
   @@index([orgId])
@@ -900,11 +960,11 @@ model AiConversation {
 model AiMessage {
   id             String   @id @default(cuid())
   conversationId String
-  role           String   // "user" | "assistant"
+  role           String // "user" | "assistant"
   content        String   @db.Text
   createdAt      DateTime @default(now())
 
-  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@index([conversationId, createdAt])
   @@map("ai_messages")

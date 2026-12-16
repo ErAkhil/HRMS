@@ -133,7 +133,7 @@ export class ReportsService {
       status: l.status,
       startDate: l.startDate.toISOString(),
       endDate: l.endDate.toISOString(),
-      days: l.days,
+      days: Number(l.days),
     }));
   }
 

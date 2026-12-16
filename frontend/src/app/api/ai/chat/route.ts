@@ -426,8 +426,8 @@ const LEAVE_TOOL = {
       properties: {
         leaveType: {
           type: "string",
-          enum: ["ANNUAL", "SICK", "CASUAL", "MATERNITY", "PATERNITY", "UNPAID", "OTHER"],
-          description: "Type of leave. Default to ANNUAL if not specified.",
+          enum: ["ANNUAL", "SICK", "CASUAL", "MATERNITY", "PATERNITY", "UNPAID", "OTHER", "WORK_FROM_HOME"],
+          description: "Type of leave. Default to ANNUAL if not specified. Use WORK_FROM_HOME when the user wants to work from home.",
         },
         startDate: {
           type: "string",
@@ -459,10 +459,16 @@ async function executeLeaveSubmission(
       body: JSON.stringify(args),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({})) as { message?: string };
-      return { success: false, message: err.message ?? `Failed with status ${res.status}` };
+      const err = await res.json().catch(() => ({})) as { message?: string; error?: string };
+      return { success: false, message: err.message ?? err.error ?? `Failed with status ${res.status}` };
     }
-    return { success: true, message: "Leave request submitted successfully and is pending approval." };
+    const created = await res.json().catch(() => null) as { status?: string } | null;
+    return {
+      success: true,
+      message: created?.status === "APPROVED"
+        ? "Request submitted and approved automatically."
+        : "Leave request submitted successfully and is pending approval.",
+    };
   } catch {
     return { success: false, message: "Network error — could not reach the server." };
   }

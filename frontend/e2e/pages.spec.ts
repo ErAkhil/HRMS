@@ -5,7 +5,7 @@ const ROUTES = [
   "/dashboard", "/dashboard/hr", "/dashboard/leadership", "/dashboard/manager",
   "/employees", "/employees/departments", "/employees/org-chart",
   "/attendance", "/attendance/reports", "/attendance/scheduling",
-  "/leave", "/leave/approvals", "/leave/calendar",
+  "/leave", "/leave/approvals", "/leave/calendar", "/leave/holidays", "/leave/policies",
   "/payroll", "/payroll/payslips", "/payroll/reimbursements",
   "/performance", "/performance/analytics", "/performance/reviews",
   "/recruitment", "/recruitment/candidates", "/recruitment/jobs",

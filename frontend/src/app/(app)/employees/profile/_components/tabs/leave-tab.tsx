@@ -1,3 +1,4 @@
+import { leaveTypeLabel } from "@/lib/leave-format";
 type LeaveBalance = {
   id: string;
   leaveType: string;
@@ -31,8 +32,8 @@ export function LeaveTab({ leaveBalances }: Readonly<Props>) {
               <p className={`text-3xl font-bold ${LEAVE_COLORS[lb.leaveType] ?? "text-primary-600"}`}>
                 {lb.total - lb.used - lb.pending}
               </p>
-              <p className="mt-1 text-xs font-medium text-dark dark:text-white capitalize">
-                {lb.leaveType.toLowerCase()} Leave
+              <p className="mt-1 text-xs font-medium text-dark dark:text-white">
+                {leaveTypeLabel(lb.leaveType)}
               </p>
               <p className="mt-0.5 text-xs text-dark-5 dark:text-dark-6">
                 {lb.used}/{lb.total} used · {lb.pending} pending
@@ -61,7 +62,7 @@ export function LeaveTab({ leaveBalances }: Readonly<Props>) {
               <tbody className="divide-y divide-gray-3 dark:divide-dark-3">
                 {leaveBalances.map((lb) => (
                   <tr key={lb.id}>
-                    <td className="py-3 font-medium text-dark dark:text-white capitalize">{lb.leaveType.toLowerCase()} Leave</td>
+                    <td className="py-3 font-medium text-dark dark:text-white">{leaveTypeLabel(lb.leaveType)}</td>
                     <td className="py-3 text-dark-5 dark:text-dark-6">{lb.total}</td>
                     <td className="py-3 text-dark-5 dark:text-dark-6">{lb.used}</td>
                     <td className="py-3 text-amber">{lb.pending}</td>

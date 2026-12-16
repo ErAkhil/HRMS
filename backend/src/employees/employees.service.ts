@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { SessionStateService } from '../auth/session-state.service';
+import { LeaveBalanceService } from '../leave/leave-balance.service';
 import * as bcrypt from 'bcryptjs';
 import { generateTempPassword } from '../common/utils/temp-password';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
@@ -9,7 +10,11 @@ import type { UpdateEmployeeDto } from './dto/update-employee.dto';
 
 @Injectable()
 export class EmployeesService {
-  constructor(private prisma: PrismaService, private sessions: SessionStateService) {}
+  constructor(
+    private prisma: PrismaService,
+    private sessions: SessionStateService,
+    private leaveBalances: LeaveBalanceService,
+  ) {}
 
   async findAll(user: JwtPayload) {
     const rows = await this.prisma.employee.findMany({
@@ -40,7 +45,6 @@ export class EmployeesService {
       include: {
         department: { select: { id: true, name: true, color: true } },
         manager: { select: { firstName: true, lastName: true, title: true } },
-        leaveBalances: { where: { year: new Date().getFullYear() } },
         goals: { where: { status: { not: 'COMPLETED' } }, take: 5 },
       },
     });
@@ -51,6 +55,10 @@ export class EmployeesService {
     const canSeePrivate =
       user.role === 'HR_ADMIN' || user.role === 'SUPER_ADMIN' ||
       emp.id === user.employeeId || (!!user.employeeId && emp.managerId === user.employeeId);
+
+    const balances = canSeePrivate
+      ? (await this.leaveBalances.forEmployee(emp.id, user.orgId, new Date().getUTCFullYear())).filter((b) => !b.unlimited)
+      : [];
 
     return {
       id: emp.id,
@@ -68,13 +76,15 @@ export class EmployeesService {
       departmentId: emp.departmentId,
       department: emp.department,
       manager: emp.manager,
-      leaveBalances: (canSeePrivate ? emp.leaveBalances : []).map((lb) => ({
-        id: lb.id,
-        leaveType: lb.leaveType,
-        total: lb.total,
-        used: lb.used,
-        pending: lb.pending,
-        year: lb.year,
+      leaveBalances: balances.map((b) => ({
+        id: b.leaveType,
+        leaveType: b.leaveType,
+        label: b.label,
+        total: b.allowance ?? 0,
+        used: b.used,
+        pending: b.pending,
+        remaining: b.remaining ?? 0,
+        year: b.year,
       })),
       goals: (canSeePrivate ? emp.goals : []).map((g) => ({
         id: g.id,

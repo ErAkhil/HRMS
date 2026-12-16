@@ -9,6 +9,14 @@ const isoInDays = (n: number) => {
   return d.toISOString().slice(0, 10);
 };
 
+/** First Mon–Fri at least n days out: weekend-only leave has no working days and is rejected. */
+const weekdayInDays = (n: number) => {
+  for (let k = n; ; k++) {
+    const w = new Date(`${isoInDays(k)}T00:00:00Z`).getUTCDay();
+    if (w >= 1 && w <= 5) return k;
+  }
+};
+
 /** Innermost element that contains `text` and also a button named `button`. */
 function rowWith(page: import("@playwright/test").Page, text: string, button: RegExp) {
   return page
@@ -18,9 +26,28 @@ function rowWith(page: import("@playwright/test").Page, text: string, button: Re
     .last();
 }
 
+test("leave form previews working days and supports half days", async ({ browser }) => {
+  const ctx = await browser.newContext({ storageState: storageFor("EMPLOYEE") });
+  const page = await ctx.newPage();
+  await page.goto("/leave");
+  await page.getByRole("button", { name: /apply leave/i }).click();
+  const dialog = page.getByRole("dialog", { name: /apply for leave/i });
+  await dialog.locator("select").first().selectOption("ANNUAL");
+  const day = isoInDays(weekdayInDays(10));
+  await dialog.locator('input[type="date"]').nth(0).fill(day);
+  await dialog.locator('input[type="date"]').nth(1).fill(day);
+  await expect(dialog.getByRole("status")).toContainText(/^1 day/);
+  await dialog.getByLabel(/half day/i).check();
+  await expect(dialog.locator('input[type="date"]')).toHaveCount(1);
+  await expect(dialog.getByRole("status")).toContainText(/0\.5 day/);
+  await dialog.getByRole("button", { name: /^cancel$/i }).click();
+  await ctx.close();
+});
+
 test.describe.serial("leave: employee applies -> manager approves -> employee sees result", () => {
   const reason = `E2E UI leave ${Date.now()}`;
-  const offset = 80 + Math.floor(Math.random() * 60);
+  // Inside the default 60-day booking window; random so reruns don't collide with earlier requests.
+  const offset = weekdayInDays(5 + Math.floor(Math.random() * 45));
 
   test("employee applies for leave", async ({ browser }) => {
     const ctx = await browser.newContext({ storageState: storageFor("EMPLOYEE") });

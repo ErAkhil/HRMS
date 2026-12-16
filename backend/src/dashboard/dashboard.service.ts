@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { TIME_OFF, approvableBy } from '../leave/leave-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
@@ -24,6 +25,7 @@ export class DashboardService {
             leaveRequests: {
               where: {
                 status: 'APPROVED',
+                ...TIME_OFF,
                 startDate: { lte: today },
                 endDate: { gte: today },
               },
@@ -35,7 +37,7 @@ export class DashboardService {
         }),
 
         this.prisma.leaveRequest.count({
-          where: { employee: { orgId: user.orgId }, status: 'PENDING' },
+          where: { ...(approvableBy(user) ?? { id: '__none__' }), status: 'PENDING' },
         }),
 
         this.prisma.task.groupBy({
@@ -271,7 +273,7 @@ export class DashboardService {
         id: l.id,
         employeeName: `${l.employee.firstName} ${l.employee.lastName}`,
         leaveType: l.leaveType,
-        days: l.days,
+        days: Number(l.days),
         startDate: l.startDate.toISOString(),
       })),
     };
