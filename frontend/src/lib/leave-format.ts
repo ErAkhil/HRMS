@@ -1,5 +1,5 @@
 export const LEAVE_TYPES = [
-  "ANNUAL", "SICK", "CASUAL", "MATERNITY", "PATERNITY", "UNPAID", "OTHER", "WORK_FROM_HOME", "RESTRICTED_HOLIDAY",
+  "ANNUAL", "SICK", "CASUAL", "MATERNITY", "PATERNITY", "UNPAID", "OTHER", "WORK_FROM_HOME", "RESTRICTED_HOLIDAY", "COMP_OFF",
 ] as const;
 
 export type LeaveTypeKey = (typeof LEAVE_TYPES)[number];
@@ -14,6 +14,7 @@ const LABELS: Record<LeaveTypeKey, string> = {
   OTHER: "Other Leave",
   WORK_FROM_HOME: "Work From Home",
   RESTRICTED_HOLIDAY: "Restricted Holiday",
+  COMP_OFF: "Comp Off",
 };
 
 export const LEAVE_TYPE_BADGE: Record<LeaveTypeKey, string> = {
@@ -26,6 +27,7 @@ export const LEAVE_TYPE_BADGE: Record<LeaveTypeKey, string> = {
   OTHER: "bg-violet-100 text-violet-dark dark:bg-violet-dark/20 dark:text-violet-400",
   WORK_FROM_HOME: "bg-emerald-light text-emerald-dark dark:bg-emerald-dark/20 dark:text-emerald",
   RESTRICTED_HOLIDAY: "bg-amber-light text-amber-dark dark:bg-amber-dark/20 dark:text-amber",
+  COMP_OFF: "bg-sky-50 text-sky-dark dark:bg-sky-dark/10 dark:text-sky",
 };
 
 export const LEAVE_TYPE_BAR: Record<LeaveTypeKey, string> = {
@@ -38,6 +40,7 @@ export const LEAVE_TYPE_BAR: Record<LeaveTypeKey, string> = {
   OTHER: "bg-violet-500",
   WORK_FROM_HOME: "bg-emerald-500",
   RESTRICTED_HOLIDAY: "bg-amber-500",
+  COMP_OFF: "bg-sky-400",
 };
 
 const isKey = (type: string): type is LeaveTypeKey => (LEAVE_TYPES as readonly string[]).includes(type);

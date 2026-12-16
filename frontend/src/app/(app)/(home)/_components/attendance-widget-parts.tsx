@@ -24,30 +24,6 @@ export function AttendanceStatusBadge({ state }: Readonly<{ state: AttendanceSta
   return <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${classNameByState[state]}`}>{labelByState[state]}</span>;
 }
 
-export function ClockButton({
-  isPending,
-  isClockedIn,
-  onClick,
-}: Readonly<{ isPending: boolean; isClockedIn: boolean; onClick: () => void }>) {
-  const buttonClass = isClockedIn ? "bg-rose hover:bg-rose-dark" : "bg-emerald hover:bg-emerald-dark";
-  let label = "IN";
-  if (isPending) label = "…";
-  else if (isClockedIn) label = "OUT";
-
-  return (
-    <button
-      onClick={onClick}
-      disabled={isPending}
-      className={`flex h-14 w-14 flex-col items-center justify-center rounded-xl text-[10px] font-bold text-white shadow-floating transition-all active:scale-95 disabled:opacity-60 ${buttonClass}`}
-    >
-      <svg className="mb-0.5 size-5" viewBox="0 0 24 24" fill="none">
-        <path d="M5.636 5.636a9 9 0 1012.728 0M12 3v9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-      {label}
-    </button>
-  );
-}
-
 export function WeeklyMiniChart({ isActive }: Readonly<{ isActive: boolean }>) {
   return (
     <div className="mt-4 divider pt-4">

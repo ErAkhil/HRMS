@@ -3,6 +3,15 @@ export type Coordinates = {
   longitude: number;
 };
 
+/** Location if the browser can give one; null when denied, unsupported or slow. */
+export async function tryAttendanceCoordinates(): Promise<Coordinates | null> {
+  try {
+    return await getAttendanceCoordinates();
+  } catch {
+    return null;
+  }
+}
+
 export async function getAttendanceCoordinates(): Promise<Coordinates> {
   if (globalThis.window === undefined || !navigator.geolocation) {
     throw new Error("Geolocation is not supported in this browser.");

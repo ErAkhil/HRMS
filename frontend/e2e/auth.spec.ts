@@ -54,7 +54,7 @@ test.describe("authentication", () => {
 
 test.describe("role boundaries in the UI", () => {
   test.use({ storageState: storageFor("EMPLOYEE") });
-  for (const route of ["/admin/users", "/admin/organizations", "/admin/security", "/admin/audit", "/admin/emails", "/leave/policies", "/pages/settings", "/payroll", "/dashboard/hr"]) {
+  for (const route of ["/admin/users", "/admin/organizations", "/admin/security", "/admin/audit", "/admin/emails", "/leave/policies", "/attendance/schedules", "/pages/settings", "/payroll", "/dashboard/hr"]) {
     test(`employee cannot use ${route}`, async ({ page }) => {
       await page.goto(route);
       await page.waitForLoadState("networkidle").catch(() => {});

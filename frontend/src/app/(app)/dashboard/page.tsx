@@ -1,5 +1,5 @@
 import { getMyLeaveBalances } from "@/lib/actions/leave";
-import { getMyTodayStatus } from "@/lib/actions/attendance";
+import { getMyAttendanceDay } from "@/lib/actions/attendance";
 import { getUpcomingCelebrations } from "@/lib/actions/celebrations";
 import { getNotifications } from "@/lib/actions/notifications";
 import { getCalendarData } from "@/lib/actions/reports";
@@ -19,7 +19,7 @@ export default async function EmployeeDashboard() {
   const now = new Date();
   const [leaveBalances, rawAttendance, celebrations, notifications, calendarData, channels, meetings] = await Promise.all([
     getMyLeaveBalances().catch(() => []),
-    getMyTodayStatus().catch(() => null),
+    getMyAttendanceDay().catch(() => null),
     getUpcomingCelebrations().catch(() => []),
     getNotifications().catch(() => []),
     getCalendarData(now.getMonth(), now.getFullYear()).catch(() => ({ leaveEvents: [], taskEvents: [] })),
@@ -28,15 +28,11 @@ export default async function EmployeeDashboard() {
   ]);
   const liveMeetings = meetings.filter((m) => m.isLive);
 
-  const todayAttendance = rawAttendance
-    ? { ...rawAttendance, hoursWorked: rawAttendance.hoursWorked ? Number(rawAttendance.hoursWorked) : null }
-    : null;
-
   return (
     <div className="space-y-4 md:space-y-6">
       <GreetingHeader />
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3 md:gap-6">
-        <AttendanceWidget todayRecord={todayAttendance} />
+        <AttendanceWidget day={rawAttendance} />
         <LeaveBalanceCard balances={leaveBalances} />
         <AIInsightsCard />
       </div>

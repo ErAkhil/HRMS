@@ -24,6 +24,7 @@ const LEAVE_TYPE_COLORS: Record<string, string> = {
   OTHER: "bg-sky-500",
   WORK_FROM_HOME: "bg-emerald-500",
   RESTRICTED_HOLIDAY: "bg-amber-500",
+  COMP_OFF: "bg-sky-400",
 };
 
 function buildCalendarDays(monthIndex: number, year: number): (number | null)[] {

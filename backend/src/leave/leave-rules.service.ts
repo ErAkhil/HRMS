@@ -89,7 +89,13 @@ export class LeaveRulesService {
     await this.assertNoOverlap(employeeId, start, end, halfDayPeriod, db);
 
     let remainingAfter: number | null = null;
-    if (!policy.unlimited) {
+    if (type === 'COMP_OFF') {
+      const cover = await this.balances.compOffCovers(employeeId, start, days, today, db);
+      if (!cover.ok) {
+        throw new BadRequestException(`Not enough comp-off for ${start}: ${fmt(cover.remaining)} day(s) available. A comp-off can only be used after the day it was earned and before it expires.`);
+      }
+      remainingAfter = Math.max(0, Math.round((cover.remaining - days) * 10) / 10);
+    } else if (!policy.unlimited) {
       const balance = (await this.balances.forEmployee(employeeId, orgId, yearOf(start), { db, ctx, includeInactive: true }))
         .find((b) => b.leaveType === type);
       const remaining = balance?.remaining ?? 0;

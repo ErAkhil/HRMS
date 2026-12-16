@@ -1,20 +1,16 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
-import { backfillLocation, checkIn, checkOut } from "@/lib/actions/attendance";
-import type { MyTodayStatus } from "@/lib/actions/attendance";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  AttendanceStatusBadge,
-  ClockButton,
-  WeeklyMiniChart,
-  getAttendanceState,
-} from "./attendance-widget-parts";
-import { getAttendanceCoordinates } from "@/lib/attendance-geolocation";
+import { backfillLocation, type MyAttendanceDay } from "@/lib/actions/attendance";
+import { AttendanceStatusBadge, WeeklyMiniChart, getAttendanceState } from "./attendance-widget-parts";
+import { tryAttendanceCoordinates } from "@/lib/attendance-geolocation";
 import { LocationName } from "@/components/location/location-name";
+import { ClockActions, PunctualityFlags } from "@/components/attendance/clock-actions";
 import { useSocket } from "@/hooks/use-socket";
+
 interface Props {
-  todayRecord: MyTodayStatus;
+  day: MyAttendanceDay;
 }
 
 function formatTime(date: string | null | undefined): string {
@@ -22,98 +18,41 @@ function formatTime(date: string | null | undefined): string {
   return new Date(date).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 }
 
-function formatHours(checkIn: string | null | undefined, checkOut: string | null | undefined): string {
-  if (!checkIn) return "0h 0m";
-  const end = checkOut ? new Date(checkOut) : new Date();
-  const ms = end.getTime() - new Date(checkIn).getTime();
-  const h = Math.floor(ms / 3_600_000);
-  const m = Math.floor((ms % 3_600_000) / 60_000);
-  return `${h}h ${m}m`;
+function formatClock(hhmm: string) {
+  const [h, m] = hhmm.split(":").map(Number);
+  return new Date(Date.UTC(2000, 0, 1, h, m)).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
 }
 
-function AttendanceHeader({ attendanceState }: Readonly<{ attendanceState: "present" | "done" | "notIn" }>) {
-  return (
-    <div className="flex items-center justify-between">
-      <div className="flex items-center gap-2">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-light dark:bg-emerald-dark/20">
-          <svg className="size-4 text-emerald" viewBox="0 0 24 24" fill="none">
-            <path d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </div>
-        <h3 className="section-title">Attendance</h3>
-      </div>
-      <AttendanceStatusBadge state={attendanceState} />
-    </div>
-  );
+/** Clocked span minus breaks, live while the session is open. */
+function formatWorked(record: NonNullable<MyAttendanceDay>["record"]): string {
+  if (!record?.checkIn) return "0h 0m";
+  const end = record.checkOut ? new Date(record.checkOut) : new Date();
+  const openBreak = record.breakStartedAt ? Date.now() - new Date(record.breakStartedAt).getTime() : 0;
+  const ms = Math.max(0, end.getTime() - new Date(record.checkIn).getTime() - record.breakMinutes * 60_000 - openBreak);
+  return `${Math.floor(ms / 3_600_000)}h ${Math.floor((ms % 3_600_000) / 60_000)}m`;
 }
 
-function AttendanceTiming({
-  checkInTime,
-  checkOutTime,
-  checkInLatitude,
-  checkInLongitude,
-  checkOutLatitude,
-  checkOutLongitude,
-  hasAttendanceRecord,
-}: Readonly<{
-  checkInTime: string | null | undefined;
-  checkOutTime: string | null | undefined;
-  checkInLatitude: number | null | undefined;
-  checkInLongitude: number | null | undefined;
-  checkOutLatitude: number | null | undefined;
-  checkOutLongitude: number | null | undefined;
-  hasAttendanceRecord: boolean;
-}>) {
-  return (
-    <div>
-      <p className="text-muted">{hasAttendanceRecord ? "Clocked in at" : "Not clocked in"}</p>
-      <p className="text-body font-bold">{formatTime(checkInTime)}</p>
-      {hasAttendanceRecord && (
-        <>
-          <p className="text-muted">
-            Working: <span className="font-medium text-dark dark:text-white">{formatHours(checkInTime, checkOutTime)}</span>
-          </p>
-          <p className="text-muted">
-            In loc: <span className="font-medium text-dark dark:text-white"><LocationName latitude={checkInLatitude} longitude={checkInLongitude} /></span>
-          </p>
-          <p className="text-muted">
-            Out loc: <span className="font-medium text-dark dark:text-white"><LocationName latitude={checkOutLatitude} longitude={checkOutLongitude} /></span>
-          </p>
-        </>
-      )}
-    </div>
-  );
-}
-
-export function AttendanceWidget({ todayRecord }: Readonly<Props>) {
+export function AttendanceWidget({ day }: Readonly<Props>) {
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
-  const [error, setError] = useState("");
-
-  const isClockedIn = !!todayRecord?.checkIn && !todayRecord?.checkOut;
-  const isCheckedOut = !!todayRecord?.checkOut;
-  const attendanceState = getAttendanceState(isClockedIn, isCheckedOut);
-  const hasAttendanceRecord = isClockedIn || isCheckedOut;
+  const [message, setMessage] = useState("");
+  const record = day?.record ?? null;
+  const isClockedIn = !!record?.checkIn && !record.checkOut;
+  const isCheckedOut = !!record?.checkOut;
+  const hasRecord = isClockedIn || isCheckedOut;
 
   useEffect(() => {
-    if (!todayRecord?.checkIn) return;
-    if (todayRecord.checkInLatitude !== null && todayRecord.checkInLongitude !== null) return;
-
+    if (!record?.checkIn || record.checkInLatitude !== null) return;
     let cancelled = false;
     void (async () => {
-      try {
-        const coords = await getAttendanceCoordinates();
-        await backfillLocation(coords);
-        if (!cancelled) router.refresh();
-      } catch {
-        // Keep UI non-blocking if location backfill permission is denied.
-      }
+      const coords = await tryAttendanceCoordinates();
+      if (!coords || cancelled) return;
+      await backfillLocation(coords).catch(() => undefined);
+      if (!cancelled) router.refresh();
     })();
-
     return () => {
       cancelled = true;
     };
-  }, [todayRecord?.checkIn, todayRecord?.checkInLatitude, todayRecord?.checkInLongitude, router]);
+  }, [record?.checkIn, record?.checkInLatitude, router]);
 
   useSocket({
     "attendance:checkin": () => router.refresh(),
@@ -121,45 +60,47 @@ export function AttendanceWidget({ todayRecord }: Readonly<Props>) {
     "attendance:status-changed": () => router.refresh(),
   });
 
-  function handleToggle() {
-    setError("");
-    startTransition(async () => {
-      try {
-        const action = isClockedIn ? checkOut : checkIn;
-        const coords = await getAttendanceCoordinates();
-        await action(coords);
-        router.refresh();
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Action failed");
-      }
-    });
-  }
-
   return (
     <div className="flex h-full flex-col card-p">
-      <AttendanceHeader attendanceState={attendanceState} />
-
-      <div className="mt-3 rounded-lg bg-gray-2 px-3 py-2 dark:bg-dark-3">
-        <p className="text-muted">Today&apos;s Shift</p>
-        <p className="text-body-medium font-semibold">9:00 AM – 6:00 PM</p>
+      <div className="flex items-center justify-between">
+        <h3 className="section-title">Attendance</h3>
+        <AttendanceStatusBadge state={getAttendanceState(isClockedIn, isCheckedOut)} />
       </div>
 
-      {error && <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">{error}</p>}
+      {day && (
+        <div className="mt-3 rounded-lg bg-gray-2 px-3 py-2 dark:bg-dark-3">
+          <p className="text-muted">{day.workingDay ? "Today's Shift" : "Day off"}{day.leave.halfOff ? " · half day on leave" : ""}</p>
+          <p className="text-body-medium font-semibold">{formatClock(day.schedule.start)} – {formatClock(day.schedule.end)}</p>
+        </div>
+      )}
 
-      <div className="mt-4 flex items-center justify-between gap-3">
-        <AttendanceTiming
-          checkInTime={todayRecord?.checkIn}
-          checkOutTime={todayRecord?.checkOut}
-          checkInLatitude={todayRecord?.checkInLatitude}
-          checkInLongitude={todayRecord?.checkInLongitude}
-          checkOutLatitude={todayRecord?.checkOutLatitude}
-          checkOutLongitude={todayRecord?.checkOutLongitude}
-          hasAttendanceRecord={hasAttendanceRecord}
-        />
-        {!isCheckedOut && <ClockButton isPending={isPending} isClockedIn={isClockedIn} onClick={handleToggle} />}
+      {message && <p role="status" className="mt-2 text-xs text-dark-5 dark:text-dark-6">{message}</p>}
+
+      <div className="mt-4 space-y-1">
+        <p className="text-muted">{hasRecord ? "Clocked in at" : "Not clocked in"}</p>
+        <p className="text-body font-bold">{formatTime(record?.checkIn)}</p>
+        {hasRecord && (
+          <>
+            <p className="text-muted">
+              Worked: <span className="font-medium text-dark dark:text-white">{formatWorked(record)}</span>
+              {record?.breakMinutes ? <span> · breaks {record.breakMinutes} min</span> : null}
+              {record?.breakStartedAt && !isCheckedOut ? <span className="text-amber-dark"> · on a break</span> : null}
+            </p>
+            <p className="text-muted">
+              Location: <span className="font-medium text-dark dark:text-white"><LocationName latitude={record?.checkInLatitude} longitude={record?.checkInLongitude} /></span>
+            </p>
+          </>
+        )}
+        {day?.advanced && <PunctualityFlags record={record} />}
       </div>
 
-      <WeeklyMiniChart isActive={hasAttendanceRecord} />
+      {day && (
+        <div className="mt-3">
+          <ClockActions day={day} onMessage={setMessage} compact />
+        </div>
+      )}
+
+      <WeeklyMiniChart isActive={hasRecord} />
     </div>
   );
 }

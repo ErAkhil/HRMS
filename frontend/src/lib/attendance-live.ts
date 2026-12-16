@@ -1,6 +1,4 @@
-import type { AttendanceStats } from "@/lib/actions/attendance";
-
-export type AttendanceBucket = "present" | "late" | "remote" | "onLeave" | "absent" | "halfDay";
+export type AttendanceBucket = "present" | "late" | "remote" | "onLeave" | "absent" | "halfDay" | "onDuty";
 
 export type AttendanceStatusChangePayload = {
   employeeId?: string;
@@ -15,24 +13,23 @@ export const attendanceStatusToBucket: Record<string, AttendanceBucket> = {
   ON_LEAVE: "onLeave",
   ABSENT: "absent",
   HALF_DAY: "halfDay",
+  ON_DUTY: "onDuty",
 };
 
-export function applyAttendanceStatusChange(
-  prev: AttendanceStats,
+/** Moves one person between status buckets; buckets the caller doesn't track are ignored. */
+export function applyAttendanceStatusChange<T extends Partial<Record<AttendanceBucket, number>>>(
+  prev: T,
   previousStatus?: string | null,
   nextStatus?: string | null,
-): AttendanceStats {
+): T {
   const next = { ...prev };
   const previousKey = previousStatus ? attendanceStatusToBucket[previousStatus] : undefined;
   const nextKey = nextStatus ? attendanceStatusToBucket[nextStatus] : undefined;
-
-  if (previousKey && next[previousKey] > 0) {
-    next[previousKey] -= 1;
-  }
-
-  if (nextKey) {
-    next[nextKey] += 1;
-  }
-
+  const bump = (key: AttendanceBucket, by: number) => {
+    const current = next[key];
+    if (typeof current === "number") (next as Partial<Record<AttendanceBucket, number>>)[key] = Math.max(0, current + by);
+  };
+  if (previousKey) bump(previousKey, -1);
+  if (nextKey) bump(nextKey, 1);
   return next;
 }

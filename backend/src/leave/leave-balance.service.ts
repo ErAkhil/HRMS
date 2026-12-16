@@ -4,7 +4,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { LEAVE_TYPES } from './leave-policy.defaults';
 import { carryForward, entitlementFor } from './leave-entitlement';
 import { LeaveSettingsService, type LeaveOrgContext } from './leave-settings.service';
-import { todayIn, toKey } from './leave-dates';
+import { todayIn, toKey, type DayKey } from './leave-dates';
+import { matchCompOffs } from './comp-off.logic';
 
 type Db = PrismaService | Prisma.TransactionClient;
 
@@ -62,6 +63,8 @@ export class LeaveBalanceService {
     const today = todayIn(ctx.timezone);
     const hireYear = Number(hireDate.slice(0, 4));
 
+    const compOff = ctx.policies.COMP_OFF.active || opts.includeInactive ? await this.compOffState(employeeId, today, db) : null;
+
     return LEAVE_TYPES
       .filter((t) => opts.includeInactive || ctx.policies[t].active)
       .map((type): LeaveBalance => {
@@ -69,6 +72,11 @@ export class LeaveBalanceService {
         const used = sumOf(type, 'APPROVED');
         const pending = sumOf(type, 'PENDING');
         const base = { leaveType: type, label: policy.label, year, unlimited: policy.unlimited, paid: policy.paid, requiresApproval: policy.requiresApproval, used, pending };
+        if (type === 'COMP_OFF') {
+          const c = compOff ?? { remaining: 0, used: 0, pending: 0 };
+          const earned = round1(c.remaining + c.used + c.pending);
+          return { ...base, used: c.used, pending: c.pending, allowance: earned, yearAllowance: earned, carried: 0, remaining: c.remaining, nextCredit: null };
+        }
         if (policy.unlimited) {
           return { ...base, allowance: null, yearAllowance: null, carried: 0, remaining: null, nextCredit: null };
         }
@@ -87,5 +95,34 @@ export class LeaveBalanceService {
           nextCredit: ent.nextCredit,
         };
       });
+  }
+
+  private async compOffRows(employeeId: string, db: Db) {
+    const [credits, requests] = await Promise.all([
+      db.compOff.findMany({ where: { employeeId, revoked: false }, select: { date: true, days: true, expiresOn: true } }),
+      db.leaveRequest.findMany({
+        where: { employeeId, leaveType: 'COMP_OFF', status: { in: ['PENDING', 'APPROVED'] } },
+        select: { startDate: true, days: true, status: true },
+      }),
+    ]);
+    return {
+      credits: credits.map((c) => ({ date: toKey(c.date), days: Number(c.days), expiresOn: c.expiresOn ? toKey(c.expiresOn) : null })),
+      requests: requests.map((r) => ({ startDate: toKey(r.startDate), days: Number(r.days), status: r.status })),
+    };
+  }
+
+  /** Comp-off isn't bucketed by year: credits stay valid until they expire. */
+  private async compOffState(employeeId: string, today: DayKey, db: Db) {
+    const { credits, requests } = await this.compOffRows(employeeId, db);
+    const sum = (status: string) => round1(requests.filter((r) => r.status === status).reduce((t, r) => t + r.days, 0));
+    return { remaining: matchCompOffs(credits, requests, today).remaining, used: sum('APPROVED'), pending: sum('PENDING') };
+  }
+
+  /** Whether one more comp-off request can be paid for by credits earned before it and still valid on its start date. */
+  async compOffCovers(employeeId: string, startDate: DayKey, days: number, today: DayKey, db: Db = this.prisma) {
+    const { credits, requests } = await this.compOffRows(employeeId, db);
+    const before = matchCompOffs(credits, requests, today);
+    const after = matchCompOffs(credits, [...requests, { startDate, days }], today);
+    return { ok: after.unmatched <= before.unmatched, remaining: before.remaining };
   }
 }

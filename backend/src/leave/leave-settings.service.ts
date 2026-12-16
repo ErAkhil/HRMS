@@ -60,6 +60,8 @@ export class LeaveSettingsService {
       this.plans.hasPlan(orgId, 'PRO'),
     ]);
     if (!org) throw new NotFoundException('Organization not found');
+    // Comp-off credits are earned only on PRO, so the leave type can't be used below it.
+    if (!advanced) policies.COMP_OFF = { ...policies.COMP_OFF, active: false };
     return { ...org, advanced, policies };
   }
 
@@ -84,6 +86,9 @@ export class LeaveSettingsService {
         code: 'PLAN_REQUIRED',
         requiredPlan: 'PRO',
       });
+    }
+    if (type === 'COMP_OFF' && (dto.unlimited === true || (dto.allowance !== undefined && dto.allowance !== current.allowance))) {
+      throw new BadRequestException('Comp off balance comes from days earned, so it has no allowance');
     }
     if (type === 'WORK_FROM_HOME' && dto.unlimited === false) {
       throw new BadRequestException('Work from home never uses a leave balance');

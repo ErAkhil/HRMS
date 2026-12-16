@@ -9,11 +9,12 @@ const STATUS_BADGE: Record<string, string> = {
   ON_LEAVE: "bg-sky-50 text-sky-dark dark:bg-sky-dark/10 dark:text-sky",
   ABSENT: "bg-rose-light text-rose-dark dark:bg-rose-dark/20 dark:text-rose",
   HALF_DAY: "bg-amber-light text-amber-dark dark:bg-amber-dark/20 dark:text-amber",
+  ON_DUTY: "bg-sky-50 text-sky-dark dark:bg-sky-dark/10 dark:text-sky",
 };
 
 const STATUS_LABEL: Record<string, string> = {
   PRESENT: "Present", LATE: "Late", REMOTE: "Remote",
-  ON_LEAVE: "On Leave", ABSENT: "Absent", HALF_DAY: "Half Day",
+  ON_LEAVE: "On Leave", ABSENT: "Absent", HALF_DAY: "Half Day", ON_DUTY: "On Duty",
 };
 
 function fmt(iso: string | null) {

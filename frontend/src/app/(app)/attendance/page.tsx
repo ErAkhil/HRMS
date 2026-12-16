@@ -1,6 +1,6 @@
 import {
   getTodayAttendance,
-  getMyTodayStatus,
+  getMyAttendanceDay,
   getAttendanceStats,
   getMonthlyHeatmap,
 } from "@/lib/actions/attendance";
@@ -15,7 +15,7 @@ export default async function AttendancePage() {
 
   const [records, myStatus, stats, heatmap] = await Promise.all([
     getTodayAttendance(),
-    getMyTodayStatus().catch(() => null),
+    getMyAttendanceDay().catch(() => null),
     getAttendanceStats(),
     getMonthlyHeatmap(month, year),
   ]);
@@ -23,7 +23,7 @@ export default async function AttendancePage() {
   return (
     <AttendancePageClient
       records={records}
-      myStatus={myStatus}
+      myDay={myStatus}
       stats={stats}
       heatmap={heatmap}
       month={month}

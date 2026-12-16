@@ -33,6 +33,9 @@ export const NAV_DATA = [
           { title: "Overview",    url: "/attendance",             roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"] },
           { title: "Scheduling",  url: "/attendance/scheduling",  roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER"] },
           { title: "Reports",     url: "/attendance/reports",     roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER"] },
+          { title: "Absences",    url: "/attendance/absences",    roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"] },
+          { title: "Corrections", url: "/attendance/corrections", roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"], minPlan: "PRO" },
+          { title: "Schedules",   url: "/attendance/schedules",   roles: ["SUPER_ADMIN","HR_ADMIN"] },
         ],
       },
       {

@@ -26,6 +26,8 @@ export const DEFAULT_POLICIES: Record<LeaveType, Defaults> = {
   OTHER: { label: 'Other Leave', allowance: 0, unlimited: true, paid: true, requiresApproval: true, active: true },
   WORK_FROM_HOME: { label: 'Work From Home', allowance: 0, unlimited: true, paid: true, requiresApproval: false, active: true },
   RESTRICTED_HOLIDAY: { label: 'Restricted Holiday', allowance: 3, unlimited: false, paid: true, requiresApproval: true, active: true },
+  // The balance is the comp-off credits earned by working off days, not an allowance.
+  COMP_OFF: { label: 'Comp Off', allowance: 0, unlimited: false, paid: true, requiresApproval: true, active: true },
 };
 
 export const LEAVE_TYPES = Object.keys(DEFAULT_POLICIES) as LeaveType[];

@@ -135,6 +135,7 @@ export class LeaveService {
 
     const request = await this.prisma.leaveRequest.findUniqueOrThrow({ where: { id: requestId } });
     if (status === 'APPROVED') await this.attendance.markOnLeave({ ...request, orgId: user.orgId });
+    else await this.attendance.releaseHeldDays({ ...request, orgId: user.orgId });
     void this.deciderName(user).then((name) => this.notify.decided(request, status, name));
     return serialize(request);
   }
@@ -170,6 +171,7 @@ export class LeaveService {
     });
     if (count === 0) throw new ConflictException('This request changed in the meantime. Refresh and try again.');
 
+    if (request.status === 'PENDING') await this.attendance.releaseHeldDays({ ...request, orgId: request.employee.orgId });
     if (request.status === 'APPROVED') {
       await this.attendance.clearOnLeave({ ...request, orgId: request.employee.orgId });
       void this.deciderName(user).then((name) => this.notify.cancelled(request, isOwner, name));

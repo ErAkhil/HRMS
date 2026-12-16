@@ -135,3 +135,61 @@ test.describe("global search", () => {
     await expect(page.getByText(/sarah/i).nth(1)).toBeVisible({ timeout: 20_000 });
   });
 });
+
+test.describe.serial("attendance correction: employee requests -> manager rejects -> employee sees it", () => {
+  const reason = `E2E correction ${Date.now()}`;
+  const day = isoInDays(-(3 + Math.floor(Math.random() * 25)));
+
+  test("employee requests a correction", async ({ browser }) => {
+    const ctx = await browser.newContext({ storageState: storageFor("EMPLOYEE") });
+    const page = await ctx.newPage();
+    const problems = watchProblems(page);
+    await page.goto("/attendance/corrections");
+    const form = page.getByRole("form", { name: /request a correction/i });
+    const submit = form.getByRole("button", { name: /^request$/i });
+    // Values typed before React hydrates are reset, so retry until the form has accepted them.
+    await expect(async () => {
+      await form.getByLabel("Day").fill(day);
+      await form.getByLabel("Clock in").fill("09:30");
+      await form.getByLabel("Clock out").fill("18:15");
+      await form.getByLabel("Reason").fill(reason);
+      await expect(submit).toBeEnabled({ timeout: 1000 });
+    }).toPass({ timeout: 30_000 });
+    await submit.click();
+    await expect(page.getByText(reason)).toBeVisible();
+    expect(problems).toEqual([]);
+    await ctx.close();
+  });
+
+  test("manager rejects it with a note", async ({ browser }) => {
+    const ctx = await browser.newContext({ storageState: storageFor("MANAGER") });
+    const page = await ctx.newPage();
+    await page.goto("/attendance/corrections");
+    const row = page.locator("li").filter({ hasText: reason });
+    await row.getByPlaceholder(/note/i).fill("E2E please use badge times");
+    await row.getByRole("button", { name: /^reject$/i }).click();
+    await expect(page.locator("li").filter({ hasText: reason })).toHaveCount(0);
+    await ctx.close();
+  });
+
+  test("employee sees it rejected with the note", async ({ browser }) => {
+    const ctx = await browser.newContext({ storageState: storageFor("EMPLOYEE") });
+    const page = await ctx.newPage();
+    await page.goto("/attendance/corrections");
+    const row = page.locator("li").filter({ hasText: reason });
+    await expect(row.getByText("Rejected")).toBeVisible();
+    await expect(row).toContainText("E2E please use badge times");
+    await ctx.close();
+  });
+});
+
+test("HR edits attendance rules and sees schedules", async ({ browser }) => {
+  const ctx = await browser.newContext({ storageState: storageFor("SUPER_ADMIN") });
+  const page = await ctx.newPage();
+  await page.goto("/attendance/schedules");
+  await expect(page.getByRole("heading", { name: /work schedules/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /attendance rules/i })).toBeVisible();
+  await page.getByRole("button", { name: /save rules/i }).click();
+  await expect(page.getByText("Attendance rules saved")).toBeVisible();
+  await ctx.close();
+});

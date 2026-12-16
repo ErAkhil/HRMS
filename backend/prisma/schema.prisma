@@ -38,6 +38,15 @@ enum AttendanceStatus {
   ON_LEAVE
   REMOTE
   HALF_DAY
+  /// Away on official work (client visit, training): paid, no leave used.
+  ON_DUTY
+}
+
+enum CorrectionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
 }
 
 enum ShiftType {
@@ -64,6 +73,7 @@ enum LeaveType {
   OTHER
   WORK_FROM_HOME
   RESTRICTED_HOLIDAY
+  COMP_OFF
 }
 
 enum HalfDayPeriod {
@@ -178,6 +188,20 @@ model Organization {
   // Self-service leave booking window, in days relative to today (org time zone).
   leaveBackdateDays Int               @default(60)
   leaveAheadDays    Int               @default(60)
+  /// Refuse clock-in/out when the browser gives no location.
+  attendanceRequireLocation Boolean   @default(false)
+  /// A clocked day shorter than this becomes HALF_DAY.
+  attendanceMinHours        Decimal   @default(4) @db.Decimal(3, 1)
+  /// Last day the day-end job finalized (absences, comp-offs); null until its first run.
+  attendanceLastRun         DateTime? @db.Date
+  compOffFullDayMinutes     Int       @default(480)
+  /// 0 turns half-day credits off.
+  compOffHalfDayMinutes     Int       @default(240)
+  /// 0 means credits never expire.
+  compOffValidDays          Int       @default(90)
+  workSchedules             WorkSchedule[]
+  attendanceCorrections     AttendanceCorrection[]
+  compOffs                  CompOff[]
   departments       Department[]
   employees         Employee[]
   payrollRuns       PayrollRun[]
@@ -322,6 +346,7 @@ model Employee {
   departmentId   String?
   managerId      String?
   employmentType String    @default("Full-time")
+  workScheduleId String?
   startDate      DateTime
   endDate        DateTime?
   exitReason     String?
@@ -333,6 +358,9 @@ model Employee {
   user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   department Department?  @relation(fields: [departmentId], references: [id])
+  workSchedule WorkSchedule? @relation(fields: [workScheduleId], references: [id], onDelete: SetNull)
+  attendanceCorrections AttendanceCorrection[]
+  compOffs         CompOff[]
   manager    Employee?    @relation("Reports", fields: [managerId], references: [id])
   reports    Employee[]   @relation("Reports")
 
@@ -378,6 +406,16 @@ model AttendanceRecord {
   status               AttendanceStatus @default(PRESENT)
   hoursWorked          Decimal?         @db.Decimal(4, 2)
   notes                String?
+  /// Minutes of closed breaks; worked time is the clocked span minus this.
+  breakMinutes         Int              @default(0)
+  breakStartedAt       DateTime?
+  /// Closed by the day-end job because the person never clocked out.
+  autoClockedOut       Boolean          @default(false)
+  /// Times were set by an approved correction or a manager, not clocked live.
+  regularized          Boolean          @default(false)
+  lateMinutes          Int?
+  earlyMinutes         Int?
+  overBreakMinutes     Int?
   createdAt            DateTime         @default(now())
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
@@ -405,6 +443,73 @@ model ShiftAssignment {
   @@index([orgId, date])
   @@index([employeeId, date])
   @@map("shift_assignments")
+}
+
+model WorkSchedule {
+  id                String   @id @default(cuid())
+  orgId             String
+  name              String
+  /// "HH:MM", 24-hour, org time zone. Overnight shifts are not supported.
+  startTime         String
+  endTime           String
+  breakMinutes      Int      @default(60)
+  lateGraceMinutes  Int      @default(15)
+  earlyGraceMinutes Int      @default(15)
+  isDefault         Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  employees Employee[]
+
+  @@unique([orgId, name])
+  @@map("work_schedules")
+}
+
+model AttendanceCorrection {
+  id           String           @id @default(cuid())
+  orgId        String
+  employeeId   String
+  date         DateTime         @db.Date
+  checkIn      DateTime
+  checkOut     DateTime
+  breakMinutes Int              @default(0)
+  reason       String
+  status       CorrectionStatus @default(PENDING)
+  decidedBy    String?
+  decidedAt    DateTime?
+  decisionNote String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  employee Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, status])
+  @@index([employeeId, date])
+  @@map("attendance_corrections")
+}
+
+/// A day off earned by working on a weekly off day or a holiday; spent as COMP_OFF leave.
+model CompOff {
+  id            String    @id @default(cuid())
+  orgId         String
+  employeeId    String
+  date          DateTime  @db.Date
+  days          Decimal   @db.Decimal(2, 1)
+  workedMinutes Int
+  expiresOn     DateTime? @db.Date
+  revoked       Boolean   @default(false)
+  revokedBy     String?
+  revokedAt     DateTime?
+  createdAt     DateTime  @default(now())
+
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  employee Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, date])
+  @@index([orgId])
+  @@map("comp_offs")
 }
 
 // ─── Leave ────────────────────────────────────────────────────────────────────

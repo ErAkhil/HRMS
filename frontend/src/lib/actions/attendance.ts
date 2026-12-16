@@ -10,6 +10,9 @@ type AttendanceCoordinates = {
   longitude: number;
 };
 
+export type ClockResult = { ok: true } | { ok: false; error: string };
+const failure = (err: unknown, fallback: string): ClockResult => ({ ok: false, error: err instanceof Error ? err.message : fallback });
+
 export type AttendanceRecord = {
   id: string;
   employeeId: string;
@@ -22,6 +25,11 @@ export type AttendanceRecord = {
   checkOutLongitude: number | null;
   status: string;
   hoursWorked: number | null;
+  breakMinutes: number;
+  onBreak: boolean;
+  lateMinutes: number | null;
+  earlyMinutes: number | null;
+  overBreakMinutes: number | null;
   employee: {
     id: string;
     firstName: string;
@@ -40,6 +48,10 @@ export type AttendanceStats = {
   remote: number;
   absent: number;
   halfDay: number;
+  onDuty: number;
+  /** Working day only: expected people with no record yet. */
+  notCheckedIn: number;
+  workingDay: boolean;
 };
 
 export async function getTodayAttendance(): Promise<AttendanceRecord[]> {
@@ -83,7 +95,30 @@ export type MyTodayStatus = {
   checkOutLongitude: number | null;
   status: string;
   hoursWorked: number | null;
+  breakMinutes: number;
+  breakStartedAt: string | null;
+  autoClockedOut: boolean;
+  regularized: boolean;
+  lateMinutes: number | null;
+  earlyMinutes: number | null;
+  overBreakMinutes: number | null;
 } | null;
+
+export type MyAttendanceDay = {
+  record: MyTodayStatus;
+  day: string;
+  workingDay: boolean;
+  schedule: { name: string; start: string; end: string; breakMinutes: number };
+  leave: { fullDayOff: boolean; halfOff: "FIRST" | "SECOND" | null; remote: boolean };
+  requireLocation: boolean;
+  /** PRO and above: punctuality flags, corrections, comp-off, On Duty. */
+  advanced: boolean;
+} | null;
+
+export async function getMyAttendanceDay(): Promise<MyAttendanceDay> {
+  await requireAuth();
+  return api.get<MyAttendanceDay>("/attendance/me/today");
+}
 
 export async function getMyTodayStatus(): Promise<MyTodayStatus> {
   await requireAuth();
@@ -95,18 +130,33 @@ export async function getAttendanceSummary(month: number, year: number) {
   return api.get<unknown[]>(`/attendance/summary?month=${month}&year=${year}`);
 }
 
-export async function checkIn(coords: AttendanceCoordinates) {
+async function clock(path: string, body: object, fallback: string): Promise<ClockResult> {
   await requireAuth();
-  const result = await api.post<unknown>("/attendance/check-in", coords);
-  revalidatePath("/attendance");
-  return result;
+  try {
+    await api.post<unknown>(path, body);
+    revalidatePath("/attendance");
+    revalidatePath("/dashboard");
+    return { ok: true };
+  } catch (err) {
+    return failure(err, fallback);
+  }
 }
 
-export async function checkOut(coords: AttendanceCoordinates) {
-  await requireAuth();
-  const result = await api.post<unknown>("/attendance/check-out", coords);
-  revalidatePath("/attendance");
-  return result;
+/** coords is null when the browser gave no location; the API decides whether that's allowed. */
+export async function checkIn(coords: AttendanceCoordinates | null) {
+  return clock("/attendance/check-in", coords ?? {}, "Check-in failed");
+}
+
+export async function checkOut(coords: AttendanceCoordinates | null) {
+  return clock("/attendance/check-out", coords ?? {}, "Check-out failed");
+}
+
+export async function startBreak() {
+  return clock("/attendance/break/start", {}, "Couldn't start the break");
+}
+
+export async function endBreak() {
+  return clock("/attendance/break/end", {}, "Couldn't end the break");
 }
 
 export async function backfillLocation(coords: AttendanceCoordinates) {

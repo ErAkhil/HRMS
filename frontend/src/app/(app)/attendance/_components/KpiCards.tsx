@@ -22,7 +22,6 @@ function KpiCard({ title, value, sub, iconBg, icon }: {
 
 export function AttendanceKpiCards({ stats }: Readonly<Props>) {
   const checkedIn = stats.present + stats.late + stats.remote + stats.halfDay;
-  const notYet = Math.max(0, stats.total - checkedIn - stats.onLeave - stats.absent);
 
   return (
     <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -37,13 +36,13 @@ export function AttendanceKpiCards({ stats }: Readonly<Props>) {
         icon={<svg className="h-5 w-5 text-amber-dark" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>}
       />
       <KpiCard
-        title="On Leave" value={stats.onLeave} sub="approved leaves today"
+        title="On Leave" value={stats.onLeave} sub={stats.onDuty ? `approved leaves · ${stats.onDuty} on duty` : "approved leaves today"}
         iconBg="bg-sky-50 dark:bg-sky-dark/10"
         icon={<svg className="h-5 w-5 text-sky-dark" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>}
       />
       <KpiCard
         title="Remote / WFH" value={stats.remote}
-        sub={notYet > 0 ? `${notYet} not checked in yet` : "all accounted for"}
+        sub={stats.workingDay ? (stats.notCheckedIn > 0 ? `${stats.notCheckedIn} not checked in yet` : "all accounted for") : "not a working day"}
         iconBg="bg-violet-light dark:bg-violet-dark/20"
         icon={<svg className="h-5 w-5 text-violet-dark" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>}
       />
