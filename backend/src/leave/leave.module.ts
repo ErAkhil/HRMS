@@ -9,11 +9,18 @@ import { LeaveRulesService } from './leave-rules.service';
 import { LeaveAttendanceService } from './leave-attendance.service';
 import { LeaveNotifier } from './leave-notifier.service';
 import { HolidaysService } from './holidays.service';
+import { ApprovalChainsService } from './approval-chains.service';
+import { DelegationService } from './delegation.service';
+import { LeaveApprovalsService } from './leave-approvals.service';
+import { ApprovalRoutingController } from './approval-routing.controller';
 
 @Module({
   imports: [AuditModule],
-  providers: [LeaveService, LeaveSettingsService, LeaveBalanceService, LeaveRulesService, LeaveAttendanceService, LeaveNotifier, HolidaysService],
-  controllers: [LeaveSettingsController, LeaveController],
-  exports: [LeaveService, LeaveBalanceService, LeaveSettingsService],
+  providers: [
+    LeaveService, LeaveSettingsService, LeaveBalanceService, LeaveRulesService, LeaveAttendanceService, LeaveNotifier, HolidaysService,
+    ApprovalChainsService, DelegationService, LeaveApprovalsService,
+  ],
+  controllers: [LeaveSettingsController, ApprovalRoutingController, LeaveController],
+  exports: [LeaveService, LeaveBalanceService, LeaveSettingsService, DelegationService],
 })
 export class LeaveModule {}

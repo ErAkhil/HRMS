@@ -1,6 +1,8 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { getDeptAttendanceReport } from "@/lib/actions/attendance";
+import { hasPlanAccess, requireAuth } from "@/lib/session";
+import { PayrollExport } from "./_components/payroll-export";
 
 export const metadata: Metadata = { title: "Attendance Reports" };
 
@@ -16,6 +18,8 @@ function getRateColor(pct: number, invert = false): string {
 }
 
 export default async function AttendanceReportsPage() {
+  const user = await requireAuth();
+  const canExport = (user.role === "HR_ADMIN" || user.role === "SUPER_ADMIN") && hasPlanAccess(user.plan, "PRO_PLUS");
   const now = new Date();
   const rows = await getDeptAttendanceReport(now.getMonth() + 1, now.getFullYear()).catch(() => []);
 
@@ -60,6 +64,8 @@ export default async function AttendanceReportsPage() {
           </div>
         </div>
       </div>
+
+      {canExport && <PayrollExport />}
 
       <div className="rounded-xl bg-white shadow-card dark:bg-dark-2 dark:border dark:border-dark-3 overflow-hidden">
         <div className="p-5 border-b border-gray-3 dark:border-dark-3">

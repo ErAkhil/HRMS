@@ -8,6 +8,7 @@ import { LeaveBalanceService } from './leave-balance.service';
 import { LeaveRulesService } from './leave-rules.service';
 import { LeaveAttendanceService } from './leave-attendance.service';
 import { LeaveNotifier } from './leave-notifier.service';
+import { LeaveApprovalsService } from './leave-approvals.service';
 import { approvableBy } from './leave-scope';
 import { todayIn, toDate, toKey } from './leave-dates';
 
@@ -33,6 +34,7 @@ export class LeaveService {
     private readonly rules: LeaveRulesService,
     private readonly attendance: LeaveAttendanceService,
     private readonly notify: LeaveNotifier,
+    private readonly approvals: LeaveApprovalsService,
   ) {}
 
   async getMyBalances(user: JwtPayload, year?: number) {
@@ -47,22 +49,33 @@ export class LeaveService {
     if (scope === 'mine') {
       where = mine;
     } else if (scope === 'approvals') {
-      // Never your own requests in the approvals queue.
-      where = { ...(approvableBy(user) ?? { id: '__none__' }), ...(user.employeeId && { employeeId: { not: user.employeeId } }) };
+      // Chains and handovers can make anyone an approver, so open pending requests are filtered after routing below.
+      const reach: Prisma.LeaveRequestWhereInput[] = [approvableBy(user) ?? { id: '__none__' }, { approvals: { some: { decidedBy: user.sub } } }, { status: 'PENDING' }];
+      where = { employee: { orgId: user.orgId }, OR: reach, ...(user.employeeId && { employeeId: { not: user.employeeId } }) };
     } else {
       const team = approvableBy(user);
       where = team ? { OR: [team, mine] } : mine;
     }
     if (status && status !== 'All') where = { ...where, status: status as LeaveRequest['status'] };
 
-    const rows = await this.prisma.leaveRequest.findMany({
-      where,
-      include: {
-        employee: { select: { firstName: true, lastName: true, avatarUrl: true, department: { select: { name: true } } } },
-      },
-      orderBy: { createdAt: 'desc' },
+    const [rows, people] = await Promise.all([
+      this.prisma.leaveRequest.findMany({
+        where,
+        include: {
+          employee: { select: { firstName: true, lastName: true, avatarUrl: true, managerId: true, department: { select: { name: true } } } },
+          approvals: true,
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.approvals.people(user.orgId),
+    ]);
+    const legacy = approvableBy(user);
+    const visible = (r: (typeof rows)[number], canDecide: boolean) =>
+      scope !== 'approvals' || canDecide || r.approvals.some((a) => a.decidedBy === user.sub) || (!!legacy && (isAdmin(user) || r.employee.managerId === user.employeeId));
+    return rows.flatMap(({ approvals, ...r }) => {
+      const approval = this.approvals.describe({ ...r, approvals }, user, people);
+      return visible({ ...r, approvals }, approval.canDecide) ? [{ ...serialize(r), approval }] : [];
     });
-    return rows.map(serialize);
   }
 
   async preview(dto: PreviewLeaveDto, user: JwtPayload) {
@@ -76,13 +89,14 @@ export class LeaveService {
     const employeeId = user.employeeId;
     if (!employeeId) throw new BadRequestException('No employee profile');
     const ctx = await this.settings.context(user.orgId);
+    const chain = await this.approvals.prepare(employeeId, user.orgId);
 
     const request = await this.prisma.$transaction(async (tx) => {
       // Serialises bookings per employee so two quick submits can't both pass the overlap and balance checks.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${employeeId}))`;
       const ok = await this.rules.evaluate(dto, employeeId, user.orgId, ctx, tx);
       const auto = !ok.policy.requiresApproval;
-      return tx.leaveRequest.create({
+      const created = await tx.leaveRequest.create({
         data: {
           employeeId,
           leaveType: dto.leaveType,
@@ -95,10 +109,14 @@ export class LeaveService {
           ...(auto && { status: 'APPROVED' as const, approvedAt: new Date(), decisionNote: 'Approved automatically' }),
         },
       });
+      if (chain && !auto) await this.approvals.start(tx, created.id, employeeId, chain);
+      return created;
     }, { maxWait: 10_000, timeout: 20_000 });
 
     if (request.status === 'APPROVED') {
       await this.attendance.markOnLeave({ ...request, orgId: user.orgId });
+    } else if (chain) {
+      void this.notifyWaiting(request.id, user.orgId);
     } else {
       void this.notify.requested(request);
     }
@@ -111,33 +129,40 @@ export class LeaveService {
     return e ? `${e.firstName} ${e.lastName}` : user.email;
   }
 
-  // Conditional PENDING -> target transition so concurrent/double clicks can't flip an already-decided request.
-  private async decide(requestId: string, user: JwtPayload, status: 'APPROVED' | 'REJECTED', note?: string) {
-    const scope = approvableBy(user);
-    if (!scope) throw new ForbiddenException('Insufficient permissions');
-
-    const existing = await this.prisma.leaveRequest.findFirst({
-      where: { id: requestId, employee: { orgId: user.orgId } },
-      select: { id: true, employeeId: true, status: true },
+  private async routed(requestId: string, orgId: string) {
+    return this.prisma.leaveRequest.findFirst({
+      where: { id: requestId, employee: { orgId } },
+      include: { employee: { select: { managerId: true } }, approvals: true },
     });
+  }
+
+  private async notifyWaiting(requestId: string, orgId: string) {
+    const [req, people] = await Promise.all([this.routed(requestId, orgId), this.approvals.people(orgId)]);
+    if (req) await this.notify.requested(req, this.approvals.waitingOn(req, people));
+  }
+
+  // Every write below is conditional on the current state, so concurrent/double clicks can't decide twice.
+  private async decide(requestId: string, user: JwtPayload, status: 'APPROVED' | 'REJECTED', note?: string) {
+    const [existing, people] = await Promise.all([this.routed(requestId, user.orgId), this.approvals.people(user.orgId)]);
     if (!existing) throw new NotFoundException('Leave request not found');
     if (existing.employeeId === user.employeeId && user.role !== 'SUPER_ADMIN') {
       throw new ForbiddenException('You cannot approve or reject your own leave request');
     }
-    const allowed = await this.prisma.leaveRequest.count({ where: { AND: [{ id: requestId }, scope] } });
-    if (!allowed) throw new ForbiddenException('Only this employee\'s manager or HR can decide this request');
+    if (existing.status !== 'PENDING') throw new ConflictException(`Leave request is already ${existing.status.toLowerCase()}`);
+    const access = this.approvals.access(existing, user, people);
+    if (!access.canDecide) {
+      throw new ForbiddenException(existing.approvals.length ? 'This request is waiting on another approver' : "Only this employee's manager or HR can decide this request");
+    }
 
-    const { count } = await this.prisma.leaveRequest.updateMany({
-      where: { id: requestId, status: 'PENDING' },
-      data: { status, approvedBy: user.sub, approvedAt: new Date(), decisionNote: note?.trim() || null },
-    });
-    if (count === 0) throw new ConflictException(`Leave request is already ${existing.status.toLowerCase()}`);
-
-    const request = await this.prisma.leaveRequest.findUniqueOrThrow({ where: { id: requestId } });
+    const request = await this.approvals.decide(existing, user, status, note?.trim() || null, people, access.coveringFor);
+    if (!request) {
+      void this.notifyWaiting(requestId, user.orgId);
+      return { ...serialize(await this.prisma.leaveRequest.findUniqueOrThrow({ where: { id: requestId } })), final: false };
+    }
     if (status === 'APPROVED') await this.attendance.markOnLeave({ ...request, orgId: user.orgId });
     else await this.attendance.releaseHeldDays({ ...request, orgId: user.orgId });
     void this.deciderName(user).then((name) => this.notify.decided(request, status, name));
-    return serialize(request);
+    return { ...serialize(request), final: true };
   }
 
   approveLeave(requestId: string, user: JwtPayload, note?: string) {

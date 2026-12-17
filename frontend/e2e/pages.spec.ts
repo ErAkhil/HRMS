@@ -5,7 +5,7 @@ const ROUTES = [
   "/dashboard", "/dashboard/hr", "/dashboard/leadership", "/dashboard/manager",
   "/employees", "/employees/departments", "/employees/org-chart",
   "/attendance", "/attendance/reports", "/attendance/scheduling", "/attendance/schedules", "/attendance/corrections", "/attendance/absences",
-  "/leave", "/leave/approvals", "/leave/calendar", "/leave/holidays", "/leave/policies",
+  "/leave", "/leave/approvals", "/leave/calendar", "/leave/holidays", "/leave/policies", "/leave/approval-chains", "/leave/delegations",
   "/payroll", "/payroll/payslips", "/payroll/reimbursements",
   "/performance", "/performance/analytics", "/performance/reviews",
   "/recruitment", "/recruitment/candidates", "/recruitment/jobs",
@@ -15,7 +15,7 @@ const ROUTES = [
   "/collaboration", "/collaboration/messages", "/collaboration/meetings",
   "/calendar", "/reports", "/reports/analytics", "/reports/payroll",
   "/ai", "/profile", "/settings", "/pages/settings", "/upgrade",
-  "/admin/users", "/admin/organizations", "/admin/workflows", "/admin/security", "/admin/audit", "/admin/emails",
+  "/admin/users", "/admin/organizations", "/admin/workflows", "/admin/security", "/admin/audit", "/admin/emails", "/admin/activity",
 ];
 
 // Hardcoded strings found by the static-data audit; seeing them rendered confirms fake data in the UI.

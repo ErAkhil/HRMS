@@ -3,7 +3,10 @@ import * as Icons from "../icons";
 // roles: which roles can see this item (undefined = all roles)
 // minPlan: minimum plan required (undefined = all plans)
 
-export const NAV_DATA = [
+type NavSubItem = { title: string; url: string; roles?: string[]; minPlan?: string };
+type NavEntry = { title: string; icon: typeof Icons.HomeIcon; url?: string; roles?: string[]; minPlan?: string; items?: NavSubItem[] };
+
+export const NAV_DATA: { label: string; items: NavEntry[] }[] = [
   {
     label: "MAIN",
     items: [
@@ -47,6 +50,8 @@ export const NAV_DATA = [
           { title: "Approvals",      url: "/leave/approvals", roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER"] },
           { title: "Holidays",       url: "/leave/holidays",  roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"] },
           { title: "Leave Policies", url: "/leave/policies",  roles: ["SUPER_ADMIN","HR_ADMIN"] },
+          { title: "Approval Chains", url: "/leave/approval-chains", roles: ["SUPER_ADMIN","HR_ADMIN"], minPlan: "PRO" },
+          { title: "Handover",       url: "/leave/delegations", roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER"], minPlan: "PRO" },
         ],
       },
       {
@@ -163,6 +168,7 @@ export const NAV_DATA = [
           { title: "Workflows",      url: "/admin/workflows",     roles: ["SUPER_ADMIN","HR_ADMIN"] },
           { title: "Security",       url: "/admin/security",      roles: ["SUPER_ADMIN"] },
           { title: "Audit Logs",     url: "/admin/audit",         roles: ["SUPER_ADMIN","HR_ADMIN"] },
+          { title: "Activity Log",   url: "/admin/activity",      roles: ["SUPER_ADMIN","HR_ADMIN"], minPlan: "PRO_PLUS" },
           { title: "Email Log",      url: "/admin/emails",        roles: ["SUPER_ADMIN","HR_ADMIN"] },
         ],
       },

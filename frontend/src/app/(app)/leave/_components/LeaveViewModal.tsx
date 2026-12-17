@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { SerializedLeaveRequest } from "@/lib/actions/leave";
 import { cancelLeave } from "@/lib/actions/leave";
 import { formatDays, formatLeaveDate, halfDayText, leaveTypeLabel } from "@/lib/leave-format";
+import { ApprovalTrail } from "./ApprovalTrail";
 
 interface Props {
   request: SerializedLeaveRequest;
@@ -94,6 +95,7 @@ export function LeaveViewModal({ request, today, onClose }: Readonly<Props>) {
               <p className="text-sm text-dark dark:text-white">{request.decisionNote}</p>
             </div>
           )}
+          {request.approval && request.approval.trail.length > 0 && <ApprovalTrail trail={request.approval.trail} />}
           {error && <p role="alert" className="rounded-lg bg-rose-light px-3 py-2 text-sm text-rose-dark dark:bg-rose-dark/20 dark:text-rose">{error}</p>}
         </div>
 

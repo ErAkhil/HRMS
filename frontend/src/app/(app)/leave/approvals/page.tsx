@@ -19,6 +19,7 @@ export default async function ApprovalsPage() {
     reason: r.reason,
     status: r.status,
     createdAt: r.createdAt,
+    approval: r.approval ?? null,
   }));
 
   return <ApprovalsClient requests={requests} />;

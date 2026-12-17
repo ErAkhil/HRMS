@@ -34,6 +34,7 @@ import { AiConversationsModule } from './ai-conversations/ai-conversations.modul
 import { MailModule } from './mail/mail.module';
 import { PlanModule } from './plan/plan.module';
 import { SessionModule } from './auth/session.module';
+import { ActivityModule } from './activity/activity.module';
 
 @Module({
   providers: [
@@ -47,6 +48,7 @@ import { SessionModule } from './auth/session.module';
     ScheduleModule.forRoot(),
     MailModule,
     PlanModule,
+    ActivityModule,
     SessionModule,
     ThrottlerModule.forRoot([
       {

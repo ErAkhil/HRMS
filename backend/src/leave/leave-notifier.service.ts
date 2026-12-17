@@ -51,12 +51,14 @@ export class LeaveNotifier {
     return { ...emp, name: `${emp.firstName} ${emp.lastName}`, approvers, hrEmail: emp.org.hrEmail };
   }
 
-  async requested(leave: LeaveForMail) {
+  /** `approvers` overrides the manager/HR default when an approval chain decides who is next. */
+  async requested(leave: LeaveForMail, approvers?: string[]) {
     const p = await this.people(leave.employeeId);
-    if (!p || !p.approvers.length) return;
+    const to = approvers ?? p?.approvers ?? [];
+    if (!p || !to.length) return;
     await this.mail.send({
       orgId: p.orgId,
-      to: p.approvers,
+      to,
       cc: p.hrEmail ?? undefined,
       event: 'leave.requested',
       content: {

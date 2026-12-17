@@ -6,24 +6,11 @@ import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { approveLeave, rejectLeave } from "@/lib/actions/leave";
 import Link from "next/link";
-import { formatDays, formatLeaveDate, halfDayText, leaveTypeBadge, leaveTypeLabel } from "@/lib/leave-format";
+import { leaveTypeLabel } from "@/lib/leave-format";
+import { ApprovalCard, type ApprovalRequest } from "./approval-card";
 
-type LeaveRequest = {
-  id: string;
-  employeeName: string;
-  employeeDept: string;
-  leaveType: string;
-  startDate: string;
-  endDate: string;
-  days: number;
-  halfDay: boolean;
-  halfDayPeriod: "FIRST" | "SECOND" | null;
-  reason: string;
-  status: string;
-  createdAt: string;
-};
 
-export function ApprovalsClient({ requests }: Readonly<{ requests: LeaveRequest[] }>) {
+export function ApprovalsClient({ requests }: Readonly<{ requests: ApprovalRequest[] }>) {
   const router = useRouter();
   const { toast, setToast } = useToast();
   const [filter, setFilter] = useState("All");
@@ -45,7 +32,7 @@ export function ApprovalsClient({ requests }: Readonly<{ requests: LeaveRequest[
       return;
     }
     setActionedIds((p) => ({ ...p, [id]: outcome }));
-    setToast(outcome === "approved" ? "Leave approved successfully!" : "Leave rejected.");
+    setToast(result.message ?? (outcome === "approved" ? "Leave approved successfully!" : "Leave rejected."));
     router.refresh();
   }
 
@@ -121,76 +108,15 @@ export function ApprovalsClient({ requests }: Readonly<{ requests: LeaveRequest[
               );
             }
 
-            const created = new Date(req.createdAt);
-            const daysAgo = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(created).setHours(0, 0, 0, 0)) / 86400000);
-
             return (
-              <div key={req.id} className="card-p">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="flex items-start gap-3">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary-600 text-sm font-bold text-white">
-                      {req.employeeName.charAt(0)}
-                    </div>
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-body-medium font-semibold">{req.employeeName}</p>
-                        <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${leaveTypeBadge(req.leaveType)}`}>
-                          {leaveTypeLabel(req.leaveType)}
-                        </span>
-                      </div>
-                      <p className="text-muted mt-0.5">{req.employeeDept}</p>
-                      <div className="mt-2 flex flex-wrap items-center gap-3">
-                        <div className="flex items-center gap-1.5">
-                          <svg className="h-3.5 w-3.5 text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                          </svg>
-                          <span className="text-body-medium text-xs">
-                            {req.startDate === req.endDate
-                              ? `${formatLeaveDate(req.startDate)}${req.halfDay ? ` · ${halfDayText(req)}` : ""}`
-                              : `${formatLeaveDate(req.startDate)} — ${formatLeaveDate(req.endDate)}`}
-                          </span>
-                        </div>
-                        <span className="badge-gray">
-                          {formatDays(req.days)}
-                        </span>
-                        <span className="text-muted">
-                          {daysAgo === 0 ? "Today" : daysAgo === 1 ? "Yesterday" : `${daysAgo}d ago`}
-                        </span>
-                      </div>
-                      {req.reason && (
-                        <p className="text-muted mt-2 italic">&quot;{req.reason}&quot;</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-2 sm:w-64 sm:shrink-0">
-                    <input
-                      aria-label={`Note for ${req.employeeName}`}
-                      value={notes[req.id] ?? ""}
-                      onChange={(e) => setNotes((n) => ({ ...n, [req.id]: e.target.value }))}
-                      maxLength={500}
-                      placeholder="Note to employee (optional)"
-                      className="h-9 w-full rounded-lg border border-gray-3 bg-transparent px-3 text-xs outline-none focus:border-primary-600 dark:border-dark-3 dark:text-white"
-                    />
-                  <div className="flex flex-wrap items-center justify-end gap-2">
-                    <button
-                      onClick={() => decide(req.id, "rejected")}
-                      disabled={processing === req.id}
-                      className="btn-danger"
-                    >
-                      Reject
-                    </button>
-                    <button
-                      onClick={() => decide(req.id, "approved")}
-                      disabled={processing === req.id}
-                      className="btn rounded-lg bg-emerald-500 text-white hover:bg-emerald-600"
-                    >
-                      {processing === req.id ? "..." : "Approve"}
-                    </button>
-                  </div>
-                  </div>
-                </div>
-              </div>
+              <ApprovalCard
+                key={req.id}
+                req={req}
+                note={notes[req.id] ?? ""}
+                busy={processing === req.id}
+                onNote={(value) => setNotes((n) => ({ ...n, [req.id]: value }))}
+                onDecide={(outcome) => decide(req.id, outcome)}
+              />
             );
           })
         )}

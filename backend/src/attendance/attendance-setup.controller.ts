@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, DefaultValuePipe, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Query, Req, UseGuards, BadRequestException } from '@nestjs/common';
 import type { Request } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -9,13 +9,31 @@ import { extractIp } from '../common/utils/extract-ip';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import { WorkScheduleService } from './work-schedule.service';
 import { CompOffService } from './comp-off.service';
+import { PayrollExportService } from './payroll-export.service';
 import { AssignScheduleBodyDto, CreateWorkScheduleDto } from './dto/work-schedule.dto';
 import { UpdateAttendanceSettingsDto } from './dto/attendance-settings.dto';
 
 @Controller('attendance')
 @UseGuards(JwtAuthGuard, RolesGuard, PlanGuard)
 export class AttendanceSetupController {
-  constructor(private readonly schedules: WorkScheduleService, private readonly compOffs: CompOffService) {}
+  constructor(
+    private readonly schedules: WorkScheduleService,
+    private readonly compOffs: CompOffService,
+    private readonly payroll: PayrollExportService,
+  ) {}
+
+  @Get('payroll-export')
+  @Roles('HR_ADMIN', 'SUPER_ADMIN')
+  @MinPlan('PRO_PLUS')
+  payrollExport(
+    @Query('month', new DefaultValuePipe(0), ParseIntPipe) month: number,
+    @Query('year', new DefaultValuePipe(0), ParseIntPipe) year: number,
+    @CurrentUser() user: JwtPayload,
+    @Req() req: Request,
+  ) {
+    if (month < 1 || month > 12 || year < 2000 || year > 2100) throw new BadRequestException('Choose a valid month and year');
+    return this.payroll.monthly(month, year, user, extractIp(req));
+  }
 
   @Get('settings')
   settings(@CurrentUser() user: JwtPayload) {

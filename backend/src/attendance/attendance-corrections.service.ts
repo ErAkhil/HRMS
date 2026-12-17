@@ -7,6 +7,7 @@ import { AttendanceContextService } from './attendance-context.service';
 import { CompOffService } from './comp-off.service';
 import { AttendanceNotifier } from './attendance-notifier.service';
 import { manageableEmployees } from './attendance-scope';
+import { DelegationService } from '../leave/delegation.service';
 import { checkInStatus, checkOutStatus, earlyBy, expectedDay, lateBy, overBreakBy, workedMinutes } from './attendance-status.logic';
 import { formatHHMM, minutesOfDay, parseHHMM, zonedInstant } from './attendance-time';
 import type { CreateCorrectionDto } from './dto/correction.dto';
@@ -21,7 +22,28 @@ export class AttendanceCorrectionsService {
     private readonly context: AttendanceContextService,
     private readonly compOffs: CompOffService,
     private readonly notifier: AttendanceNotifier,
+    private readonly delegations: DelegationService,
   ) {}
+
+  /** Your own team plus the teams of anyone whose approvals are handed over to you today. */
+  private async team(user: JwtPayload): Promise<Prisma.EmployeeWhereInput | null> {
+    const own = manageableEmployees(user);
+    const covering = (await this.delegations.active(user.orgId)).filter((h) => h.toUserId === user.sub);
+    if (!covering.length) return own;
+    const from = await this.prisma.user.findMany({
+      where: { orgId: user.orgId, isActive: true, id: { in: covering.map((h) => h.fromUserId) } },
+      select: { id: true, email: true, role: true, orgId: true, employee: { select: { id: true } } },
+    });
+    const scopes: Prisma.EmployeeWhereInput[] = [];
+    for (const h of covering) {
+      const u = from.find((f) => f.id === h.fromUserId);
+      const scope = u && manageableEmployees({ ...user, sub: u.id, email: u.email, role: u.role, employeeId: u.employee?.id ?? null });
+      // Whoever set up a handover can't have their own corrections decided through it.
+      if (scope) scopes.push({ AND: [scope, { NOT: { userId: h.createdBy } }] });
+    }
+    if (own) scopes.push(own);
+    return scopes.length ? { OR: scopes } : null;
+  }
 
   private view(c: Prisma.AttendanceCorrectionGetPayload<{ include: { employee: typeof EMPLOYEE } }>, tz: string) {
     return {
@@ -43,7 +65,7 @@ export class AttendanceCorrectionsService {
     const ctx = await this.context.forOrg(user.orgId);
     let who: Prisma.AttendanceCorrectionWhereInput;
     if (scope === 'team') {
-      const team = manageableEmployees(user);
+      const team = await this.team(user);
       if (!team) return [];
       who = { employee: team, NOT: { employeeId: user.employeeId ?? '' } };
     } else {
@@ -105,7 +127,7 @@ export class AttendanceCorrectionsService {
   }
 
   async decide(id: string, approve: boolean, note: string | undefined, user: JwtPayload) {
-    const team = manageableEmployees(user);
+    const team = await this.team(user);
     if (!team) throw new ForbiddenException('You do not approve attendance corrections');
     const c = await this.prisma.attendanceCorrection.findFirst({ where: { id, orgId: user.orgId, employee: team }, include: { employee: EMPLOYEE } });
     if (!c) throw new NotFoundException('Correction not found');

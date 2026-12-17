@@ -24,6 +24,27 @@ export type SerializedLeaveBalance = {
   nextCredit: { date: string; amount: number } | null;
 };
 
+export type ApprovalTrailStep = {
+  level: number;
+  label: string;
+  status: "WAITING" | "PENDING" | "APPROVED" | "REJECTED" | "SKIPPED";
+  decidedBy: string | null;
+  onBehalfOf: string | null;
+  decidedAt: string | null;
+  note: string | null;
+  auto: boolean;
+};
+
+export type LeaveApprovalInfo = {
+  canDecide: boolean;
+  /** Name of the approver this user stands in for, when deciding through a handover. */
+  coveringFor: string | null;
+  level: number | null;
+  totalLevels: number;
+  waitingOn: string | null;
+  trail: ApprovalTrailStep[];
+};
+
 export type SerializedLeaveRequest = {
   id: string;
   employeeId: string;
@@ -47,6 +68,7 @@ export type SerializedLeaveRequest = {
     avatarUrl: string | null;
     department: { name: string } | null;
   };
+  approval?: LeaveApprovalInfo;
 };
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -63,7 +85,7 @@ const leaveRequestSchema = draftSchema.extend({ reason: z.string().trim().min(5)
 
 export type LeaveDraft = z.infer<typeof draftSchema>;
 export type LeavePreview = { ok: true; days: number; remainingAfter: number | null; requiresApproval: boolean } | { ok: false; error: string };
-export type LeaveActionResult = { ok: true } | { ok: false; error: string };
+export type LeaveActionResult = { ok: true; message?: string } | { ok: false; error: string };
 
 const message = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
 
@@ -127,13 +149,15 @@ export async function approveLeave(requestId: string, note?: string): Promise<Le
   await requireRole("SUPER_ADMIN", "HR_ADMIN", "MANAGER");
   const parsedNote = noteSchema.safeParse(note);
   if (!parsedNote.success) return { ok: false, error: "Note must be at most 500 characters" };
+  let final = true;
   try {
-    await api.patch<unknown>(`/leave/requests/${encodeURIComponent(requestId)}/approve`, { note: parsedNote.data || undefined });
+    const res = await api.patch<{ final?: boolean }>(`/leave/requests/${encodeURIComponent(requestId)}/approve`, { note: parsedNote.data || undefined });
+    final = res.final !== false;
   } catch (err) {
     return { ok: false, error: message(err, "Could not approve the request") };
   }
   revalidateLeave();
-  return { ok: true };
+  return final ? { ok: true } : { ok: true, message: "Approved — sent to the next level" };
 }
 
 export async function rejectLeave(requestId: string, note?: string): Promise<LeaveActionResult> {
