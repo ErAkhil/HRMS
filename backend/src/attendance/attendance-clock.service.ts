@@ -139,7 +139,7 @@ export class AttendanceClockService {
       this.place(user.orgId, loc, ctx),
     ]);
     const expected = expectedDay(schedule, leave.halfOff);
-    const worked = workedMinutes(record.checkIn, now, breakMinutes);
+    const worked = workedMinutes(record.checkIn, now, breakMinutes + record.idleMinutes);
     const status = checkOutStatus({ current: record.status, worked, minHours: ctx.minHours, halfDayLeave: leave.halfOff !== null });
     const early = working ? earlyBy(minutesOfDay(now, ctx.timezone), expected, schedule.earlyGraceMinutes, false) : 0;
     const overBreak = working ? overBreakBy(breakMinutes, expected) : 0;
@@ -200,7 +200,8 @@ export class AttendanceClockService {
     const minutes = Math.round((Date.now() - record.breakStartedAt.getTime()) / 60_000);
     const { count } = await this.prisma.attendanceRecord.updateMany({
       where: { id: record.id, breakStartedAt: record.breakStartedAt },
-      data: { breakStartedAt: null, breakMinutes: { increment: minutes } },
+      // The portal sends no heartbeats during a break; restarting the beat clock keeps the break from reading as idle.
+      data: { breakStartedAt: null, breakMinutes: { increment: minutes }, lastBeatAt: new Date() },
     });
     if (!count) throw new ConflictException('You are not on a break');
     return { success: true, breakMinutes: record.breakMinutes + minutes };

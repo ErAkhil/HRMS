@@ -1,6 +1,7 @@
 import { requireAuth } from "@/lib/session";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
+import { IdleWatcherHost } from "@/components/attendance/idle/idle-watcher-host";
 import type { PropsWithChildren } from "react";
 
 export default async function AppLayout({ children }: PropsWithChildren) {
@@ -14,6 +15,7 @@ export default async function AppLayout({ children }: PropsWithChildren) {
         <main className="isolate mx-auto w-full max-w-screen-2xl overflow-hidden p-4 md:p-6 2xl:p-10">
           {children}
         </main>
+        <IdleWatcherHost />
       </div>
     </div>
   );

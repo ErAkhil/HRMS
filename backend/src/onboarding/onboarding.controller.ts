@@ -1,5 +1,10 @@
-import { Controller, Get, Post, Body, UseGuards, Param } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, UseGuards, Param, Req } from '@nestjs/common';
+import type { Request } from 'express';
 import { OnboardingService } from './onboarding.service';
+import { LifecycleRemindersService } from './lifecycle-reminders.service';
+import { ToggleRemindersDto } from './dto/toggle-reminders.dto';
+import { MinPlan, PlanGuard } from '../plan/plan.guard';
+import { extractIp } from '../common/utils/extract-ip';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -9,9 +14,29 @@ import { InitiateOffboardingDto } from './dto/initiate-offboarding.dto';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Controller('onboarding')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, PlanGuard)
 export class OnboardingController {
-  constructor(private readonly onboarding: OnboardingService) {}
+  constructor(private readonly onboarding: OnboardingService, private readonly reminders: LifecycleRemindersService) {}
+
+  @Get('reminders')
+  @Roles('SUPER_ADMIN', 'HR_ADMIN')
+  reminderSettings(@CurrentUser() user: JwtPayload) {
+    return this.reminders.settings(user.orgId);
+  }
+
+  // Turning reminders off is allowed on any plan; turning them on checks PRO MAX in the service.
+  @Patch('reminders')
+  @Roles('SUPER_ADMIN', 'HR_ADMIN')
+  toggleReminders(@Body() dto: ToggleRemindersDto, @CurrentUser() user: JwtPayload, @Req() req: Request) {
+    return this.reminders.setEnabled(dto.enabled, user, extractIp(req));
+  }
+
+  @Post('reminders/run')
+  @Roles('SUPER_ADMIN', 'HR_ADMIN')
+  @MinPlan('PRO_MAX')
+  runReminders(@CurrentUser() user: JwtPayload, @Req() req: Request) {
+    return this.reminders.runNow(user, extractIp(req));
+  }
 
   @Get('offboarding/stats')
   @Roles('SUPER_ADMIN', 'HR_ADMIN', 'MANAGER')
@@ -43,7 +68,7 @@ export class OnboardingController {
   @Post('offboarding/:id/remind')
   @Roles('SUPER_ADMIN', 'HR_ADMIN', 'MANAGER')
   sendReminder(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
-    return this.onboarding.sendOffboardingReminder(id, user);
+    return this.reminders.remindExit(id, user);
   }
 
   @Get()

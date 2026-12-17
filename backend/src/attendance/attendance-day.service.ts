@@ -80,7 +80,7 @@ export class AttendanceDayService {
       const end = dayEnd < r.checkIn ? r.checkIn : dayEnd;
       const openBreak = r.breakStartedAt ? Math.max(0, Math.round((end.getTime() - r.breakStartedAt.getTime()) / 60_000)) : 0;
       const breakMinutes = r.breakMinutes + openBreak;
-      const worked = Math.max(0, Math.round((end.getTime() - r.checkIn.getTime()) / 60_000) - breakMinutes);
+      const worked = Math.max(0, Math.round((end.getTime() - r.checkIn.getTime()) / 60_000) - breakMinutes - r.idleMinutes);
       const { count } = await this.prisma.attendanceRecord.updateMany({
         where: { id: r.id, checkOut: null },
         data: {

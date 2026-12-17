@@ -4,7 +4,7 @@ import { test, expect, storageFor, watchProblems, type Role } from "./fixtures";
 const ROUTES = [
   "/dashboard", "/dashboard/hr", "/dashboard/leadership", "/dashboard/manager",
   "/employees", "/employees/departments", "/employees/org-chart",
-  "/attendance", "/attendance/reports", "/attendance/scheduling", "/attendance/schedules", "/attendance/corrections", "/attendance/absences",
+  "/attendance", "/attendance/reports", "/attendance/scheduling", "/attendance/schedules", "/attendance/corrections", "/attendance/absences", "/attendance/idle",
   "/leave", "/leave/approvals", "/leave/calendar", "/leave/holidays", "/leave/policies", "/leave/approval-chains", "/leave/delegations",
   "/payroll", "/payroll/payslips", "/payroll/reimbursements",
   "/performance", "/performance/analytics", "/performance/reviews",

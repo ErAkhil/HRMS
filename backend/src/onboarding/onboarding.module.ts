@@ -2,9 +2,12 @@ import { Module } from '@nestjs/common';
 import { OnboardingService } from './onboarding.service';
 import { OnboardingController } from './onboarding.controller';
 import { OnboardingScheduler } from './onboarding.scheduler';
+import { LifecycleRemindersService } from './lifecycle-reminders.service';
+import { AuditModule } from '../audit/audit.module';
 
 @Module({
-  providers: [OnboardingService, OnboardingScheduler],
+  imports: [AuditModule],
+  providers: [OnboardingService, OnboardingScheduler, LifecycleRemindersService],
   controllers: [OnboardingController],
 })
 export class OnboardingModule {}

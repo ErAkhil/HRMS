@@ -18,12 +18,14 @@ test.describe("mobile layout (Pixel 7)", () => {
   test("navigation is reachable on mobile", async ({ page, viewport }) => {
     test.skip((viewport?.width ?? 0) >= 850, "the sidebar is permanently visible on desktop widths");
     await page.goto("/dashboard");
+    await page.waitForLoadState("networkidle").catch(() => {});
     const nav = page.getByRole("navigation", { name: /sidebar navigation/i });
     await expect(nav).toBeHidden();
-    // A click before hydration is a no-op, so retry until the menu actually opens.
+    // A click before hydration is a no-op, so retry; but the button toggles, so only click while the menu is
+    // still closed, or a slow open followed by another click would close it again.
     await expect(async () => {
-      await page.getByRole("button", { name: /toggle sidebar/i }).click();
-      await expect(nav).toBeVisible({ timeout: 1_500 });
-    }).toPass({ timeout: 15_000 });
+      if (await nav.isHidden()) await page.getByRole("button", { name: /toggle sidebar/i }).click();
+      await expect(nav).toBeVisible({ timeout: 3_000 });
+    }).toPass({ timeout: 30_000 });
   });
 });

@@ -12,6 +12,8 @@ import { AttendanceTable } from "./AttendanceTable";
 import { LiveStatusPanel } from "./LiveStatusPanel";
 import { AttendanceHeatmap } from "./AttendanceHeatmap";
 import { ClockActions, PunctualityFlags } from "@/components/attendance/clock-actions";
+import type { IdleDay } from "@/lib/actions/idle";
+import { IdleTodayCard } from "./IdleTodayCard";
 import { applyAttendanceStatusChange, attendanceStatusToBucket, type AttendanceStatusChangePayload } from "@/lib/attendance-live";
 
 interface Props {
@@ -21,9 +23,10 @@ interface Props {
   heatmap: { day: number; pct: number }[];
   month: number;
   year: number;
+  idle?: IdleDay | null;
 }
 
-export function AttendancePageClient({ records, myDay, stats: initialStats, heatmap, month, year }: Readonly<Props>) {
+export function AttendancePageClient({ records, myDay, stats: initialStats, heatmap, month, year, idle }: Readonly<Props>) {
   const router = useRouter();
   const { toast, setToast } = useToast();
   const [stats, setStats] = useState<AttendanceStats>(initialStats);
@@ -74,6 +77,7 @@ export function AttendancePageClient({ records, myDay, stats: initialStats, heat
         </div>
         <div className="lg:col-span-4">
           <LiveStatusPanel stats={stats} />
+          {idle && <IdleTodayCard idle={idle} />}
         </div>
       </div>
 

@@ -39,6 +39,7 @@ export const NAV_DATA: { label: string; items: NavEntry[] }[] = [
           { title: "Absences",    url: "/attendance/absences",    roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"] },
           { title: "Corrections", url: "/attendance/corrections", roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"], minPlan: "PRO" },
           { title: "Schedules",   url: "/attendance/schedules",   roles: ["SUPER_ADMIN","HR_ADMIN"] },
+          { title: "Idle Tracking", url: "/attendance/idle",      roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER"], minPlan: "PRO_MAX" },
         ],
       },
       {

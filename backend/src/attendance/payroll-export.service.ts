@@ -68,8 +68,9 @@ export class PayrollExportService {
       const days: PayrollDay[] = e.attendance.map((r) => ({
         day: toKey(r.date),
         status: r.status,
-        worked: r.checkIn && r.checkOut ? workedMinutes(r.checkIn, r.checkOut, r.breakMinutes) : null,
+        worked: r.checkIn && r.checkOut ? workedMinutes(r.checkIn, r.checkOut, r.breakMinutes + r.idleMinutes) : null,
         breakMinutes: r.breakMinutes,
+        idleMinutes: r.idleMinutes,
         lateMinutes: r.lateMinutes ?? 0,
         earlyMinutes: r.earlyMinutes ?? 0,
         overBreakMinutes: r.overBreakMinutes ?? 0,

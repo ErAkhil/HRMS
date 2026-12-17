@@ -4,7 +4,16 @@ import {
   getAttendanceStats,
   getMonthlyHeatmap,
 } from "@/lib/actions/attendance";
+import { requireAuth, hasPlanAccess } from "@/lib/session";
+import { getIdleConfig, getMyIdleDay } from "@/lib/actions/idle";
 import { AttendancePageClient } from "./_components/AttendancePageClient";
+
+async function myIdleToday() {
+  const user = await requireAuth();
+  if (!hasPlanAccess(user.plan, "PRO_MAX")) return null;
+  const config = await getIdleConfig();
+  return config?.enabled && !config.exempt ? getMyIdleDay() : null;
+}
 
 export const metadata = { title: "Attendance" };
 
@@ -13,11 +22,12 @@ export default async function AttendancePage() {
   const month = now.getMonth() + 1;
   const year = now.getFullYear();
 
-  const [records, myStatus, stats, heatmap] = await Promise.all([
+  const [records, myStatus, stats, heatmap, idle] = await Promise.all([
     getTodayAttendance(),
     getMyAttendanceDay().catch(() => null),
     getAttendanceStats(),
     getMonthlyHeatmap(month, year),
+    myIdleToday(),
   ]);
 
   return (
@@ -28,6 +38,7 @@ export default async function AttendancePage() {
       heatmap={heatmap}
       month={month}
       year={year}
+      idle={idle}
     />
   );
 }

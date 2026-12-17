@@ -7,10 +7,12 @@ import {
 } from "@/lib/actions/admin";
 import { getOrganizations } from "@/lib/actions/organizations";
 import { getOrgSettings } from "@/lib/actions/org-settings";
-import { requireRole } from "@/lib/session";
+import { hasPlanAccess, requireRole } from "@/lib/session";
+import { getLifecycleReminders } from "@/lib/actions/lifecycle-reminders";
 import { OrgAdminSettingsClient } from "./_components/org-admin-settings-client";
 import { SuperAdminSettingsClient } from "./_components/super-admin-settings-client";
 import { OrgPreferencesCard } from "./_components/org-preferences-card";
+import { LifecycleRemindersCard } from "./_components/lifecycle-reminders-card";
 
 export const metadata = {
   title: "Settings | Monja HRMS",
@@ -37,6 +39,7 @@ export default async function SuperAdminSettingsPage() {
   const user = await requireRole("SUPER_ADMIN", "HR_ADMIN");
 
   const { from, to } = getCurrentMonthDateRange();
+  const reminders = hasPlanAccess(user.plan, "PRO_MAX") ? await getLifecycleReminders().catch(() => null) : null;
 
   if (user.role === "SUPER_ADMIN") {
     const [organizations, users, workflows, security, auditLogs, orgSettings] = await Promise.all([
@@ -72,6 +75,7 @@ export default async function SuperAdminSettingsPage() {
         <div className="mt-6">
           <OrgPreferencesCard settings={orgSettings} timeZones={getTimeZones()} />
         </div>
+        {reminders && <div className="mt-6"><LifecycleRemindersCard settings={reminders} /></div>}
       </div>
     );
   }
@@ -107,6 +111,7 @@ export default async function SuperAdminSettingsPage() {
       <div className="mt-6">
         <OrgPreferencesCard settings={orgSettings} timeZones={getTimeZones()} />
       </div>
+      {reminders && <div className="mt-6"><LifecycleRemindersCard settings={reminders} /></div>}
     </div>
   );
 }

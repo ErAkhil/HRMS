@@ -1,7 +1,7 @@
 import { csvCell, csvLine, summarize, type PayrollDay } from './payroll-export.logic';
 
 const day = (d: string, over: Partial<PayrollDay> = {}): PayrollDay => ({
-  day: d, status: 'PRESENT', worked: 480, breakMinutes: 60, lateMinutes: 0, earlyMinutes: 0, overBreakMinutes: 0, regularized: false, autoClockedOut: false, ...over,
+  day: d, status: 'PRESENT', worked: 480, breakMinutes: 60, idleMinutes: 0, lateMinutes: 0, earlyMinutes: 0, overBreakMinutes: 0, regularized: false, autoClockedOut: false, ...over,
 });
 const target = (half: 'FIRST' | 'SECOND' | null) => (half ? 240 : 480);
 
@@ -24,13 +24,13 @@ describe('payroll summarize', () => {
   it('treats weekend work as overtime and counts comp-off, regularized and auto clock-outs', () => {
     const s = summarize({
       workingDays: ['2026-12-04'],
-      days: [day('2026-12-04', { worked: 540, regularized: true }), day('2026-12-05', { worked: 300, autoClockedOut: true })],
+      days: [day('2026-12-04', { worked: 540, regularized: true, idleMinutes: 30 }), day('2026-12-05', { worked: 300, autoClockedOut: true })],
       leave: new Map(),
       target,
       compOffDays: 0.5,
     });
     expect(s.overtimeHours).toBe(6);
-    expect(s).toMatchObject({ compOffDays: 0.5, regularizedDays: 1, autoClockOuts: 1, absentDays: 0 });
+    expect(s).toMatchObject({ compOffDays: 0.5, regularizedDays: 1, autoClockOuts: 1, absentDays: 0, idleHours: 0.5 });
   });
 });
 

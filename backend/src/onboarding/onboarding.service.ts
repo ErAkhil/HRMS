@@ -19,7 +19,7 @@ const DEFAULT_TASKS = [
   { id: 5, title: 'Complete Onboarding Courses', done: false },
 ];
 
-const EXIT_TASKS = [
+export const EXIT_TASKS = [
   { label: 'Assets Return', done: false },
   { label: 'Knowledge Transfer', done: false },
   { label: 'Exit Interview', done: false },
@@ -158,16 +158,6 @@ export class OnboardingService {
     // They keep access through their last working day; the nightly job deactivates future exits.
     if (lastDay < startOfToday()) await this.deactivateEmployees([employee.id]);
     return { success: true };
-  }
-
-  async sendOffboardingReminder(employeeId: string, user: JwtPayload) {
-    const employee = await this.prisma.employee.findFirst({
-      where: { id: employeeId, orgId: user.orgId, exitReason: { not: null } },
-      select: { firstName: true, lastName: true },
-    });
-    if (!employee) throw new NotFoundException('Offboarding record not found');
-    // Records the reminder intent; email delivery requires external mail service
-    return { success: true, name: `${employee.firstName} ${employee.lastName}` };
   }
 
   async getActiveEmployees(user: JwtPayload) {

@@ -17,6 +17,10 @@ import { AttendanceSetupController } from './attendance-setup.controller';
 import { WorkScheduleService } from './work-schedule.service';
 import { CompOffService } from './comp-off.service';
 import { PayrollExportService } from './payroll-export.service';
+import { IdleService } from './idle/idle.service';
+import { IdleAdminService } from './idle/idle-admin.service';
+import { IdleAlertsService } from './idle/idle-alerts.service';
+import { IdleController } from './idle/idle.controller';
 import { ShiftSchedulingController } from './shift-scheduling.controller';
 import { ShiftSchedulingService } from './shift-scheduling.service';
 import { OfficeLocationController } from './office-location.controller';
@@ -28,8 +32,9 @@ import { OfficeLocationService } from './office-location.service';
     AttendanceService, AttendanceScheduler, AttendanceContextService, AttendanceClockService, AttendanceDayService,
     AttendanceNotifier, AttendanceCorrectionsService, AttendanceReviewService, WorkScheduleService, CompOffService,
     ShiftSchedulingService, GeolocationService, OfficeLocationService, PayrollExportService,
+    IdleService, IdleAdminService, IdleAlertsService,
   ],
-  controllers: [AttendanceSetupController, AttendanceCorrectionsController, AttendanceController, ShiftSchedulingController, OfficeLocationController],
+  controllers: [IdleController, AttendanceSetupController, AttendanceCorrectionsController, AttendanceController, ShiftSchedulingController, OfficeLocationController],
   exports: [AttendanceService],
 })
 export class AttendanceModule {}

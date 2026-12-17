@@ -11,13 +11,22 @@ import { Toast } from "@/components/ui/toast";
 import { ScheduleForm } from "./schedule-form";
 import { ScheduleAssign } from "./schedule-assign";
 import { AttendanceRulesCard } from "./attendance-rules-card";
+import { IdleSettingsCard } from "./idle-settings-card";
+import type { IdleConfig, IdleEmployee } from "@/lib/actions/idle";
 
-type Props = { settings: AttendanceSettings; fallback: ScheduleFallback | null; schedules: WorkSchedule[]; employees: ScheduleEmployee[] };
+type Props = {
+  settings: AttendanceSettings;
+  fallback: ScheduleFallback | null;
+  schedules: WorkSchedule[];
+  employees: ScheduleEmployee[];
+  /** PRO MAX only. */
+  idle: { config: IdleConfig; employees: IdleEmployee[] } | null;
+};
 
 const summary = (s: ScheduleFallback) =>
   `${s.startTime}–${s.endTime} · ${s.breakMinutes} min break · late after ${s.lateGraceMinutes} min · early before ${s.earlyGraceMinutes} min`;
 
-export function SchedulesClient({ settings, fallback, schedules, employees }: Readonly<Props>) {
+export function SchedulesClient({ settings, fallback, schedules, employees, idle }: Readonly<Props>) {
   const router = useRouter();
   const { toast, setToast } = useToast();
   const [editing, setEditing] = useState<string | null>(null);
@@ -88,6 +97,7 @@ export function SchedulesClient({ settings, fallback, schedules, employees }: Re
         <ScheduleForm onDone={done} />
       </section>
 
+      {idle && <IdleSettingsCard config={idle.config} employees={idle.employees} onDone={done} />}
       {schedules.length > 0 && <ScheduleAssign schedules={schedules} employees={employees} onDone={done} />}
       <Toast message={toast} />
     </div>

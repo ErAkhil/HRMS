@@ -186,11 +186,16 @@ export class AttendanceCorrectionsService {
       hoursWorked: Math.round((worked / 60) * 100) / 100,
       lateMinutes: late || null, earlyMinutes: early || null, overBreakMinutes: overBreak || null,
       autoClockedOut: false, regularized: true, notes: 'Corrected by approved request',
+      // The approved times and break replace the whole day, so idle answered against the old times no longer applies.
+      idleMinutes: 0,
     };
-    await this.prisma.attendanceRecord.upsert({
-      where: { employeeId_date: { employeeId, date: toDate(day) } },
-      create: { employeeId, date: toDate(day), ...data },
-      update: data,
-    });
+    await this.prisma.$transaction([
+      this.prisma.idlePeriod.deleteMany({ where: { employeeId, date: toDate(day) } }),
+      this.prisma.attendanceRecord.upsert({
+        where: { employeeId_date: { employeeId, date: toDate(day) } },
+        create: { employeeId, date: toDate(day), ...data },
+        update: data,
+      }),
+    ]);
   }
 }

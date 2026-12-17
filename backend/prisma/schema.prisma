@@ -213,11 +213,19 @@ model Organization {
   compOffHalfDayMinutes     Int       @default(240)
   /// 0 means credits never expire.
   compOffValidDays          Int       @default(90)
+  /// PRO MAX idle tracking: minutes without activity before we ask "where were you?"; 0 turns it off.
+  idleMinutes               Int       @default(0)
+  /// Away/break time in one day that raises a long-idle alert to the manager.
+  idleAlertMinutes          Int       @default(30)
+  /// Remind HR and managers about onboarding/offboarding tasks by email.
+  lifecycleReminders        Boolean   @default(true)
   workSchedules             WorkSchedule[]
   approvalChains            ApprovalChain[]
   delegations               Delegation[]
   attendanceCorrections     AttendanceCorrection[]
   compOffs                  CompOff[]
+  idlePeriods               IdlePeriod[]
+  idleAlerts                IdleAlert[]
   departments       Department[]
   employees         Employee[]
   payrollRuns       PayrollRun[]
@@ -276,6 +284,8 @@ model User {
   tokenVersion       Int       @default(0)
   /// Set for admin-issued temporary passwords; the user must pick their own before using the app.
   mustChangePassword Boolean   @default(false)
+  /// When the user acknowledged the idle-tracking notice; tracking stays off for them until then.
+  idleNoticeAckAt    DateTime?
   passwordChangedAt  DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
@@ -363,6 +373,8 @@ model Employee {
   managerId      String?
   employmentType String    @default("Full-time")
   workScheduleId String?
+  /// HR can exempt someone from idle tracking.
+  idleExempt     Boolean   @default(false)
   /// Null follows the org's default approval chain (or the plain manager/HR rule when there is none).
   approvalChainId String?
   startDate      DateTime
@@ -380,6 +392,8 @@ model Employee {
   approvalChain ApprovalChain? @relation(fields: [approvalChainId], references: [id], onDelete: SetNull)
   attendanceCorrections AttendanceCorrection[]
   compOffs         CompOff[]
+  idlePeriods      IdlePeriod[]
+  idleAlerts       IdleAlert[]
   manager    Employee?    @relation("Reports", fields: [managerId], references: [id])
   reports    Employee[]   @relation("Reports")
 
@@ -432,6 +446,11 @@ model AttendanceRecord {
   autoClockedOut       Boolean          @default(false)
   /// Times were set by an approved correction or a manager, not clocked live.
   regularized          Boolean          @default(false)
+  /// Idle time answered as break/away/other: deducted from worked time like breakMinutes, but kept apart so break rules aren't affected.
+  idleMinutes          Int              @default(0)
+  /// Last heartbeat from an open portal while clocked in (idle tracking).
+  lastBeatAt           DateTime?
+  idlePeriods          IdlePeriod[]
   lateMinutes          Int?
   earlyMinutes         Int?
   overBreakMinutes     Int?
@@ -1234,4 +1253,74 @@ model EmailLog {
 
   @@index([orgId, createdAt])
   @@map("email_logs")
+}
+
+enum IdleCategory {
+  MEETING
+  CALL
+  WORK
+  BREAK
+  AWAY
+  OTHER
+  SKIPPED
+}
+
+enum IdleSource {
+  /// The computer was idle or locked (Idle Detection API).
+  IDLE
+  /// The portal was closed or the computer slept (heartbeat gap).
+  GAP
+}
+
+enum IdleAlertType {
+  LONG_IDLE
+  SKIPPED
+}
+
+/// One answered (or skipped) stretch of idle time inside a clocked-in day.
+model IdlePeriod {
+  id         String       @id @default(cuid())
+  orgId      String
+  employeeId String
+  recordId   String
+  date       DateTime     @db.Date
+  start      DateTime
+  end        DateTime
+  minutes    Int
+  category   IdleCategory
+  reason     String?
+  /// BREAK, AWAY and OTHER are taken off worked time.
+  deducted   Boolean
+  source     IdleSource
+  createdAt  DateTime     @default(now())
+
+  org      Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  employee Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  record   AttendanceRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+
+  @@unique([recordId, start])
+  @@index([orgId, date])
+  @@index([employeeId, date])
+  @@map("idle_periods")
+}
+
+/// At most one alert of each type per person per day.
+model IdleAlert {
+  id         String        @id @default(cuid())
+  orgId      String
+  employeeId String
+  date       DateTime      @db.Date
+  type       IdleAlertType
+  minutes    Int
+  resolvedAt DateTime?
+  resolvedBy String?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  employee Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, date, type])
+  @@index([orgId, date])
+  @@map("idle_alerts")
 }

@@ -43,6 +43,25 @@ export class AttendanceNotifier {
     });
   }
 
+  /** Sent once per person, day and kind; see IdleAlertsService for the dedupe. */
+  async idleAlert(employeeId: string, day: string, type: 'LONG_IDLE' | 'SKIPPED', minutes: number) {
+    const p = await this.person(employeeId);
+    if (!p?.approvers.length) return;
+    const what = type === 'LONG_IDLE'
+      ? `${p.name} has been away for ${minutes} minutes on ${day} (break, away or other).`
+      : `${p.name} skipped saying where they were for ${minutes} minutes on ${day}.`;
+    await this.mail.send({
+      orgId: p.orgId,
+      to: p.approvers,
+      event: 'attendance.idle_alert',
+      content: {
+        subject: type === 'LONG_IDLE' ? `Long idle time: ${p.name}` : `Unexplained idle time: ${p.name}`,
+        paragraphs: [what],
+        action: { label: 'Review idle time', url: `${this.mail.appUrl}/attendance/idle` },
+      },
+    });
+  }
+
   async correctionRequested(c: CorrectionForMail) {
     const p = await this.person(c.employeeId);
     if (!p?.approvers.length) return;

@@ -7,6 +7,8 @@ export type PayrollDay = {
   /** Worked minutes, or null when the day has no complete check-in/check-out. */
   worked: number | null;
   breakMinutes: number;
+  /** Idle time answered as break/away/other, already taken out of worked. */
+  idleMinutes: number;
   lateMinutes: number;
   earlyMinutes: number;
   overBreakMinutes: number;
@@ -62,6 +64,7 @@ export function summarize(m: PayrollInput) {
     overBreakDays: count((d) => d.overBreakMinutes > 0),
     overBreakMinutes: sum((d) => d.overBreakMinutes),
     breakHours: hours(sum((d) => d.breakMinutes)),
+    idleHours: hours(sum((d) => d.idleMinutes)),
     workedHours: hours(sum((d) => d.worked ?? 0)),
     expectedHours: hours(expected),
     overtimeHours: hours(overtime),
@@ -88,6 +91,7 @@ export const PAYROLL_COLUMNS: [keyof PayrollSummary, string][] = [
   ['overBreakDays', 'Over-break days'],
   ['overBreakMinutes', 'Over-break minutes'],
   ['breakHours', 'Break hours'],
+  ['idleHours', 'Idle deducted hours'],
   ['workedHours', 'Worked hours'],
   ['expectedHours', 'Expected hours'],
   ['overtimeHours', 'Overtime hours'],
