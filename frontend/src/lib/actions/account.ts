@@ -14,6 +14,40 @@ type Tokens = { accessToken: string; refreshToken: string };
 
 export type AccountActionResult = { ok: true } | { ok: false; error: string };
 
+export type EmailDigestFrequency = "daily" | "weekly" | "none";
+
+export interface UserPreferences {
+  emailDigest: EmailDigestFrequency;
+  notifications: {
+    pushEnabled: boolean;
+    leaveApprovals: boolean;
+    performanceReviews: boolean;
+    taskAssignments: boolean;
+    meetingReminders: boolean;
+  };
+  privacy: {
+    showOnlineStatus: boolean;
+    showInDirectory: boolean;
+    allowHrAnalytics: boolean;
+  };
+}
+
+const DEFAULT_PREFERENCES: UserPreferences = {
+  emailDigest: "daily",
+  notifications: {
+    pushEnabled: false,
+    leaveApprovals: true,
+    performanceReviews: true,
+    taskAssignments: true,
+    meetingReminders: true,
+  },
+  privacy: {
+    showOnlineStatus: true,
+    showInDirectory: true,
+    allowHrAnalytics: true,
+  },
+};
+
 // The backend revokes every existing token when the password changes or sessions are signed out,
 // so the fresh pair it returns must be written into this device's session cookie.
 async function adoptTokens(tokens: Tokens) {
@@ -47,4 +81,27 @@ export async function signOutOtherDevices(): Promise<AccountActionResult> {
   }
   await adoptTokens(tokens);
   return { ok: true };
+}
+
+export async function getUserPreferences(): Promise<UserPreferences> {
+  await requireAuth();
+  try {
+    return await api.get<UserPreferences>("/auth/preferences");
+  } catch {
+    return DEFAULT_PREFERENCES;
+  }
+}
+
+export async function updateUserPreferences(patch: {
+  emailDigest?: EmailDigestFrequency;
+  notifications?: Partial<UserPreferences["notifications"]>;
+  privacy?: Partial<UserPreferences["privacy"]>;
+}): Promise<{ ok: true; preferences: UserPreferences } | { ok: false; error: string }> {
+  await requireAuth();
+  try {
+    const preferences = await api.patch<UserPreferences>("/auth/preferences", patch);
+    return { ok: true, preferences };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Could not save preferences" };
+  }
 }

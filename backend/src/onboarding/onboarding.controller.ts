@@ -1,8 +1,9 @@
-import { Controller, Get, Post, Patch, Body, UseGuards, Param, Req } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, UseGuards, Param, ParseIntPipe, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { OnboardingService } from './onboarding.service';
 import { LifecycleRemindersService } from './lifecycle-reminders.service';
 import { ToggleRemindersDto } from './dto/toggle-reminders.dto';
+import { ToggleOnboardingTaskDto } from './dto/toggle-onboarding-task.dto';
 import { MinPlan, PlanGuard } from '../plan/plan.guard';
 import { extractIp } from '../common/utils/extract-ip';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -87,5 +88,16 @@ export class OnboardingController {
   @Roles('SUPER_ADMIN', 'HR_ADMIN', 'MANAGER')
   createOrUpdate(@Body() dto: CreateOnboardingDto, @CurrentUser() user: JwtPayload) {
     return this.onboarding.createOrUpdate(dto, user);
+  }
+
+  @Patch(':id/tasks/:taskId')
+  @Roles('SUPER_ADMIN', 'HR_ADMIN', 'MANAGER')
+  toggleTask(
+    @Param('id') id: string,
+    @Param('taskId', ParseIntPipe) taskId: number,
+    @Body() dto: ToggleOnboardingTaskDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.onboarding.toggleTask(id, taskId, dto.done, user);
   }
 }

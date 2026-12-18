@@ -1,0 +1,84 @@
+import { test, expect, storageFor, watchProblems } from "./fixtures";
+
+test.describe("settings preferences persistence", () => {
+  test.use({ storageState: storageFor("EMPLOYEE") });
+
+  test("saves email digest and privacy settings across reload and links to profile", async ({ page }) => {
+    const problems = watchProblems(page);
+    await page.goto("/settings");
+
+    const weekly = page.getByLabel(/weekly digest/i);
+    await weekly.check();
+    await expect(page.getByText(/email digest preference saved/i)).toBeVisible({ timeout: 15_000 });
+
+    const onlineCheckbox = page.getByLabel(/allow colleagues to see my online status/i);
+    const prevOnline = await onlineCheckbox.isChecked();
+    await onlineCheckbox.setChecked(!prevOnline);
+    await expect(page.getByText(/privacy preference saved/i)).toBeVisible({ timeout: 15_000 });
+
+    await page.reload();
+    await expect(page.getByLabel(/weekly digest/i)).toBeChecked();
+    await expect(page.getByLabel(/allow colleagues to see my online status/i)).toBeChecked({ checked: !prevOnline });
+
+    // Restore original settings
+    await page.getByLabel(/daily digest/i).check();
+    await page.getByLabel(/allow colleagues to see my online status/i).setChecked(prevOnline);
+
+    await page.getByRole("link", { name: /view profile/i }).click();
+    await expect(page).toHaveURL(/\/profile/);
+    expect(problems).toEqual([]);
+  });
+});
+
+test.describe("onboarding checklist", () => {
+  test.use({ storageState: storageFor("SUPER_ADMIN") });
+
+  test("opens checklist modal and persists task toggle", async ({ page }) => {
+    const problems = watchProblems(page);
+    await page.goto("/onboarding");
+
+    const viewBtn = page.getByRole("button", { name: /view checklist/i }).first();
+    test.skip((await viewBtn.count()) === 0, "No active onboarding records in database");
+
+    await viewBtn.click();
+    const firstCheckbox = page.locator('input[type="checkbox"]').first();
+    const wasChecked = await firstCheckbox.isChecked();
+    await firstCheckbox.setChecked(!wasChecked);
+    await expect(page.getByRole("button", { name: /^done$/i })).toBeEnabled({ timeout: 15_000 });
+    await page.getByRole("button", { name: /^done$/i }).click();
+
+    await page.reload();
+    await page.getByRole("button", { name: /view checklist/i }).first().click();
+    await expect(page.locator('input[type="checkbox"]').first()).toBeChecked({ checked: !wasChecked });
+
+    // Restore original state
+    await page.locator('input[type="checkbox"]').first().setChecked(wasChecked);
+    await expect(page.getByRole("button", { name: /^done$/i })).toBeEnabled({ timeout: 15_000 });
+    await page.getByRole("button", { name: /^done$/i }).click();
+    expect(problems).toEqual([]);
+  });
+});
+
+test.describe("contact inquiry and upgrade support link", () => {
+  test("marketing contact form sends inquiry to backend", async ({ page }) => {
+    const problems = watchProblems(page);
+    await page.goto("/contact");
+    await page.locator('input[name="firstName"]').fill("E2E");
+    await page.locator('input[name="lastName"]').fill("Tester");
+    await page.locator('input[name="email"]').fill("e2e.contact@example.com");
+    await page.locator('input[name="company"]').fill("E2E Org");
+    await page.locator('textarea[name="message"]').fill("E2E verification inquiry from Playwright test.");
+    await page.getByRole("button", { name: /send message/i }).click();
+    await expect(page.getByRole("heading", { name: /message sent!/i })).toBeVisible({ timeout: 15_000 });
+    expect(problems).toEqual([]);
+  });
+
+  test("upgrade page support link navigates to contact", async ({ browser }) => {
+    const ctx = await browser.newContext({ storageState: storageFor("EMPLOYEE") });
+    const page = await ctx.newPage();
+    await page.goto("/upgrade");
+    await page.getByRole("link", { name: /reach out to support/i }).click();
+    await expect(page).toHaveURL(/\/contact/);
+    await ctx.close();
+  });
+});

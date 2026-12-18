@@ -1,6 +1,12 @@
 "use client";
 
+import Link from "next/link";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { useToast } from "@/hooks/use-toast";
+import { Toast } from "@/components/ui/toast";
+import { requestOrgUpgrade } from "@/lib/actions/organizations";
 
 type Plan = "BASIC" | "PRO" | "PRO_PLUS" | "PRO_MAX";
 
@@ -93,9 +99,32 @@ function CrossIcon() {
 }
 
 export function UpgradeClient({ currentPlan }: Readonly<{ currentPlan: Plan }>) {
+  const router = useRouter();
+  const [targetPlan, setTargetPlan] = useState<Plan | null>(null);
+  const [isPending, startTransition] = useTransition();
+  const { toast, setToast } = useToast();
   const currentRank = PLAN_RANK[currentPlan];
 
   const planLabels: Record<Plan, string> = { BASIC: "Basic", PRO: "Pro", PRO_PLUS: "Pro+", PRO_MAX: "Pro Max" };
+
+  function handleUpgrade(plan: Plan) {
+    setTargetPlan(plan);
+    startTransition(async () => {
+      try {
+        const res = await requestOrgUpgrade({ plan });
+        setToast(
+          res.applied
+            ? `Plan upgraded to ${planLabels[plan]}`
+            : `Upgrade request for ${planLabels[plan]} sent to your platform administrator`,
+        );
+        if (res.applied) router.refresh();
+      } catch (err) {
+        setToast(err instanceof Error ? err.message : "Could not process upgrade request");
+      } finally {
+        setTargetPlan(null);
+      }
+    });
+  }
 
   return (
     <div className="space-y-8">
@@ -141,17 +170,25 @@ export function UpgradeClient({ currentPlan }: Readonly<{ currentPlan: Plan }>) 
               <p className="mt-2 text-xs text-dark-5 dark:text-dark-6 flex-1">{plan.description}</p>
 
               <button
-                disabled={isCurrent || isDowngrade}
+                type="button"
+                onClick={() => handleUpgrade(plan.id)}
+                disabled={isCurrent || isDowngrade || isPending}
                 className={cn(
                   "mt-4 w-full rounded-lg py-2 text-sm font-semibold transition-colors",
                   isCurrent
                     ? "bg-gray-2 text-dark-5 cursor-default dark:bg-dark-3 dark:text-dark-6"
                     : isDowngrade
                     ? "bg-gray-1 text-dark-5/50 cursor-not-allowed dark:bg-dark-3/50 dark:text-dark-6/50"
-                    : "bg-primary-600 text-white hover:bg-primary-700",
+                    : "bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-60",
                 )}
               >
-                {isCurrent ? "Current Plan" : isDowngrade ? "Downgrade" : "Upgrade Now"}
+                {isCurrent
+                  ? "Current Plan"
+                  : isDowngrade
+                    ? "Downgrade"
+                    : isPending && targetPlan === plan.id
+                      ? "Processing…"
+                      : "Upgrade Now"}
               </button>
             </div>
           );
@@ -214,8 +251,12 @@ export function UpgradeClient({ currentPlan }: Readonly<{ currentPlan: Plan }>) 
 
       <p className="text-center text-xs text-dark-5 dark:text-dark-6">
         To change your plan, contact your account manager or{" "}
-        <span className="text-primary-600 dark:text-primary-400">reach out to support</span>.
+        <Link href="/contact" className="text-primary-600 hover:underline dark:text-primary-400">
+          reach out to support
+        </Link>
+        .
       </p>
+      <Toast message={toast} />
     </div>
   );
 }

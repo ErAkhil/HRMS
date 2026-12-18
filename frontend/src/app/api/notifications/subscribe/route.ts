@@ -1,20 +1,16 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { auth } from "@/auth";
+import { api } from "@/lib/api-client";
 
-/**
- * POST /api/notifications/subscribe
- * Subscribe user to push notifications
- */
-export async function POST(request: NextRequest) {
+export async function POST() {
   try {
     const session = await auth();
     if (!session?.user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    // Logic for subscription would go here
+    await api.patch("/auth/preferences", { notifications: { pushEnabled: true } });
     return NextResponse.json({ message: "Subscribed successfully" });
-  } catch (error) {
-    console.error("Subscription error:", error);
+  } catch {
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }

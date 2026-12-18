@@ -7,9 +7,11 @@ import {
 import { hash } from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { MailService } from '../mail/mail.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { CreateOrgDto } from './dto/create-org.dto';
 import type { UpdatePlanDto } from './dto/update-plan.dto';
+import type { UpgradeRequestDto } from './dto/upgrade-request.dto';
 import { PlanService } from '../plan/plan.service';
 
 @Injectable()
@@ -18,6 +20,7 @@ export class OrganizationsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly plans: PlanService,
+    private readonly mail: MailService,
   ) {}
 
   async getAll() {
@@ -45,9 +48,10 @@ export class OrganizationsService {
   }
 
   async create(dto: CreateOrgDto, user: JwtPayload, ipAddress: string) {
+    const adminEmail = dto.adminEmail.trim().toLowerCase();
     const [slugExists, emailExists] = await Promise.all([
       this.prisma.organization.findUnique({ where: { slug: dto.slug } }),
-      this.prisma.user.findUnique({ where: { email: dto.adminEmail } }),
+      this.prisma.user.findUnique({ where: { email: adminEmail } }),
     ]);
     if (slugExists) throw new ConflictException('Slug already taken');
     if (emailExists) throw new ConflictException('Email already in use');
@@ -65,7 +69,7 @@ export class OrganizationsService {
     try {
       const newUser = await this.prisma.user.create({
         data: {
-          email: dto.adminEmail,
+          email: adminEmail,
           passwordHash,
           role: 'HR_ADMIN',
           orgId: newOrg.id,
@@ -86,7 +90,7 @@ export class OrganizationsService {
           employeeCode: `EMP-${String(empCount + 1).padStart(4, '0')}`,
           firstName,
           lastName,
-          email: dto.adminEmail,
+          email: adminEmail,
           title: 'HR Administrator',
           startDate: new Date(),
           salary: 0,
@@ -133,5 +137,47 @@ export class OrganizationsService {
     if (!org) throw new NotFoundException('Organization not found');
 
     await this.prisma.organization.delete({ where: { id: orgId } });
+  }
+
+  async requestUpgrade(dto: UpgradeRequestDto, user: JwtPayload, ipAddress: string) {
+    if (user.role === 'SUPER_ADMIN') {
+      await this.updatePlan({ orgId: user.orgId, plan: dto.plan }, user, ipAddress);
+      return { applied: true, requested: false, plan: dto.plan };
+    }
+
+    const [org, admins] = await Promise.all([
+      this.prisma.organization.findUnique({
+        where: { id: user.orgId },
+        select: { name: true, plan: true, hrEmail: true },
+      }),
+      this.prisma.user.findMany({
+        where: { role: 'SUPER_ADMIN', isActive: true },
+        select: { email: true },
+      }),
+    ]);
+    if (!org) throw new NotFoundException('Organization not found');
+
+    const recipients = [...admins.map((a) => a.email), org.hrEmail ?? ''].filter(Boolean);
+    await this.mail.send({
+      orgId: user.orgId,
+      to: recipients.length ? recipients : 'sales@monja.app',
+      event: 'org.upgrade_requested',
+      content: {
+        subject: `Plan upgrade request: ${org.name} → ${dto.plan}`,
+        paragraphs: [
+          `${user.email} requested a plan change for ${org.name} from ${org.plan} to ${dto.plan}.`,
+          ...(dto.note?.trim() ? [`Note: ${dto.note.trim()}`] : []),
+        ],
+      },
+    });
+
+    await this.audit.log(user, {
+      action: 'org.upgrade_requested',
+      resource: `Organization ${user.orgId}`,
+      details: `Requested plan upgrade from ${org.plan} to ${dto.plan}`,
+      ipAddress,
+    });
+
+    return { applied: false, requested: true, plan: dto.plan };
   }
 }

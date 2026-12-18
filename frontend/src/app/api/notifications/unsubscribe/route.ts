@@ -1,20 +1,16 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { auth } from "@/auth";
+import { api } from "@/lib/api-client";
 
-/**
- * POST /api/notifications/unsubscribe
- * Unsubscribe user from push notifications
- */
-export async function POST(request: NextRequest) {
+export async function POST() {
   try {
     const session = await auth();
     if (!session?.user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    // Logic for unsubscription would go here
+    await api.patch("/auth/preferences", { notifications: { pushEnabled: false } });
     return NextResponse.json({ message: "Unsubscribed successfully" });
-  } catch (error) {
-    console.error("Unsubscription error:", error);
+  } catch {
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }

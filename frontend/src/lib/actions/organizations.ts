@@ -1,6 +1,6 @@
 "use server";
 
-import { requireRole } from "@/lib/session";
+import { requireAuth, requireRole } from "@/lib/session";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { api } from "@/lib/api-client";
@@ -67,4 +67,18 @@ export async function deleteOrganization(orgId: string) {
   await requireRole("SUPER_ADMIN");
   await api.delete<unknown>(`/organizations/${orgId}`);
   revalidatePath("/admin/organizations");
+}
+
+export async function requestOrgUpgrade(data: {
+  plan: "BASIC" | "PRO" | "PRO_PLUS" | "PRO_MAX";
+  note?: string;
+}) {
+  await requireAuth();
+  const res = await api.post<{ applied: boolean; requested: boolean; plan: string }>(
+    "/organizations/upgrade-request",
+    data,
+  );
+  revalidatePath("/upgrade");
+  revalidatePath("/admin/organizations");
+  return res;
 }

@@ -1,26 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import Link from "next/link";
-import { createOnboarding } from "@/lib/actions/onboarding";
-
-type OnboardingRecord = {
-  id: string;
-  employeeId: string;
-  name: string;
-  avatarUrl: string | null;
-  role: string;
-  department: string;
-  startDate: string;
-  progress: number;
-  pendingTasks: number;
-  daysRemaining: number | null;
-  status: string;
-};
+import { createOnboarding, type OnboardingRecord } from "@/lib/actions/onboarding";
+import { OnboardingChecklistModal } from "./onboarding-checklist-modal";
 
 type Stats = {
   inProgress: number;
@@ -52,10 +39,34 @@ function getProgressColor(pct: number) {
   return "bg-rose-500";
 }
 
-export function OnboardingPageClient({ records, stats }: Readonly<{ records: OnboardingRecord[]; stats: Stats }>) {
+export function OnboardingPageClient({ records: initialRecords, stats }: Readonly<{ records: OnboardingRecord[]; stats: Stats }>) {
+  const [records, setRecords] = useState(initialRecords);
   const [showModal, setShowModal] = useState(false);
+  const [activeRecordId, setActiveRecordId] = useState<string | null>(null);
   const { toast, setToast } = useToast();
   const router = useRouter();
+
+  useEffect(() => {
+    setRecords(initialRecords);
+  }, [initialRecords]);
+
+  const activeRecord = records.find((r) => r.id === activeRecordId) ?? null;
+
+  function handleTaskUpdated(
+    recordId: string,
+    tasks: OnboardingRecord["tasks"],
+    progress: number,
+    pendingTasks: number,
+    status: string,
+  ) {
+    setRecords((prev) =>
+      prev.map((r) => (r.id === recordId ? { ...r, tasks, progress, pendingTasks, status } : r)),
+    );
+    if (status === "COMPLETED") {
+      setToast("All onboarding tasks completed!");
+    }
+    router.refresh();
+  }
 
   const [form, setForm] = useState({
     employeeId: "",
@@ -219,6 +230,14 @@ export function OnboardingPageClient({ records, stats }: Readonly<{ records: Onb
                   </span>
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={() => setActiveRecordId(ob.id)}
+                className="mt-4 w-full rounded-lg border border-gray-3 py-2 text-sm font-medium text-dark-5 transition-colors hover:bg-gray-2 dark:border-dark-3 dark:text-dark-6 dark:hover:bg-dark-3"
+              >
+                View Checklist
+              </button>
             </div>
           ))}
         </div>
@@ -298,6 +317,15 @@ export function OnboardingPageClient({ records, stats }: Readonly<{ records: Onb
             </form>
           </div>
         </div>
+      )}
+
+      {activeRecord && (
+        <OnboardingChecklistModal
+          record={activeRecord}
+          onClose={() => setActiveRecordId(null)}
+          onTaskUpdated={handleTaskUpdated}
+          onError={(msg) => setToast(msg)}
+        />
       )}
 
       <Toast message={toast} />

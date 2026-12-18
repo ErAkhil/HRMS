@@ -1,14 +1,16 @@
-import { Controller, Post, Get, Body, UseGuards, HttpCode, HttpStatus, Req } from '@nestjs/common';
+import { Controller, Post, Get, Patch, Body, UseGuards, HttpCode, HttpStatus, Req } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { AuthService } from './auth.service';
 import { PasswordService } from './password.service';
+import { PreferencesService } from './preferences.service';
 import { LoginDto } from './dto/login.dto';
 import { RefreshDto } from './dto/refresh.dto';
 import { RegisterOrgDto } from './dto/register-org.dto';
 import { GoogleSignInDto } from './dto/google-signin.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto';
+import { UpdatePreferencesDto } from './dto/update-preferences.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { extractIp } from '../common/utils/extract-ip';
@@ -16,7 +18,11 @@ import type { JwtPayload } from './types/jwt-payload.type';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private auth: AuthService, private passwords: PasswordService) {}
+  constructor(
+    private auth: AuthService,
+    private passwords: PasswordService,
+    private preferences: PreferencesService,
+  ) {}
 
   // 10 login attempts per minute per IP
   @Post('login')
@@ -83,5 +89,17 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   getMe(@CurrentUser() user: JwtPayload) {
     return this.auth.getMe(user.sub);
+  }
+
+  @Get('preferences')
+  @UseGuards(JwtAuthGuard)
+  getPreferences(@CurrentUser() user: JwtPayload) {
+    return this.preferences.getForUser(user.sub);
+  }
+
+  @Patch('preferences')
+  @UseGuards(JwtAuthGuard)
+  updatePreferences(@Body() dto: UpdatePreferencesDto, @CurrentUser() user: JwtPayload) {
+    return this.preferences.updateForUser(user.sub, dto);
   }
 }

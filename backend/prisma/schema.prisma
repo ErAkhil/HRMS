@@ -287,6 +287,7 @@ model User {
   /// When the user acknowledged the idle-tracking notice; tracking stays off for them until then.
   idleNoticeAckAt    DateTime?
   passwordChangedAt  DateTime?
+  preferences        Json?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 

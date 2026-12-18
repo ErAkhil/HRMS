@@ -1,9 +1,15 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SessionStateService } from '../auth/session-state.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { CreateOnboardingDto } from './dto/create-onboarding.dto';
 import type { InitiateOffboardingDto } from './dto/initiate-offboarding.dto';
+import {
+  computeOnboardingSummary,
+  parseOnboardingTasks,
+  toggleOnboardingTask,
+} from './onboarding.logic';
 
 function startOfToday() {
   const d = new Date();
@@ -51,13 +57,8 @@ export class OnboardingService {
     });
 
     return records.map((r) => {
-      const tasks: { done: boolean }[] = Array.isArray(r.tasks)
-        ? (r.tasks as { done: boolean }[])
-        : [];
-      const totalTasks = tasks.length;
-      const doneTasks = tasks.filter((t) => t.done).length;
-      const progress = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
-
+      const tasks = parseOnboardingTasks(r.tasks);
+      const summary = computeOnboardingSummary(tasks);
       const dueDate = r.dueDate ? new Date(r.dueDate) : null;
       const daysRemaining = dueDate
         ? Math.max(0, Math.ceil((dueDate.getTime() - today.getTime()) / 86_400_000))
@@ -73,10 +74,11 @@ export class OnboardingService {
         startDate: r.employee.startDate.toLocaleDateString('en-US', {
           month: 'short', day: 'numeric', year: 'numeric',
         }),
-        progress,
-        pendingTasks: totalTasks - doneTasks,
+        progress: summary.progress,
+        pendingTasks: summary.pending,
         daysRemaining,
         status: r.status,
+        tasks,
       };
     });
   }
@@ -241,5 +243,28 @@ export class OnboardingService {
     }
 
     return { success: true };
+  }
+
+  async toggleTask(recordId: string, taskId: number, done: boolean, user: JwtPayload) {
+    const record = await this.prisma.onboardingRecord.findFirst({
+      where: { id: recordId, employee: { orgId: user.orgId } },
+      select: { id: true, tasks: true },
+    });
+    if (!record) throw new NotFoundException('Onboarding record not found');
+
+    const current = parseOnboardingTasks(record.tasks);
+    const { tasks, found } = toggleOnboardingTask(current, taskId, done);
+    if (!found) throw new NotFoundException('Onboarding task not found');
+
+    const summary = computeOnboardingSummary(tasks);
+    await this.prisma.onboardingRecord.update({
+      where: { id: record.id },
+      data: {
+        tasks: tasks as unknown as Prisma.InputJsonValue,
+        status: summary.status,
+      },
+    });
+
+    return { id: record.id, tasks, ...summary };
   }
 }

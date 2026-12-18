@@ -5,6 +5,12 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { api } from "@/lib/api-client";
 
+export type OnboardingTask = {
+  id: number;
+  title: string;
+  done: boolean;
+};
+
 export type OnboardingRecord = {
   id: string;
   employeeId: string;
@@ -17,6 +23,7 @@ export type OnboardingRecord = {
   pendingTasks: number;
   daysRemaining: number | null;
   status: string;
+  tasks: OnboardingTask[];
 };
 
 export async function getOnboardingRecords(): Promise<OnboardingRecord[]> {
@@ -94,4 +101,17 @@ export async function createOnboarding(data: z.infer<typeof createOnboardingSche
 
   await api.post<unknown>("/onboarding", parsed.data);
   revalidatePath("/onboarding");
+}
+
+export async function toggleOnboardingTask(recordId: string, taskId: number, done: boolean) {
+  await requireRole("SUPER_ADMIN", "HR_ADMIN", "MANAGER");
+  const res = await api.patch<{
+    id: string;
+    tasks: OnboardingTask[];
+    progress: number;
+    pending: number;
+    status: string;
+  }>(`/onboarding/${recordId}/tasks/${taskId}`, { done });
+  revalidatePath("/onboarding");
+  return res;
 }

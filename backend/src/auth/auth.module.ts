@@ -6,13 +6,14 @@ import { GoogleTokenVerifier } from './google-token.verifier';
 import { AuthController } from './auth.controller';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { PasswordService } from './password.service';
+import { PreferencesService } from './preferences.service';
 
 @Module({
   imports: [
     PassportModule,
     JwtModule.register({}),
   ],
-  providers: [AuthService, PasswordService, JwtStrategy, GoogleTokenVerifier],
+  providers: [AuthService, PasswordService, PreferencesService, JwtStrategy, GoogleTokenVerifier],
   controllers: [AuthController],
   exports: [AuthService],
 })

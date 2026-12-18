@@ -27,6 +27,15 @@ class RefreshError extends Error {
 }
 
 const refreshInFlight = new Map<string, Promise<RefreshResponse>>();
+const recentRefreshes = new Map<string, { data: RefreshResponse; until: number }>();
+
+function cachedRefresh(refreshToken: string): RefreshResponse | null {
+  const hit = recentRefreshes.get(refreshToken);
+  if (!hit) return null;
+  if (hit.until > Date.now()) return hit.data;
+  recentRefreshes.delete(refreshToken);
+  return null;
+}
 
 /**
  * Retry utility with exponential backoff
@@ -62,6 +71,17 @@ async function refreshAccessToken(token: JWT): Promise<JWT | null> {
     return { ...token, accessToken: "", accessTokenExpires: 0 };
   }
 
+  const cached = cachedRefresh(refreshToken);
+  if (cached) {
+    return {
+      ...token,
+      accessToken: cached.accessToken,
+      refreshToken: cached.refreshToken,
+      accessTokenExpires: Date.now() + 14 * 60 * 1000,
+      refreshBackoffUntil: undefined,
+    };
+  }
+
   try {
     const existingRequest = refreshInFlight.get(refreshToken);
     const request = existingRequest ?? retryWithBackoff(async () => {
@@ -86,6 +106,7 @@ async function refreshAccessToken(token: JWT): Promise<JWT | null> {
 
     const data = await request;
     refreshInFlight.delete(refreshToken);
+    recentRefreshes.set(refreshToken, { data, until: Date.now() + 30_000 });
 
     return {
       ...token,

@@ -7,13 +7,38 @@ const TOPICS = ["General inquiry", "Sales & pricing", "Technical support", "Part
 export default function ContactPage() {
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
-    await new Promise((r) => setTimeout(r, 1000));
-    setLoading(false);
-    setSubmitted(true);
+    setError(null);
+    const fd = new FormData(e.currentTarget);
+    const payload = {
+      firstName: String(fd.get("firstName") ?? ""),
+      lastName: String(fd.get("lastName") ?? ""),
+      email: String(fd.get("email") ?? ""),
+      company: String(fd.get("company") ?? "") || undefined,
+      topic: String(fd.get("topic") ?? "General inquiry"),
+      message: String(fd.get("message") ?? ""),
+    };
+    try {
+      const res = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        setError(data?.error ?? "Could not send your message. Please try again.");
+        return;
+      }
+      setSubmitted(true);
+    } catch {
+      setError("Network error — please try again.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -99,35 +124,41 @@ export default function ContactPage() {
                   <div className="grid gap-5 sm:grid-cols-2">
                     <div>
                       <label className="mb-1.5 block text-sm font-medium text-slate-300">First name</label>
-                      <input required className="w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500" placeholder="Arjun" />
+                      <input name="firstName" required className="w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500" placeholder="Arjun" />
                     </div>
                     <div>
                       <label className="mb-1.5 block text-sm font-medium text-slate-300">Last name</label>
-                      <input required className="w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500" placeholder="Mehta" />
+                      <input name="lastName" required className="w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500" placeholder="Mehta" />
                     </div>
                   </div>
 
                   <div>
                     <label className="mb-1.5 block text-sm font-medium text-slate-300">Work email</label>
-                    <input required type="email" className="w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500" placeholder="arjun@company.com" />
+                    <input name="email" required type="email" className="w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500" placeholder="arjun@company.com" />
                   </div>
 
                   <div>
                     <label className="mb-1.5 block text-sm font-medium text-slate-300">Company</label>
-                    <input className="w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500" placeholder="Your company name (optional)" />
+                    <input name="company" className="w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500" placeholder="Your company name (optional)" />
                   </div>
 
                   <div>
                     <label className="mb-1.5 block text-sm font-medium text-slate-300">Topic</label>
-                    <select className="w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-2.5 text-sm text-white focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500">
+                    <select name="topic" className="w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-2.5 text-sm text-white focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500">
                       {TOPICS.map((t) => <option key={t}>{t}</option>)}
                     </select>
                   </div>
 
                   <div>
                     <label className="mb-1.5 block text-sm font-medium text-slate-300">Message</label>
-                    <textarea required rows={4} className="w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 resize-none" placeholder="Tell us how we can help..." />
+                    <textarea name="message" required minLength={5} rows={4} className="w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 resize-none" placeholder="Tell us how we can help..." />
                   </div>
+
+                  {error && (
+                    <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-sm text-rose-300">
+                      {error}
+                    </p>
+                  )}
 
                   <button
                     type="submit"
