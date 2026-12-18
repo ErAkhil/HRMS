@@ -89,6 +89,7 @@ export function UserInfo() {
 
         <div className="p-2">
           {/* A plain <a>, not next/link: logout must be a full document navigation (see api/auth/logout). */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
           <a
             href="/api/auth/logout"
             className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-[9px] text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"

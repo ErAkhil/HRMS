@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createTransport, type Transporter } from 'nodemailer';
+import type SMTPTransport from 'nodemailer/lib/smtp-transport';
 import { PrismaService } from '../prisma/prisma.service';
 import { renderMail, type MailContent } from './mail-layout';
 
@@ -20,7 +21,7 @@ function normalize(list: string | string[] | undefined) {
 @Injectable()
 export class MailService {
   private readonly logger = new Logger(MailService.name);
-  private transporter: Transporter | null = null;
+  private transporter: Transporter<SMTPTransport.SentMessageInfo, SMTPTransport.Options> | null = null;
 
   constructor(private readonly config: ConfigService, private readonly prisma: PrismaService) {}
 

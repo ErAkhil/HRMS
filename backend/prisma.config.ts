@@ -5,7 +5,7 @@ import * as path from "path";
 function loadEnv() {
   const envPath = path.resolve(process.cwd(), ".env");
   if (!fs.existsSync(envPath)) return;
-  for (const line of fs.readFileSync(envPath, "utf-8").split("\n")) {
+  for (const line of fs.readFileSync(envPath, "utf-8").split(/\r?\n/)) {
     const m = line.match(/^([^=]+)=(.*)$/);
     if (m && !process.env[m[1].trim()])
       process.env[m[1].trim()] = m[2].trim().replace(/^["']|["']$/g, "");

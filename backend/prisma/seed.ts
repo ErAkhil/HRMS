@@ -162,11 +162,12 @@ async function seedMonja(hash: string) {
 
   for (let i = 0; i < UNI_EMPS.length; i++) {
     const [email, role, deptName, firstName, lastName, title, salary, avatar, startDate, isHead] = UNI_EMPS[i];
+    const normalizedEmail = email.toLowerCase();
     const user = await db.user.create({
-      data: { email, passwordHash: hash, role: role, orgId: org.id },
+      data: { email: normalizedEmail, passwordHash: hash, role: role, orgId: org.id },
     });
     const emp = await db.employee.create({
-      data: { userId: user.id, orgId: org.id, employeeCode: `EMP-${String(i + 1).padStart(4, "0")}`, firstName, lastName, email, title, departmentId: deptMap.get(deptName)!, salary, avatarUrl: avatar, startDate: new Date(startDate), employmentType: "Full-time" },
+      data: { userId: user.id, orgId: org.id, employeeCode: `EMP-${String(i + 1).padStart(4, "0")}`, firstName, lastName, email: normalizedEmail, title, departmentId: deptMap.get(deptName)!, salary, avatarUrl: avatar, startDate: new Date(startDate), employmentType: "Full-time" },
     });
     pairs.push({ userId: user.id, empId: emp.id, deptName, isHead });
   }
@@ -407,8 +408,9 @@ async function seedMeridian(hash: string) {
   const pairs = new Map<string, { empId: string; userId: string }>();
   for (let i = 0; i < MER_EMPS.length; i++) {
     const e = MER_EMPS[i];
-    const user = await db.user.create({ data: { email: e.email, passwordHash: hash, role: e.role as OrgUserRole, orgId: org.id } });
-    const emp  = await db.employee.create({ data: { userId: user.id, orgId: org.id, employeeCode: `EMP-${String(i + 1).padStart(4, "0")}`, firstName: e.first, lastName: e.last, email: e.email, title: e.title, departmentId: deptMap.get(e.dept)!, salary: e.salary, avatarUrl: e.avatar, startDate: new Date(e.start), employmentType: "Full-time" } });
+    const email = e.email.toLowerCase();
+    const user = await db.user.create({ data: { email, passwordHash: hash, role: e.role as OrgUserRole, orgId: org.id } });
+    const emp  = await db.employee.create({ data: { userId: user.id, orgId: org.id, employeeCode: `EMP-${String(i + 1).padStart(4, "0")}`, firstName: e.first, lastName: e.last, email, title: e.title, departmentId: deptMap.get(e.dept)!, salary: e.salary, avatarUrl: e.avatar, startDate: new Date(e.start), employmentType: "Full-time" } });
     pairs.set(e.email, { empId: emp.id, userId: user.id });
     if (e.isHead) await db.department.update({ where: { name_orgId: { name: e.dept, orgId: org.id } }, data: { headId: emp.id } });
   }
@@ -564,8 +566,9 @@ async function seedApex(hash: string) {
   const pairs = new Map<string, { empId: string; userId: string }>();
   for (let i = 0; i < APX_EMPS.length; i++) {
     const e = APX_EMPS[i];
-    const user = await db.user.create({ data: { email: e.email, passwordHash: hash, role: e.role as OrgUserRole, orgId: org.id } });
-    const emp  = await db.employee.create({ data: { userId: user.id, orgId: org.id, employeeCode: `EMP-${String(i + 1).padStart(4, "0")}`, firstName: e.first, lastName: e.last, email: e.email, title: e.title, departmentId: deptMap.get(e.dept)!, salary: e.salary, avatarUrl: e.avatar, startDate: new Date(e.start), employmentType: "Full-time" } });
+    const email = e.email.toLowerCase();
+    const user = await db.user.create({ data: { email, passwordHash: hash, role: e.role as OrgUserRole, orgId: org.id } });
+    const emp  = await db.employee.create({ data: { userId: user.id, orgId: org.id, employeeCode: `EMP-${String(i + 1).padStart(4, "0")}`, firstName: e.first, lastName: e.last, email, title: e.title, departmentId: deptMap.get(e.dept)!, salary: e.salary, avatarUrl: e.avatar, startDate: new Date(e.start), employmentType: "Full-time" } });
     pairs.set(e.email, { empId: emp.id, userId: user.id });
     if (e.isHead) await db.department.update({ where: { name_orgId: { name: e.dept, orgId: org.id } }, data: { headId: emp.id } });
   }

@@ -45,7 +45,7 @@ export class GeolocationService {
    * Reverse geocode lat/long to address (basic implementation)
    * For production, integrate with Google Maps API, OpenStreetMap, etc.
    */
-  async reverseGeocode(latitude: number, longitude: number): Promise<string> {
+  reverseGeocode(latitude: number, longitude: number): string {
     try {
       // PLACEHOLDER: Replace with actual reverse geocoding API
       // For now, return coordinates as string
@@ -120,7 +120,7 @@ export class GeolocationService {
     officeLocations: OfficeLocationInfo[],
   ): Promise<LocationDetails> {
     const [address, { locationType }] = await Promise.all([
-      this.reverseGeocode(latitude, longitude),
+      Promise.resolve(this.reverseGeocode(latitude, longitude)),
       Promise.resolve(
         this.determineLocationType(latitude, longitude, officeLocations),
       ),
