@@ -66,6 +66,9 @@ Every account in the copy uses `password123`. Logs are in `.test-copy/`. Run HTT
 - **AI models get retired.** Any provider error must fall through to the next one, not only a rate limit.
 - **Socket handlers see old React state.** Read refs in them. Accepted calls were silent because of this.
 - **Two people can tick a JSON list at once.** Lock the row with `SELECT ... FOR UPDATE` in the transaction.
+- **Saving one JSON key can wipe the others.** Merge with the stored value inside that locked transaction (`auth/preferences.logic.ts`).
+- **Nest drops its own JSON parser if it finds a middleware named `jsonParser`.** Every sign-in failed because of this. Wrap a route-specific `json()` in your own function (`main.ts`).
+- **A short list must say what it leaves out.** A "top 8" card also returns the total, and the page states it.
 
 ---
 
@@ -157,9 +160,13 @@ One folder per domain in `backend/src/`: controller, service, `dto/`, and pure r
 | Leave this user may approve | `approvableBy()` in `leave/leave-scope.ts` |
 | Channels this user may see | `visibleChannels()` in `collaboration/channel-access.ts` |
 | Leave shown on calendars | `calendarLeaves()` and `shownLeaveType()` in `reports/leave-visibility.logic.ts` |
+| Tasks this user may list | `taskListScope()` in `tasks/task-summary.logic.ts` |
 
 - A SUPER_ADMIN manages companies, never another company's people. No role may widen a query past `user.orgId`; the only exceptions are company details and assigning an admin to a company that has none (`organizations/`)
 - Only a SUPER_ADMIN may create, promote or deactivate a SUPER_ADMIN
+- Anything that adds or reactivates employees checks seats first with `SeatLimitService.assertCanAdd()` (`plan/seat-limit.service.ts`), inside the same transaction
+- Anything that deactivates or offboards someone moves their direct reports with `reassignReports()` (`employees/reassign-reports.ts`)
+- A new company is created only through `CompanyProvisioner` (`organizations/company-provisioner.service.ts`), for sign-up and super admin create alike, so every company starts with the same admin account, General department, first channel and (on sign-up) trial
 - The owner account (`auth/owner-account.ts`) can never be deactivated, demoted, offboarded or deleted. Check `isOwnerAccount()` in anything new that changes accounts, employees or companies
 - Never send private channel events with `emitToOrg`
 - Plan limits must match the menu in `frontend/src/components/layout/sidebar/data`. Add new paid controllers to `plan/plan-limits.spec.ts`
@@ -210,6 +217,8 @@ Before adding a new pattern, check if it already exists:
 | Stat cards | `StatCard` component |
 | Badges | `.badge`, `.badge-success`, `.badge-error`, etc. from globals.css |
 | Cards | `.card`, `.card-p`, `.card-hover` utility classes |
+| Form errors | Automatic: `<FormValidation />` in the root layout replaces the browser's bubbles with themed messages. Use `required`, `type` and a `<label>`; never write the message in the placeholder |
+| Loading on server pages | `.catch(orElse(value))` from `@/lib/or-else`, so redirects still pass |
 
 ---
 

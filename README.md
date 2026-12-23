@@ -74,9 +74,11 @@ CONFIRM_WIPE=hrms DATABASE_URL=<url> npx tsx prisma/seed-companies.ts
 
 Netsmartz LLP and IBM follow the same pattern. Everyone else's email is `first.last@<company domain>`.
 
+The local database and Supabase hold the five-company data. The browser tests expect the older `seed.ts` data, so run them on the test copy restored from a backup (`TEST_COPY_DUMP`, see [CLAUDE.md](CLAUDE.md)).
+
 ### AI assistant keys
 
-Put at least one key in `frontend/.env`, then restart the web app: `GEMINI_API_KEY`, `GROQ_API_KEY` or `ANTHROPIC_API_KEY`. If one provider fails, the assistant tries the next. `AI_PROVIDER` chooses which goes first. The company also needs the Pro Max plan.
+Put at least one key in `frontend/.env`, then restart the web app: `GEMINI_API_KEY`, `GROQ_API_KEY` or `ANTHROPIC_API_KEY`. If one provider fails, the assistant tries the next. `AI_PROVIDER` chooses which goes first. `GEMINI_MODEL` picks the Gemini model (default `gemini-3.5-flash-lite`); Google retires models, so check the name if the assistant stops answering. The company also needs the Pro Max plan.
 
 The assistant can submit a leave request when someone asks for one. It asks for missing dates first, and the request goes through the normal approval.
 
@@ -94,12 +96,15 @@ cd ../frontend
 npm ci
 ```
 
-`prisma db push` adds two tables:
+`prisma db push` adds these tables:
 
 | Table | Without it |
 |---|---|
 | `exit_checklists` | Offboarding pages and lifecycle reminders fail |
 | `job_locks` | Scheduled jobs (attendance day end, reminders, expired exits, activity log pruning) never run |
+| `signup_requests` | Company sign-up fails |
+| `invitations` | Inviting people by email fails |
+| `talent_introductions` | The careers form and Talent introductions fail |
 
 Then put the same `INTERNAL_API_KEY` in `backend/.env` and `frontend/.env` (generate one with `openssl rand -base64 32`). Without it, sign-in limits count every visitor as one. See [Sign-in limits](#sign-in-limits).
 
@@ -359,10 +364,6 @@ bash scripts/backup-db.sh [--verify] [postgres-url]
 - `--verify` restores the dump into a throwaway container (removed afterwards) and fails unless it restores cleanly, has the same number of tables, and has matching row counts for organizations, users, employees, leave requests and audit logs.
 - Run it with `--verify` at least daily, and copy `backups/` off the server.
 - Restore: `createdb <new>`, then `pg_restore --no-owner --no-acl -d <new> <file>.dump`.
-
-## Daily activity simulator
-
-`scripts/simulator/` makes the 50 demo people clock in, take leave, claim expenses and approve requests in real time through the API, then reports which scenarios passed or failed. It only runs against a local API and database, and only when you start it: `SIM_CONFIRM=local node scripts/simulator/run.mjs`. See [its README](scripts/simulator/README.md).
 
 ## Known issues
 

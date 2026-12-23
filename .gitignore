@@ -51,9 +51,6 @@ frontend/e2e/.report/
 # Database backups (scripts/backup-db.sh)
 backups/
 
-# Daily activity simulator (scripts/simulator)
-scripts/simulator/logs/
-scripts/simulator/reports/
 
 # Local check outputs
 typecheck_output.txt

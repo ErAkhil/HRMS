@@ -26,7 +26,7 @@ npx playwright show-report e2e/.report
 | `E2E_EMPLOYEE_EMAIL` | `sarah.mitchell@Monja.com` |
 | `E2E_PASSWORD` | `password123` |
 
-Defaults match `backend/prisma/seed.ts`.
+Defaults match `backend/prisma/seed.ts`. The local database now holds the five-company data instead, so restore the test copy from a backup made with `seed.ts` data: `TEST_COPY_DUMP=<file>.dump bash scripts/test-copy.sh up --web`.
 
 ## Notes
 
