@@ -8,12 +8,14 @@ import { getChannels } from "@/lib/actions/collaboration";
 import { getMeetings } from "@/lib/actions/meetings";
 import { getSetupProgress } from "@/lib/actions/setup";
 import { getPlanSeats } from "@/lib/actions/plan";
+import { getMyDashboard } from "@/lib/actions/my-dashboard";
 import { AIInsightsCard } from "../(home)/_components/ai-insights-card";
 import { AttendanceWidget } from "../(home)/_components/attendance-widget";
 import { BirthdayStrip } from "../(home)/_components/birthday-strip";
 import { CalendarPreview } from "../(home)/_components/calendar-preview";
 import { CollaborationPreview } from "../(home)/_components/collaboration-preview";
 import { GreetingHeader } from "../(home)/_components/greeting-header";
+import { MySummary } from "../(home)/_components/my-summary";
 import { LeaveBalanceCard } from "../(home)/_components/leave-balance-card";
 import { QuickActionsGrid } from "../(home)/_components/quick-actions-grid";
 import { TeamActivityFeed } from "../(home)/_components/team-activity-feed";
@@ -27,7 +29,8 @@ export default async function EmployeeDashboard() {
   const user = await requireAuth();
   const now = new Date();
   const isAdmin = user.role === "HR_ADMIN" || user.role === "SUPER_ADMIN";
-  const [leaveBalances, rawAttendance, celebrations, notifications, calendarData, channels, live, setup, seats] = await Promise.all([
+  const [me, leaveBalances, rawAttendance, celebrations, notifications, calendarData, channels, live, setup, seats] = await Promise.all([
+    getMyDashboard().catch(orElse(null)),
     getMyLeaveBalances().catch(orElse([])),
     getMyAttendanceDay().catch(orElse(null)),
     getUpcomingCelebrations().catch(orElse([])),
@@ -50,6 +53,7 @@ export default async function EmployeeDashboard() {
           {seats && <div className={showSetup ? "" : "md:col-span-3"}><SeatsCard seats={seats} /></div>}
         </div>
       )}
+      <MySummary me={me} correctionsAvailable={hasPlanAccess(user.plan, "PRO")} />
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3 md:gap-6">
         <AttendanceWidget day={rawAttendance} />
         <LeaveBalanceCard balances={leaveBalances} />
@@ -66,11 +70,7 @@ export default async function EmployeeDashboard() {
           <CalendarPreview calendarData={calendarData} />
         </div>
       </div>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-12 md:gap-6">
-        <div className="md:col-span-12">
-          <CollaborationPreview channels={channels} liveMeetings={live?.items ?? []} liveCount={live?.counts.live ?? 0} />
-        </div>
-      </div>
+      <CollaborationPreview channels={channels} liveMeetings={live?.items ?? []} liveCount={live?.counts.live ?? 0} />
       <BirthdayStrip celebrations={celebrations} canMessage={hasPlanAccess(user.plan, "PRO_MAX")} />
     </div>
   );

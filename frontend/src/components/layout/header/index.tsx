@@ -25,6 +25,13 @@ const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
   "/reports": { title: "Reports", subtitle: "Analytics & insights" },
   "/ai": { title: "AI Assistant", subtitle: "Powered by Monja AI" },
   "/admin": { title: "Admin", subtitle: "System configuration" },
+  "/documents": { title: "Documents", subtitle: "Papers & HR letters" },
+  "/assets": { title: "Assets", subtitle: "Company equipment" },
+  "/helpdesk": { title: "Helpdesk", subtitle: "Questions for HR" },
+  "/timesheets": { title: "Timesheets", subtitle: "Hours by project" },
+  "/announcements": { title: "Announcements", subtitle: "Company news & policies" },
+  "/recognition": { title: "Recognition", subtitle: "Thank a colleague" },
+  "/surveys": { title: "Pulse Surveys", subtitle: "How the team feels" },
 };
 
 function getPageMeta(pathname: string) {
@@ -86,7 +93,7 @@ export function Header() {
         <GlobalSearch />
 
         {/* ── Right: actions ── */}
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
 
           {/* AI Assistant */}
           <Link
@@ -103,7 +110,7 @@ export function Header() {
           {/* Calendar shortcut */}
           <Link
             href="/calendar"
-            className="grid size-9 place-items-center rounded-lg text-dark-5 transition-colors hover:bg-gray-2 dark:text-dark-6 dark:hover:bg-dark-3"
+            className="hidden size-9 sm:grid place-items-center rounded-lg text-dark-5 transition-colors hover:bg-gray-2 dark:text-dark-6 dark:hover:bg-dark-3"
             aria-label="Calendar"
           >
             <svg className="size-4.5" viewBox="0 0 24 24" fill="none">

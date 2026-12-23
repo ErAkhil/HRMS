@@ -192,3 +192,51 @@ export function Authentication(props: PropsType) {
     </svg>
   );
 }
+
+export function DocumentIcon(props: PropsType) {
+  return (
+    <svg width={20} height={20} viewBox="0 0 24 24" fill="none" {...props}>
+      <path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5zM14 3v5h5M9 13h6M9 17h6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function MegaphoneIcon(props: PropsType) {
+  return (
+    <svg width={20} height={20} viewBox="0 0 24 24" fill="none" {...props}>
+      <path d="M3 11v2a1 1 0 001 1h2l5 4V6L6 10H4a1 1 0 00-1 1zM15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function HelpdeskIcon(props: PropsType) {
+  return (
+    <svg width={20} height={20} viewBox="0 0 24 24" fill="none" {...props}>
+      <path d="M12 21a9 9 0 100-18 9 9 0 000 18zM9.5 9a2.5 2.5 0 015 0c0 1.5-2.5 2-2.5 3.5M12 17h.01" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function AssetIcon(props: PropsType) {
+  return (
+    <svg width={20} height={20} viewBox="0 0 24 24" fill="none" {...props}>
+      <path d="M4 6a1 1 0 011-1h14a1 1 0 011 1v9H4V6zM2 18h20" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function TimesheetIcon(props: PropsType) {
+  return (
+    <svg width={20} height={20} viewBox="0 0 24 24" fill="none" {...props}>
+      <path d="M8 3v3M16 3v3M4 9h16M5 5h14a1 1 0 011 1v13a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1zM12 12v3l2 1" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function EngageIcon(props: PropsType) {
+  return (
+    <svg width={20} height={20} viewBox="0 0 24 24" fill="none" {...props}>
+      <path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.8 1-6.1L3.2 9.7l6.1-.9L12 3z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}

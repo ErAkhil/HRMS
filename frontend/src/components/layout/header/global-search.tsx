@@ -132,7 +132,7 @@ export function GlobalSearch() {
   const noResults = query.trim().length >= 2 && !isPending && !hasAny(results);
 
   return (
-    <div ref={containerRef} className="relative mx-auto w-full max-w-md">
+    <div ref={containerRef} className="relative mx-auto hidden w-full min-w-0 max-w-md sm:block">
       <label className="relative flex items-center">
         <span className="sr-only">Search</span>
         {isPending ? (

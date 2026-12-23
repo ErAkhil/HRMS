@@ -68,6 +68,7 @@ Every account in the copy uses `password123`. Logs are in `.test-copy/`. Run HTT
 - **Two people can tick a JSON list at once.** Lock the row with `SELECT ... FOR UPDATE` in the transaction.
 - **Saving one JSON key can wipe the others.** Merge with the stored value inside that locked transaction (`auth/preferences.logic.ts`).
 - **Nest drops its own JSON parser if it finds a middleware named `jsonParser`.** Every sign-in failed because of this. Wrap a route-specific `json()` in your own function (`main.ts`).
+- **Anonymous means no link, not a hidden column.** Pulse answers are stored apart from who took part, with only the day, and shown only from 3 answers (`recognition/pulse.service.ts`).
 - **A short list must say what it leaves out.** A "top 8" card also returns the total, and the page states it.
 
 ---
@@ -161,6 +162,8 @@ One folder per domain in `backend/src/`: controller, service, `dto/`, and pure r
 | Channels this user may see | `visibleChannels()` in `collaboration/channel-access.ts` |
 | Leave shown on calendars | `calendarLeaves()` and `shownLeaveType()` in `reports/leave-visibility.logic.ts` |
 | Tasks this user may list | `taskListScope()` in `tasks/task-summary.logic.ts` |
+| Documents this user may open | `readableDocuments()` in `documents/documents-scope.ts` |
+| Timesheets this user may approve | `manageableEmployees()`, never their own (`timesheets/timesheet-approvals.service.ts`) |
 
 - A SUPER_ADMIN manages companies, never another company's people. No role may widen a query past `user.orgId`; the only exceptions are company details and assigning an admin to a company that has none (`organizations/`)
 - Only a SUPER_ADMIN may create, promote or deactivate a SUPER_ADMIN

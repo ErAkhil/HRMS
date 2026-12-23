@@ -34,6 +34,11 @@ async function bootstrap() {
   // parser for every route if it finds a middleware named "jsonParser" already registered.
   const importJson = json({ limit: '6mb' });
   app.use('/api/v1/employees/import', (req: Request, res: Response, next: NextFunction) => importJson(req, res, next));
+  // A 2 MB document arrives as about 2.7 MB of base64. Only the upload itself (POST /documents) gets the bigger limit.
+  const uploadJson = json({ limit: '4mb' });
+  app.use('/api/v1/documents', (req: Request, res: Response, next: NextFunction) =>
+    req.method === 'POST' && (req.path === '/' || req.path === '') ? uploadJson(req, res, next) : next(),
+  );
 
   // Gzip responses
   app.use(compression());

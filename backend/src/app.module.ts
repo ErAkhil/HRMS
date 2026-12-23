@@ -45,6 +45,12 @@ import { RequestCounter } from './throttle/request-counter';
 import { ActivityModule } from './activity/activity.module';
 import { SetupModule } from './setup/setup.module';
 import { CareersModule } from './careers/careers.module';
+import { AssetsModule } from './assets/assets.module';
+import { HelpdeskModule } from './helpdesk/helpdesk.module';
+import { DocumentsModule } from './documents/documents.module';
+import { AnnouncementsModule } from './announcements/announcements.module';
+import { RecognitionModule } from './recognition/recognition.module';
+import { TimesheetsModule } from './timesheets/timesheets.module';
 
 @Module({
   providers: [
@@ -113,6 +119,12 @@ import { CareersModule } from './careers/careers.module';
     HealthModule,
     SetupModule,
     CareersModule,
+    AssetsModule,
+    HelpdeskModule,
+    DocumentsModule,
+    AnnouncementsModule,
+    RecognitionModule,
+    TimesheetsModule,
       AiConversationsModule,
   ],
 })

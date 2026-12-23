@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { closedBreak } from './break-periods.logic';
 import { addDays, eachDay, toDate, toKey, todayIn, type DayKey } from '../leave/leave-dates';
 import { TIME_OFF } from '../leave/leave-scope';
 import { AttendanceContextService, SCHEDULE_FIELDS, type AttendanceOrgContext } from './attendance-context.service';
@@ -97,16 +98,21 @@ export class AttendanceDayService {
       const breakMinutes = r.breakMinutes + openBreak;
       const worked = Math.max(0, Math.round((end.getTime() - r.checkIn.getTime()) / 60_000) - breakMinutes - r.idleMinutes);
       const halfDayLeave = (await this.context.approvedLeaveOn(r.employeeId, day)).halfOff !== null;
-      const { count } = await this.prisma.attendanceRecord.updateMany({
-        where: { id: r.id, checkOut: null },
-        data: {
-          checkOut: end,
-          breakMinutes,
-          breakStartedAt: null,
-          hoursWorked: Math.round((worked / 60) * 100) / 100,
-          autoClockedOut: true,
-          status: checkOutStatus({ current: r.status, worked, minHours: ctx.minHours, halfDayLeave }),
-        },
+      const open = r.breakStartedAt ? closedBreak(r.id, r.breakStartedAt, end) : null;
+      const count = await this.prisma.$transaction(async (tx) => {
+        const closedRow = await tx.attendanceRecord.updateMany({
+          where: { id: r.id, checkOut: null },
+          data: {
+            checkOut: end,
+            breakMinutes,
+            breakStartedAt: null,
+            hoursWorked: Math.round((worked / 60) * 100) / 100,
+            autoClockedOut: true,
+            status: checkOutStatus({ current: r.status, worked, minHours: ctx.minHours, halfDayLeave }),
+          },
+        });
+        if (closedRow.count && open) await tx.breakPeriod.create({ data: open });
+        return closedRow.count;
       });
       if (!count) continue;
       closed++;

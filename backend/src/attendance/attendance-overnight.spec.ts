@@ -52,7 +52,17 @@ function setup(schedule: typeof NIGHT, lastRun = '2026-12-15') {
     (w.checkOut === undefined || r.checkOut === null) &&
     (w.breakStartedAt === undefined || +(r.breakStartedAt ?? 0) === +(w.breakStartedAt ?? 0));
 
+  const breaks: { recordId: string; start: Date; end: Date; minutes: number }[] = [];
   const prisma = {
+    $transaction: (run: (tx: unknown) => Promise<unknown>) => run(prisma),
+    breakPeriod: {
+      create: ({ data }: { data: (typeof breaks)[number] }) => {
+        breaks.push(data);
+        return Promise.resolve(data);
+      },
+      findMany: ({ where }: { where: { recordId: string } }) => Promise.resolve(breaks.filter((b) => b.recordId === where.recordId)),
+    },
+    idlePeriod: { findMany: () => Promise.resolve([]) },
     organization: {
       findUnique: () => Promise.resolve({
         timezone: TZ, workDays: [1, 2, 3, 4, 5], attendanceMinHours: 4, attendanceRequireLocation: false,
@@ -116,7 +126,7 @@ function setup(schedule: typeof NIGHT, lastRun = '2026-12-15') {
     return work();
   };
   return {
-    rows, add, emitToOrg, autoClockedOut,
+    rows, add, emitToOrg, autoClockedOut, breaks,
     approveLeave: () => { leaves = [{ leaveType: 'ANNUAL', halfDay: false, halfDayPeriod: null, employeeId: 'e1', status: 'APPROVED' }]; },
     approveHalves: (...halves: ('FIRST' | 'SECOND')[]) => {
       leaves = halves.map((halfDayPeriod) => ({ leaveType: 'ANNUAL', halfDay: true, halfDayPeriod, employeeId: 'e1', status: 'APPROVED' }));
@@ -184,11 +194,28 @@ describe('overnight shift', () => {
     await s.endBreak(NEXT, '00:20');
     await s.startBreak(NEXT, '02:00');
     await s.endBreak(NEXT, '02:30');
-    expect(await s.today(NEXT, '03:00')).toMatchObject({ day: D, record: { breakMinutes: 60 }, schedule: { start: '22:00', end: '06:00' } });
+    expect(await s.today(NEXT, '03:00')).toMatchObject({
+      day: D,
+      record: {
+        breakMinutes: 60,
+        breaks: [{ start: at(D, '23:50'), end: at(NEXT, '00:20') }, { start: at(NEXT, '02:00'), end: at(NEXT, '02:30') }],
+        away: [],
+      },
+      schedule: { start: '22:00', end: '06:00', startsAt: at(D, '22:00'), endsAt: at(NEXT, '06:00') },
+    });
     await s.checkOut(NEXT, '05:00');
     expect(s.rows).toHaveLength(1);
     expect(s.rows[0]).toMatchObject({ date: toDate(D), status: 'LATE', lateMinutes: 30, earlyMinutes: 60, breakMinutes: 60, hoursWorked: 5.5 });
     await expect(s.checkIn(NEXT, '05:10')).rejects.toThrow('Already checked in');
+  });
+
+  it('saves a break still running at clock-out as ending then', async () => {
+    const s = setup(NIGHT);
+    await s.checkIn(D, '22:00');
+    await s.startBreak(NEXT, '04:40');
+    await s.checkOut(NEXT, '05:00');
+    expect(s.breaks).toEqual([{ recordId: s.rows[0].id, start: at(NEXT, '04:40'), end: at(NEXT, '05:00'), minutes: 20 }]);
+    expect(s.rows[0]).toMatchObject({ breakMinutes: 20, breakStartedAt: null });
   });
 
   it('records a check-in after midnight on the day the shift started', async () => {
@@ -209,6 +236,15 @@ describe('overnight shift', () => {
     expect(s.autoClockedOut).toHaveBeenCalledWith('e1', D, '06:00 on 2026-12-17 (the end of your shift)');
     await s.checkIn(NEXT, '22:00');
     expect(s.rows.map((r) => toKey(r.date))).toEqual([D, NEXT]);
+  });
+
+  it('ends a forgotten break where the job closes the shift', async () => {
+    const s = setup(NIGHT);
+    await s.checkIn(D, '22:00');
+    await s.startBreak(NEXT, '05:30');
+    expect(await s.dayEnd(NEXT, '10:00')).toMatchObject({ autoClosed: 1 });
+    expect(s.breaks).toEqual([{ recordId: s.rows[0].id, start: at(NEXT, '05:30'), end: at(NEXT, '06:00'), minutes: 30 }]);
+    expect(s.rows[0]).toMatchObject({ breakMinutes: 30, hoursWorked: 7.5 });
   });
 
   it('refuses a clock-out once the session has expired, even before the job runs', async () => {

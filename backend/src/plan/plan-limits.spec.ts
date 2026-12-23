@@ -15,6 +15,13 @@ import { RecruitmentController } from '../recruitment/recruitment.controller';
 import { ReimbursementsController } from '../reimbursements/reimbursements.controller';
 import { ReportsController } from '../reports/reports.controller';
 import { TasksController } from '../tasks/tasks.controller';
+import { AssetsController } from '../assets/assets.controller';
+import { DocumentsController } from '../documents/documents.controller';
+import { LettersController } from '../documents/letters.controller';
+import { HelpdeskController } from '../helpdesk/helpdesk.controller';
+import { RecognitionController } from '../recognition/recognition.controller';
+import { SurveysController } from '../recognition/surveys.controller';
+import { TimesheetsController } from '../timesheets/timesheets.controller';
 import { MIN_PLAN_KEY, PlanGuard } from './plan.guard';
 
 type Expected = { controller: Type<unknown>; base?: Plan; overrides?: Record<string, Plan> };
@@ -34,6 +41,13 @@ const LIMITS: Expected[] = [
   { controller: OnboardingController, base: 'PRO_MAX', overrides: { reminderSettings: 'BASIC', toggleReminders: 'BASIC' } },
   { controller: AiConversationsController, base: 'PRO_MAX' },
   { controller: AiContextController, overrides: { getContext: 'PRO_MAX' } },
+  { controller: DocumentsController, base: 'PRO' },
+  { controller: LettersController, base: 'PRO' },
+  { controller: HelpdeskController, base: 'PRO' },
+  { controller: AssetsController, base: 'PRO_PLUS' },
+  { controller: RecognitionController, base: 'PRO' },
+  { controller: SurveysController, base: 'PRO' },
+  { controller: TimesheetsController, base: 'PRO' },
 ];
 
 const metadata = (key: string, target: object): unknown => Reflect.getMetadata(key, target);

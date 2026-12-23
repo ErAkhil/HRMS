@@ -215,6 +215,13 @@ docker compose up -d
 | Start onboarding, tick its tasks | No | Direct reports | Own company | Own company |
 | Tick exit tasks | No | Direct reports, except HR and super admins | Own company, except super admins | Own company |
 | See why a colleague is on leave | No, only "On leave" | Direct reports | Own company | Own company |
+| Open someone's documents (ID, bank, certificates) | Own, plus company documents | Own, plus company documents | Own company | Own company |
+| Issue HR letters, edit letter templates | No, reads own letters | No, reads own letters | Own company | Own company |
+| Manage and assign company assets | Sees own | Sees own | Own company | Own company |
+| See helpdesk tickets and internal notes | Own tickets, no internal notes | Own tickets, no internal notes | Own company | Own company |
+| Post announcements, see who confirmed | No | No | Own company | Own company |
+| Create pulse surveys, see results | No, answers them | No, answers them | Own company, only with 3+ answers | Own company, only with 3+ answers |
+| Approve timesheets, see the hours report | No | Direct reports, never their own | Own company, never their own | Own company, never their own |
 
 Nobody can offboard or deactivate themselves, score their own review, or approve their own claim. People without a manager are reviewed by another HR admin, or a super admin if there is none.
 
@@ -242,9 +249,9 @@ The API refuses features outside the company's plan. The limits match the sideba
 
 | Plan | Adds |
 |---|---|
-| Basic | Employees, attendance, leave, calendars |
-| Pro | Payroll, claims, tasks, performance |
-| Pro Plus | Recruitment, learning, reports, payroll and performance analytics |
+| Basic | Employees, attendance, leave, calendars, announcements |
+| Pro | Payroll, claims, tasks, timesheets, performance, documents and HR letters, helpdesk, recognition, pulse surveys |
+| Pro Plus | Recruitment, learning, reports, payroll and performance analytics, company assets |
 | Pro Max | Onboarding and offboarding, channels, direct messages, meetings, AI assistant |
 
 ### Sign-in limits
@@ -279,6 +286,31 @@ Set `TRUST_PROXY` to the number of proxies in front of the API (1 behind nginx),
 
 There are no open roles, so `/careers/introduce` lets anyone introduce themselves. They get a thank-you email, the team gets the details at `CAREERS_INBOX` (if set), and super admins review them under Talent introductions: status, private note, or delete permanently (the audit log keeps only a masked name and email). Limits: 3 a day per email and 5 an hour per address; a repeat from the same email within 30 days is not stored again.
 
+## Dashboards
+
+| Dashboard | Who | Shows |
+|---|---|---|
+| My Dashboard (`/dashboard`) | Everyone | Their own profile (manager, tenure, schedule), this month's attendance, upcoming leave, their pending requests, tasks, latest processed payslip, next holidays, plus the clock-in, leave balance and calendar widgets |
+| Company Dashboard (`/dashboard/hr`) | HR admins and super admins, own company only | Headcount, joiners and leavers this month, attrition, today's attendance by status and who hasn't clocked in, every pending approval, payroll this month, hiring, onboarding, scheduled exits, departments, work anniversaries |
+| Manager View, Leadership View | Managers; HR and super admins | Direct reports; company trends |
+
+- HR admins and super admins land on the Company Dashboard after signing in, unless the sign-in link names another page.
+- "This month" and "today" are the company's, in its time zone. Working days follow the company work week and skip holidays that aren't optional.
+- Sections for features the company's plan doesn't include are hidden.
+- Hiring figures use when a candidate was last moved, because candidates have no hire date.
+
+## Documents, assets, helpdesk and engagement
+
+- **Documents** are kept in the database, at most 2 MB each, as PDF, PNG, JPEG or WEBP; the file's first bytes must match its type. Employees upload their own; HR uploads for anyone or for the whole company. Managers never see their reports' papers. Only HR verifies, and a verified document can only be deleted by HR. Downloads go through `/api/documents/<id>` on the web server.
+- **HR letters** are filled from templates with placeholders such as `{{employee.name}}` and `{{company.name}}`; unknown placeholders are refused when a template is saved. An issued letter keeps its text even if the template changes later. Letters print or save as PDF from the browser.
+- **Assets** are assigned only when available and only to active people in the company. Assets still held by someone who left are flagged so HR can recover them.
+- **Helpdesk** tickets are numbered per company. HR can add internal notes that the person who raised the ticket never sees, and assigns tickets only to HR admins or super admins.
+- **Announcements** can target one department and ask everyone to confirm they have read them (for policies). HR sees who hasn't confirmed.
+- **Recognition**: anyone can thank an active colleague with a badge, up to 10 times a company day. The leaderboard lists the top 8 and says how many people were recognised.
+- **Pulse surveys** store who answered apart from what they answered, with no link between the two. HR sees results only once 3 people have answered.
+- **Timesheets** run Monday to Sunday in the company's time zone. A week can be edited while it is a draft or was sent back; once submitted it is locked. Hours can be logged against company projects and one's own tasks (a task logged before it was reassigned stays usable). The person's manager or HR approves; nobody approves their own.
+- Indian statutory payroll (PF, ESI, professional tax, TDS, Form 16) is planned in [docs/statutory-payroll-plan.md](docs/statutory-payroll-plan.md) and waits on the owner's decisions.
+
 ## How attendance works
 
 - Someone marked absent can still clock in. Their status becomes present or late.
@@ -287,7 +319,8 @@ There are no open roles, so `/careers/introduce` lets anyone introduce themselve
 - Day shifts left open close automatically at 11:59 PM.
 - The morning, evening and night roster is only a plan. Clocking in follows the person's work schedule.
 - After one approved half day of leave, the person still clocks in for the other half. Two approved halves are a full day of leave. While a half is waiting for approval, the day stays blank.
-- A correction can't be requested or approved for a day of approved leave. An approved one replaces the whole day.
+- A correction can't be requested or approved for a day of approved leave. An approved one replaces the whole day, and its saved break times are removed.
+- Each finished break is saved with its start and end (`break_periods`), including one still running at clock-out or at the automatic close. The attendance card and the Attendance page draw the day as a bar: worked time, each break at its real time, idle time taken off as "away", and a pulsing piece while on a break. Breaks taken before 23 Dec 2026 have no saved times and are listed as a total. Pay rules still use the record's total break minutes.
 - Changing the work days counts current and future leave again; leave that is over keeps its count. Adding or removing a holiday recounts the leave that covers that day.
 - "Today" on dashboards, tasks, meetings and the roster is the company's day. A manager's dashboard covers direct reports only.
 - A task is overdue from the day after its due date.

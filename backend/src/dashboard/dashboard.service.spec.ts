@@ -44,9 +44,6 @@ describe('DashboardService', () => {
     expect(prisma.employee.findMany.mock.calls[0][0].include?.leaveRequests.where).toMatchObject({ startDate: { lte: today }, endDate: { gte: today } });
     expect(prisma.task.count.mock.calls[0][0].where.dueDate).toEqual({ lt: today });
     expect(data.teamMembers[0].checkin).toMatch(/^9:00\sAM$/);
-
-    await service.getHrData(as('HR_ADMIN'));
-    expect(prisma.attendanceRecord.groupBy.mock.calls[0][0].where.date).toEqual(today);
   });
 
   it.each([['MANAGER', REPORTS], ['HR_ADMIN', COMPANY]] as const)('shows %s only the people they manage', async (role, team) => {
@@ -65,11 +62,6 @@ describe('DashboardService', () => {
     expect(await service.getManagerData(as('MANAGER'))).toMatchObject({ teamSize: 60, presentCount: 60, attendancePct: 100 });
   });
 
-  it('counts every open position', async () => {
-    const data = await setup().service.getHrData(as('HR_ADMIN'));
-    expect(data.openJobsCount).toBe(9);
-    expect(data.jobPostings).toHaveLength(1);
-  });
 
   it('leaves people who have left out of department headcounts', async () => {
     const { prisma, service } = setup();

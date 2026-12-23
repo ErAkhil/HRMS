@@ -88,6 +88,9 @@ export async function getDeptAttendanceReport(month: number, year: number): Prom
   return api.get<DeptReport[]>(`/attendance/dept-report?month=${month}&year=${year}`);
 }
 
+/** A finished break, or idle time taken off worked time. */
+export type TimeSpan = { start: string; end: string };
+
 export type MyTodayStatus = {
   id: string;
   employeeId: string;
@@ -107,13 +110,16 @@ export type MyTodayStatus = {
   lateMinutes: number | null;
   earlyMinutes: number | null;
   overBreakMinutes: number | null;
+  /** Only on /attendance/me/today. */
+  breaks?: TimeSpan[];
+  away?: TimeSpan[];
 } | null;
 
 export type MyAttendanceDay = {
   record: MyTodayStatus;
   day: string;
   workingDay: boolean;
-  schedule: { name: string; start: string; end: string; breakMinutes: number };
+  schedule: { name: string; start: string; end: string; breakMinutes: number; startsAt: string; endsAt: string };
   leave: { fullDayOff: boolean; halfOff: "FIRST" | "SECOND" | null; remote: boolean };
   requireLocation: boolean;
   /** PRO and above: punctuality flags, corrections, comp-off, On Duty. */

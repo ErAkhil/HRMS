@@ -13,7 +13,7 @@ interface Props {
 
 export function SidebarUserFooter({ userName, roleLabel, userImage, canOpenSettings, onNavigate }: Readonly<Props>) {
   return (
-    <div className="flex items-center gap-1 border-t border-gray-3 px-3 py-3 dark:border-dark-3">
+    <div className="flex shrink-0 items-center gap-1 border-t border-gray-3 px-3 py-3 dark:border-dark-3">
       <Link
         href="/profile"
         onClick={onNavigate}

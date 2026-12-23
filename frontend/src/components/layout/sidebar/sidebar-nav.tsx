@@ -128,7 +128,7 @@ export function SidebarNav({ userRole, userPlan, expandedItems, onToggleExpanded
   const pathname = usePathname();
 
   return (
-    <nav className="custom-scrollbar flex-1 overflow-y-auto px-3 pb-4" aria-label="Sidebar navigation">
+    <nav className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-3 pb-4" aria-label="Sidebar navigation">
       {NAV_DATA.map((section) => {
         const visibleItems = section.items.filter((item) => canSeeRole(item.roles, userRole));
         if (visibleItems.length === 0) return null;

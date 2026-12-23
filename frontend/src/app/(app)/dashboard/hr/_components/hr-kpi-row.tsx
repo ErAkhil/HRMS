@@ -1,51 +1,77 @@
-type HrKpiRowProps = {
-  headcount: number;
-  openJobsCount: number;
-};
+import Link from "next/link";
+import type { HrPeople } from "@/lib/actions/dashboard";
+import { cardClass, plural, tone, type Tone } from "./hr-card";
 
-export function HrKpiRow({ headcount, openJobsCount }: HrKpiRowProps) {
+type Kpi = { label: string; value: string; note: string; icon: string; tone: Tone; href: string | null };
+
+type Props = Readonly<{
+  headcount: number;
+  people: HrPeople | undefined;
+  approvalsTotal: number | undefined;
+  employeesHref: string | null;
+}>;
+
+export function HrKpiRow({ headcount, people, approvalsTotal, employeesHref }: Props) {
+  const kpis: Kpi[] = [
+    {
+      label: "Active Employees",
+      value: String(people?.active ?? headcount),
+      note: people ? `${plural(people.exitsScheduledTotal, "exit")} scheduled` : "Currently employed",
+      icon: "👥",
+      tone: "primary",
+      href: employeesHref,
+    },
+  ];
+  if (people) {
+    kpis.push(
+      {
+        label: "Joined This Month",
+        value: String(people.joinedThisMonth),
+        note: people.joinedThisMonth === 0 ? "No new joiners yet" : "Started this month",
+        icon: "🆕",
+        tone: "emerald",
+        href: employeesHref,
+      },
+      {
+        label: "Attrition This Month",
+        value: people.attritionPct === null ? "0%" : `${people.attritionPct}%`,
+        note: people.leftThisMonth === 0 ? "Nobody left this month" : people.leftThisMonth === 1 ? "1 person left" : `${people.leftThisMonth} people left`,
+        icon: "📉",
+        tone: "rose",
+        href: employeesHref,
+      },
+    );
+  }
+  if (approvalsTotal !== undefined) {
+    kpis.push({
+      label: "Pending Approvals",
+      value: String(approvalsTotal),
+      note: approvalsTotal === 0 ? "All caught up" : "Waiting for a decision",
+      icon: "✅",
+      tone: "amber",
+      href: null,
+    });
+  }
+
   return (
-    <div className="grid grid-cols-2 gap-4 md:grid-cols-4 md:gap-6">
-      <div className="rounded-xl bg-white p-5 shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
-        <div className="flex items-start justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">Total Headcount</p>
-            <p className="mt-1.5 text-3xl font-bold text-dark dark:text-white">{headcount}</p>
-            <p className="mt-1 text-xs text-dark-5 dark:text-dark-6">Active employees</p>
+    <div className={`grid grid-cols-2 gap-4 md:gap-6 ${kpis.length >= 4 ? "lg:grid-cols-4" : "md:grid-cols-3"}`}>
+      {kpis.map((kpi) => {
+        const body = (
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">{kpi.label}</p>
+              <p className="mt-1.5 text-2xl font-bold text-dark dark:text-white sm:text-3xl">{kpi.value}</p>
+              <p className="mt-1 text-xs text-dark-5 dark:text-dark-6">{kpi.note}</p>
+            </div>
+            <span className={`hidden rounded-lg p-2 text-lg sm:inline ${tone[kpi.tone]}`}>{kpi.icon}</span>
           </div>
-          <span className="rounded-lg bg-primary-50 p-2 text-primary-600 dark:bg-primary-900/20 dark:text-primary-300 text-lg">👥</span>
-        </div>
-      </div>
-      <div className="rounded-xl bg-white p-5 shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
-        <div className="flex items-start justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">Open Positions</p>
-            <p className="mt-1.5 text-3xl font-bold text-dark dark:text-white">{openJobsCount}</p>
-            <p className="mt-1 text-xs text-dark-5 dark:text-dark-6">Active job postings</p>
-          </div>
-          <span className="rounded-lg bg-amber-light p-2 text-amber-dark dark:bg-amber-dark/20 dark:text-amber text-lg">📋</span>
-        </div>
-      </div>
-      <div className="rounded-xl bg-white p-5 shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
-        <div className="flex items-start justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">Monthly Attrition</p>
-            <p className="mt-1.5 text-3xl font-bold text-dark dark:text-white">—</p>
-            <p className="mt-1 text-xs text-dark-5 dark:text-dark-6">No exits this month</p>
-          </div>
-          <span className="rounded-lg bg-rose-light p-2 text-rose-dark dark:bg-rose-dark/20 dark:text-rose text-lg">📉</span>
-        </div>
-      </div>
-      <div className="rounded-xl bg-white p-5 shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
-        <div className="flex items-start justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">Time to Hire</p>
-            <p className="mt-1.5 text-3xl font-bold text-dark dark:text-white">—</p>
-            <p className="mt-1 text-xs text-dark-5 dark:text-dark-6">Track via recruitment</p>
-          </div>
-          <span className="rounded-lg bg-emerald-light p-2 text-emerald-dark dark:bg-emerald-dark/20 dark:text-emerald text-lg">⏱️</span>
-        </div>
-      </div>
+        );
+        return kpi.href ? (
+          <Link key={kpi.label} href={kpi.href} className={`${cardClass} transition-shadow hover:shadow-md`}>{body}</Link>
+        ) : (
+          <div key={kpi.label} className={cardClass}>{body}</div>
+        );
+      })}
     </div>
   );
 }

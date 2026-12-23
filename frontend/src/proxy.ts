@@ -4,6 +4,7 @@
 // after expiry re-refreshes and quickly hits the /auth/refresh rate limit.
 import { auth } from "./auth";
 import { checkRouteAccess } from "./lib/route-access";
+import { LANDING_PARAM } from "./lib/callback-path";
 
 const PUBLIC_PATHS = [
   "/login",
@@ -53,6 +54,12 @@ export default auth((req) => {
   }
   if (!mustChange && pathname === "/change-password") {
     return Response.redirect(new URL("/dashboard", req.url));
+  }
+
+  if (pathname === "/dashboard" && req.nextUrl.searchParams.has(LANDING_PARAM)) {
+    const role = req.auth.user?.role;
+    const home = role === "SUPER_ADMIN" || role === "HR_ADMIN" ? "/dashboard/hr" : "/dashboard";
+    return Response.redirect(new URL(home, req.url));
   }
 
   const access = checkRouteAccess(pathname, req.auth.user?.role, req.auth.user?.plan);

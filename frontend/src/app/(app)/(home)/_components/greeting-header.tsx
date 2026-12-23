@@ -7,7 +7,7 @@ import { firstNameOf, timeOfDayGreeting } from "@/lib/greeting";
 
 const QUICK_ACTIONS = [
   {
-    label: "Clock In",
+    label: "Attendance",
     href: "/attendance",
     icon: (
       <svg className="size-4" viewBox="0 0 24 24" fill="none">

@@ -162,6 +162,7 @@ export class AttendanceCorrectionsService {
       if (!count) throw new ConflictException('This correction has already been decided');
       if (!corrected) return;
       await tx.idlePeriod.deleteMany({ where: { employeeId: c.employeeId, date: c.date } });
+      await tx.breakPeriod.deleteMany({ where: { record: { employeeId: c.employeeId, date: c.date } } });
       await tx.attendanceRecord.upsert({
         where: { employeeId_date: { employeeId: c.employeeId, date: c.date } },
         create: { employeeId: c.employeeId, date: c.date, ...corrected },

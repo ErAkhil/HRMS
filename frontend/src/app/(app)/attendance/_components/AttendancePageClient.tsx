@@ -12,6 +12,7 @@ import { AttendanceTable } from "./AttendanceTable";
 import { LiveStatusPanel } from "./LiveStatusPanel";
 import { AttendanceHeatmap } from "./AttendanceHeatmap";
 import { ClockActions, PunctualityFlags } from "@/components/attendance/clock-actions";
+import { ShiftTimeline } from "@/components/attendance/shift-timeline";
 import type { IdleDay } from "@/lib/actions/idle";
 import { IdleTodayCard } from "./IdleTodayCard";
 
@@ -51,6 +52,13 @@ export function AttendancePageClient({ records, myDay, stats, heatmap, month, ye
           {myDay?.advanced && <PunctualityFlags record={myDay.record} />}
         </div>
       </div>
+
+      {myDay?.record?.checkIn && (
+        <div className="card card-p">
+          <h2 className="section-title">My day</h2>
+          <ShiftTimeline day={myDay} className="mt-3" />
+        </div>
+      )}
 
       <AttendanceKpiCards stats={stats} />
 

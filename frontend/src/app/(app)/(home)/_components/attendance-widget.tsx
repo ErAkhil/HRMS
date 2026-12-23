@@ -7,6 +7,7 @@ import { AttendanceStatusBadge, WeeklyMiniChart, getAttendanceState } from "./at
 import { tryAttendanceCoordinates } from "@/lib/attendance-geolocation";
 import { LocationName } from "@/components/location/location-name";
 import { ClockActions, PunctualityFlags } from "@/components/attendance/clock-actions";
+import { ShiftTimeline } from "@/components/attendance/shift-timeline";
 import { useSocket } from "@/hooks/use-socket";
 
 interface Props {
@@ -93,6 +94,8 @@ export function AttendanceWidget({ day }: Readonly<Props>) {
         )}
         {day?.advanced && <PunctualityFlags record={record} />}
       </div>
+
+      {day && hasRecord && <ShiftTimeline day={day} className="mt-3" />}
 
       {day && (
         <div className="mt-3">

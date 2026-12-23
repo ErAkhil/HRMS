@@ -8,7 +8,6 @@ const ADMINS: UserRole[] = ["SUPER_ADMIN", "HR_ADMIN"];
 
 // Pages that exist but have no sidebar entry; without these they would inherit a parent's looser rule.
 const EXTRA_RULES: Record<string, Rule> = {
-  "/dashboard/hr": { roles: ADMINS },
   "/pages/settings": { roles: ADMINS },
   "/employees/profile": { roles: ["SUPER_ADMIN", "HR_ADMIN", "MANAGER"] },
 };

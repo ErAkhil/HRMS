@@ -1,83 +1,82 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
 import { useSocket } from "@/hooks/use-socket";
-import { applyAttendanceStatusChange, type AttendanceStatusChangePayload } from "@/lib/attendance-live";
-import type { AttendanceStats } from "@/lib/actions/attendance";
+import { applyAttendanceStatusChange, type AttendanceBucket, type AttendanceStatusChangePayload } from "@/lib/attendance-live";
+import { HrCard } from "./hr-card";
+
+export type TodayCounts = Partial<Record<AttendanceBucket | "notClockedIn", number>>;
 
 type Props = Readonly<{
-  attendance: Pick<AttendanceStats, "present" | "late" | "onLeave" | "remote" | "absent" | "halfDay">;
+  counts: TodayCounts;
+  isWorkingDay: boolean;
   headcount: number;
-  pendingLeaveCount: number;
   todayStr: string;
 }>;
 
-export function HrAttendanceOverviewClient({ attendance, headcount, pendingLeaveCount, todayStr }: Props) {
-  const [liveAttendance, setLiveAttendance] = useState(attendance);
+const ROWS: { key: keyof TodayCounts; label: string; bar: string }[] = [
+  { key: "present", label: "Present", bar: "bg-emerald-500" },
+  { key: "late", label: "Late", bar: "bg-amber-500" },
+  { key: "remote", label: "Remote", bar: "bg-primary-500" },
+  { key: "onDuty", label: "On duty", bar: "bg-sky-500" },
+  { key: "halfDay", label: "Half day", bar: "bg-violet-500" },
+  { key: "onLeave", label: "On leave", bar: "bg-amber-300" },
+  { key: "absent", label: "Absent", bar: "bg-rose-500" },
+  { key: "notClockedIn", label: "Not clocked in", bar: "bg-gray-5" },
+];
+
+export function HrAttendanceOverviewClient({ counts, isWorkingDay, headcount, todayStr }: Props) {
+  const [live, setLive] = useState(counts);
 
   const onStatusChanged = useCallback((data: unknown) => {
     const payload = (data ?? {}) as AttendanceStatusChangePayload;
-    setLiveAttendance((prev) => applyAttendanceStatusChange({ ...prev, total: headcount }, payload.previousStatus, payload.status));
-  }, [headcount]);
+    setLive((prev) => {
+      const next = applyAttendanceStatusChange(prev, payload.previousStatus, payload.status);
+      // A first record today means one fewer person still to clock in.
+      if (!payload.previousStatus && payload.status && typeof next.notClockedIn === "number") {
+        return { ...next, notClockedIn: Math.max(0, next.notClockedIn - 1) };
+      }
+      return next;
+    });
+  }, []);
 
-  useSocket({
-    "attendance:status-changed": onStatusChanged,
-  });
+  useSocket({ "attendance:status-changed": onStatusChanged });
 
-  const rows = useMemo(() => ([
-    { label: "On Leave", count: liveAttendance.onLeave, barColor: "bg-amber-500" },
-    { label: "WFH", count: liveAttendance.remote, barColor: "bg-primary-500" },
-    { label: "Late", count: liveAttendance.late, barColor: "bg-rose-500" },
-    { label: "Present", count: liveAttendance.present, barColor: "bg-emerald-500" },
-  ]), [liveAttendance]);
+  const rows = ROWS.filter((r) => typeof live[r.key] === "number" && !(r.key === "notClockedIn" && !isWorkingDay));
 
   return (
-    <div className="rounded-xl bg-white p-5 shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="font-semibold text-dark dark:text-white">Leave Today</h2>
-        <span className="text-xs text-dark-5 dark:text-dark-6">{todayStr}</span>
-      </div>
-      <div className="grid grid-cols-2 gap-2 mb-4">
-        <div className="rounded-lg bg-amber-light dark:bg-amber-dark/20 px-3 py-2 text-center">
-          <p className="text-lg font-bold text-amber-dark dark:text-amber">{liveAttendance.onLeave}</p>
-          <p className="text-[10px] font-semibold text-amber-dark/80 dark:text-amber/80">On Leave</p>
-        </div>
-        <div className="rounded-lg bg-primary-50 dark:bg-primary-900/20 px-3 py-2 text-center">
-          <p className="text-lg font-bold text-primary-600 dark:text-primary-300">{liveAttendance.remote}</p>
-          <p className="text-[10px] font-semibold text-primary-600/80 dark:text-primary-300/80">WFH</p>
-        </div>
-        <div className="rounded-lg bg-rose-light dark:bg-rose-dark/20 px-3 py-2 text-center">
-          <p className="text-lg font-bold text-rose-dark dark:text-rose">{liveAttendance.late}</p>
-          <p className="text-[10px] font-semibold text-rose-dark/80 dark:text-rose/80">Late</p>
-        </div>
-        <div className="rounded-lg bg-emerald-light dark:bg-emerald-dark/20 px-3 py-2 text-center">
-          <p className="text-lg font-bold text-emerald-dark dark:text-emerald">{liveAttendance.present}</p>
-          <p className="text-[10px] font-semibold text-emerald-dark/80 dark:text-emerald/80">Present</p>
-        </div>
-      </div>
-      <div className="space-y-2 mb-4">
-        {rows.map((row) => (
-          <div key={row.label} className="flex items-center gap-2">
-            <span className="w-16 shrink-0 text-[10px] text-dark-5 dark:text-dark-6">{row.label}</span>
-            <div className="flex-1 relative h-1.5 rounded-full bg-gray-2 dark:bg-dark-3 overflow-hidden">
-              <div
-                className={`absolute inset-y-0 left-0 rounded-full ${row.barColor}`}
-                style={{ width: headcount > 0 ? `${((row.count / headcount) * 100).toFixed(1)}%` : "0%" }}
-              />
+    <HrCard title="Attendance Today" aside={<span className="ml-auto text-xs text-dark-5 dark:text-dark-6">{todayStr}</span>}>
+      {!isWorkingDay && (
+        <p className="mb-3 rounded-lg bg-gray-1 px-3 py-2 text-xs font-medium text-dark-5 dark:bg-dark-3/40 dark:text-dark-6">
+          Not a working day. Only people who clocked in anyway are counted.
+        </p>
+      )}
+      <div className="mb-4 space-y-2">
+        {rows.map((row) => {
+          const count = live[row.key] ?? 0;
+          return (
+            <div key={row.key} className="flex items-center gap-2">
+              <span className="w-24 shrink-0 text-xs text-dark-5 dark:text-dark-6">{row.label}</span>
+              <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-gray-2 dark:bg-dark-3">
+                <div
+                  className={`absolute inset-y-0 left-0 rounded-full ${row.bar}`}
+                  style={{ width: headcount > 0 ? `${Math.min(100, (count / headcount) * 100).toFixed(1)}%` : "0%" }}
+                />
+              </div>
+              <span className="w-8 shrink-0 text-right text-xs font-semibold text-dark dark:text-white">{count}</span>
             </div>
-            <span className="w-6 shrink-0 text-[10px] font-semibold text-dark-5 dark:text-dark-6 text-right">{row.count}</span>
-          </div>
-        ))}
+          );
+        })}
       </div>
-      <div className="flex items-center justify-between border-t border-gray-3 dark:border-dark-3 pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-3 pt-3 dark:border-dark-3">
+        <Link href="/attendance" className="text-xs font-medium text-primary-600 hover:underline dark:text-primary-400">
+          Attendance overview →
+        </Link>
         <Link href="/leave/calendar" className="text-xs font-medium text-primary-600 hover:underline dark:text-primary-400">
-          View Leave Calendar →
-        </Link>
-        <Link href="/leave/approvals" className="rounded-lg bg-primary-600 px-3 py-1 text-xs font-semibold text-white hover:bg-primary-700">
-          Approvals: {pendingLeaveCount}
+          Leave calendar →
         </Link>
       </div>
-    </div>
+    </HrCard>
   );
 }

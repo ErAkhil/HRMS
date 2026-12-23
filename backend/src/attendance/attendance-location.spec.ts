@@ -64,7 +64,10 @@ describe('clock-in and clock-out events', () => {
       isWorkingDay: () => Promise.resolve(true),
     };
     const clock = new AttendanceClockService(
-      { attendanceRecord } as unknown as PrismaService, { emitToOrg } as unknown as EventsGateway, {} as GeolocationService,
+      {
+        attendanceRecord,
+        $transaction: (run: (tx: unknown) => Promise<unknown>) => run({ attendanceRecord, breakPeriod: { create: jest.fn() } }),
+      } as unknown as PrismaService, { emitToOrg } as unknown as EventsGateway, {} as GeolocationService,
       context as unknown as AttendanceContextService, { syncDay: jest.fn() } as unknown as CompOffService,
     );
     await clock.checkIn(as('EMPLOYEE'), {});

@@ -17,9 +17,13 @@ type OnboardingEntry = {
 };
 
 type HrThreeColumnsProps = {
-  jobPostings: JobPosting[];
-  onboarding: OnboardingEntry[];
+  jobPostings: JobPosting[] | null;
+  onboarding: OnboardingEntry[] | null;
+  openJobsTotal: number;
 };
+
+/** The API sends at most this many onboarding records, newest first, without a total. */
+const ONBOARDING_SHOWN = 6;
 
 const badgeClass = {
   indigo: "bg-primary-50 text-primary-600 dark:bg-primary-900/20 dark:text-primary-300",
@@ -27,18 +31,19 @@ const badgeClass = {
   amber: "bg-amber-light text-amber-dark dark:bg-amber-dark/20 dark:text-amber",
 } as const;
 
-export function HrThreeColumns({ jobPostings, onboarding }: HrThreeColumnsProps) {
+/** Each list is null when the company plan does not include that feature. */
+export function HrThreeColumns({ jobPostings, onboarding, openJobsTotal }: HrThreeColumnsProps) {
+  if (!jobPostings && !onboarding) return null;
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6">
-
-      {/* Recruitment Pipeline */}
+      {jobPostings && (
       <div className="rounded-xl bg-white p-5 shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="font-semibold text-dark dark:text-white">Open Roles · {jobPostings.length}</h2>
+          <h2 className="font-semibold text-dark dark:text-white">Open Roles · {Math.max(openJobsTotal, jobPostings.length)}</h2>
           <Link href="/recruitment" className="text-xs font-medium text-primary-600 hover:underline dark:text-primary-400">View All →</Link>
         </div>
         {jobPostings.length === 0 ? (
-          <p className="text-sm text-dark-5 dark:text-dark-6 py-4">No active job postings.</p>
+          <p className="text-sm text-dark-5 dark:text-dark-6 py-4">No open job postings.</p>
         ) : (
           <div className="space-y-3">
             {jobPostings.map((role) => (
@@ -55,21 +60,25 @@ export function HrThreeColumns({ jobPostings, onboarding }: HrThreeColumnsProps)
             ))}
           </div>
         )}
+        {openJobsTotal > jobPostings.length && (
+          <p className="mt-3 text-xs text-dark-5 dark:text-dark-6">Showing {jobPostings.length} of {openJobsTotal} open roles.</p>
+        )}
         <div className="mt-4 border-t border-gray-3 dark:border-dark-3 pt-3">
           <Link href="/recruitment" className="text-xs font-medium text-primary-600 hover:underline dark:text-primary-400">
             Manage recruitment →
           </Link>
         </div>
       </div>
+      )}
 
-      {/* Active Onboarding */}
+      {onboarding && (
       <div className="rounded-xl bg-white p-5 shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="font-semibold text-dark dark:text-white">Active Onboarding · {onboarding.length}</h2>
+          <h2 className="font-semibold text-dark dark:text-white">Onboarding in Progress</h2>
           <Link href="/onboarding" className="text-xs font-medium text-primary-600 hover:underline dark:text-primary-400">View →</Link>
         </div>
         {onboarding.length === 0 ? (
-          <p className="text-sm text-dark-5 dark:text-dark-6 py-4">No active onboarding records.</p>
+          <p className="text-sm text-dark-5 dark:text-dark-6 py-4">Nobody is onboarding right now.</p>
         ) : (
           <div className="space-y-3">
             {onboarding.map((person) => {
@@ -97,14 +106,16 @@ export function HrThreeColumns({ jobPostings, onboarding }: HrThreeColumnsProps)
             })}
           </div>
         )}
+        {onboarding.length >= ONBOARDING_SHOWN && (
+          <p className="mt-3 text-xs text-dark-5 dark:text-dark-6">Showing the {ONBOARDING_SHOWN} most recent; there may be more.</p>
+        )}
         <div className="mt-4 border-t border-gray-3 dark:border-dark-3 pt-3">
           <Link href="/onboarding" className="text-xs font-medium text-primary-600 hover:underline dark:text-primary-400">
             View all onboarding →
           </Link>
         </div>
       </div>
-
-
+      )}
     </div>
   );
 }

@@ -235,6 +235,15 @@ model Organization {
   shiftAssignments          ShiftAssignment[]
   officeLocations           OfficeLocation[]
   invitations               Invitation[]
+  employeeDocuments         EmployeeDocument[]
+  letterTemplates           LetterTemplate[]
+  issuedLetters             IssuedLetter[]
+  assets                    Asset[]
+  tickets                   Ticket[]
+  announcements             Announcement[]
+  kudos                     Kudos[]
+  pulseSurveys              PulseSurvey[]
+  timesheets                Timesheet[]
 
   @@index([createdAt, id])
   @@map("organizations")
@@ -423,6 +432,19 @@ model Employee {
   exitChecklist    ExitChecklist?
   meetingSlots     MeetingParticipant[]
 
+  documents          EmployeeDocument[]
+  letters            IssuedLetter[]
+  assets             Asset[]
+  assetHistory       AssetAssignment[]
+  raisedTickets      Ticket[]             @relation("RaisedTickets")
+  assignedTickets    Ticket[]             @relation("AssignedTickets")
+  ticketComments     TicketComment[]
+  announcementAcks   AnnouncementAck[]
+  kudosGiven         Kudos[]              @relation("KudosGiven")
+  kudosReceived      Kudos[]              @relation("KudosReceived")
+  pulseParticipation PulseParticipation[]
+  timesheets         Timesheet[]
+
   @@unique([employeeCode, orgId])
   @@index([orgId, isActive])
   @@index([departmentId])
@@ -464,6 +486,7 @@ model AttendanceRecord {
   /// Last heartbeat from an open portal while clocked in (idle tracking).
   lastBeatAt           DateTime?
   idlePeriods          IdlePeriod[]
+  breakPeriods         BreakPeriod[]
   lateMinutes          Int?
   earlyMinutes         Int?
   overBreakMinutes     Int?
@@ -821,7 +844,8 @@ model Project {
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
-  tasks Task[]
+  tasks            Task[]
+  timesheetEntries TimesheetEntry[]
 
   @@index([orgId, status])
   @@map("projects")
@@ -841,9 +865,10 @@ model Task {
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 
-  project   Project?  @relation(fields: [projectId], references: [id])
-  assignee  Employee? @relation("AssignedTasks", fields: [assigneeId], references: [id])
-  createdBy Employee  @relation("CreatedTasks", fields: [createdById], references: [id])
+  project          Project?         @relation(fields: [projectId], references: [id])
+  assignee         Employee?        @relation("AssignedTasks", fields: [assigneeId], references: [id])
+  createdBy        Employee         @relation("CreatedTasks", fields: [createdById], references: [id])
+  timesheetEntries TimesheetEntry[]
 
   @@index([orgId, status])
   @@index([orgId, dueDate])
@@ -1355,6 +1380,21 @@ enum IdleAlertType {
   SKIPPED
 }
 
+/// One finished break inside a clocked-in day, so the day can be drawn as a timeline. breakMinutes on the record stays the total used by pay rules.
+model BreakPeriod {
+  id        String   @id @default(cuid())
+  recordId  String
+  start     DateTime
+  end       DateTime
+  minutes   Int
+  createdAt DateTime @default(now())
+
+  record AttendanceRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+
+  @@unique([recordId, start])
+  @@map("break_periods")
+}
+
 /// One answered (or skipped) stretch of idle time inside a clocked-in day.
 model IdlePeriod {
   id         String       @id @default(cuid())
@@ -1438,4 +1478,394 @@ model TalentIntroduction {
   @@index([status, createdAt])
   @@index([email])
   @@map("talent_introductions")
+}
+
+// ─── Documents and letters ────────────────────────────────────────────────────
+
+enum DocumentCategory {
+  ID_PROOF
+  ADDRESS_PROOF
+  EDUCATION
+  EXPERIENCE
+  BANK
+  POLICY
+  OTHER
+}
+
+/// A file kept in the database (at most 2 MB). employeeId null means a company document everyone can read.
+model EmployeeDocument {
+  id         String           @id @default(cuid())
+  orgId      String
+  employeeId String?
+  category   DocumentCategory
+  name       String
+  fileName   String
+  mimeType   String
+  size       Int
+  data       Bytes
+  /// User id of whoever uploaded it.
+  uploadedBy String
+  verifiedAt DateTime?
+  verifiedBy String?
+  createdAt  DateTime         @default(now())
+
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  employee Employee?    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, employeeId, createdAt])
+  @@map("employee_documents")
+}
+
+enum LetterKind {
+  OFFER
+  APPOINTMENT
+  EXPERIENCE
+  RELIEVING
+  SALARY_CERTIFICATE
+  CUSTOM
+}
+
+/// Body holds {{placeholders}} filled in when a letter is issued.
+model LetterTemplate {
+  id        String     @id @default(cuid())
+  orgId     String
+  name      String
+  kind      LetterKind
+  body      String
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  org     Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  letters IssuedLetter[]
+
+  @@index([orgId, kind])
+  @@map("letter_templates")
+}
+
+/// The filled-in text is kept as issued, so later template edits don't change it.
+model IssuedLetter {
+  id         String     @id @default(cuid())
+  orgId      String
+  employeeId String
+  templateId String?
+  kind       LetterKind
+  title      String
+  body       String
+  /// User id of whoever issued it.
+  issuedBy   String
+  issuedAt   DateTime   @default(now())
+
+  org      Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  employee Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  template LetterTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, employeeId, issuedAt])
+  @@map("issued_letters")
+}
+
+// ─── Assets ───────────────────────────────────────────────────────────────────
+
+enum AssetCategory {
+  LAPTOP
+  MONITOR
+  PHONE
+  ACCESSORY
+  ID_CARD
+  FURNITURE
+  OTHER
+}
+
+enum AssetStatus {
+  AVAILABLE
+  ASSIGNED
+  IN_REPAIR
+  RETIRED
+  LOST
+}
+
+model Asset {
+  id           String        @id @default(cuid())
+  orgId        String
+  tag          String
+  name         String
+  category     AssetCategory
+  serialNumber String?
+  status       AssetStatus   @default(AVAILABLE)
+  purchaseDate DateTime?     @db.Date
+  cost         Decimal?      @db.Decimal(12, 2)
+  notes        String?
+  assignedToId String?
+  assignedAt   DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  org        Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  assignedTo Employee?         @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
+  history    AssetAssignment[]
+
+  @@unique([orgId, tag])
+  @@index([orgId, status])
+  @@index([assignedToId])
+  @@map("assets")
+}
+
+model AssetAssignment {
+  id         String    @id @default(cuid())
+  assetId    String
+  employeeId String
+  assignedAt DateTime  @default(now())
+  returnedAt DateTime?
+  condition  String?
+  notes      String?
+
+  asset    Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([assetId, assignedAt])
+  @@index([employeeId])
+  @@map("asset_assignments")
+}
+
+// ─── Helpdesk ─────────────────────────────────────────────────────────────────
+
+enum TicketCategory {
+  PAYROLL
+  LEAVE
+  ATTENDANCE
+  IT
+  POLICY
+  DOCUMENTS
+  OTHER
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING
+  RESOLVED
+  CLOSED
+}
+
+model Ticket {
+  id          String         @id @default(cuid())
+  orgId       String
+  /// Shown as #number; counts up per company.
+  number      Int
+  raisedById  String
+  assigneeId  String?
+  category    TicketCategory
+  priority    TicketPriority @default(MEDIUM)
+  status      TicketStatus   @default(OPEN)
+  subject     String
+  description String
+  resolvedAt  DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  org      Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  raisedBy Employee        @relation("RaisedTickets", fields: [raisedById], references: [id], onDelete: Cascade)
+  assignee Employee?       @relation("AssignedTickets", fields: [assigneeId], references: [id], onDelete: SetNull)
+  comments TicketComment[]
+
+  @@unique([orgId, number])
+  @@index([orgId, status, createdAt])
+  @@index([raisedById])
+  @@index([assigneeId])
+  @@map("tickets")
+}
+
+model TicketComment {
+  id        String   @id @default(cuid())
+  ticketId  String
+  authorId  String
+  body      String
+  /// Seen only by HR, never by the person who raised the ticket.
+  internal  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  ticket Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author Employee @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+  @@map("ticket_comments")
+}
+
+// ─── Announcements, recognition and pulse surveys ─────────────────────────────
+
+model Announcement {
+  id           String    @id @default(cuid())
+  orgId        String
+  title        String
+  body         String
+  /// User id of the author.
+  authorId     String
+  pinned       Boolean   @default(false)
+  /// Everyone must confirm they have read it (used for policies).
+  requiresAck  Boolean   @default(false)
+  /// Null means the whole company.
+  departmentId String?
+  publishedAt  DateTime  @default(now())
+  expiresAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  org  Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  acks AnnouncementAck[]
+
+  @@index([orgId, publishedAt])
+  @@map("announcements")
+}
+
+model AnnouncementAck {
+  id             String   @id @default(cuid())
+  announcementId String
+  employeeId     String
+  ackAt          DateTime @default(now())
+
+  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([announcementId, employeeId])
+  @@map("announcement_acks")
+}
+
+enum KudosBadge {
+  TEAM_PLAYER
+  PROBLEM_SOLVER
+  EXTRA_MILE
+  CUSTOMER_HERO
+  LEADERSHIP
+  INNOVATION
+}
+
+model Kudos {
+  id        String     @id @default(cuid())
+  orgId     String
+  fromId    String
+  toId      String
+  badge     KudosBadge
+  message   String
+  createdAt DateTime   @default(now())
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  from Employee     @relation("KudosGiven", fields: [fromId], references: [id], onDelete: Cascade)
+  to   Employee     @relation("KudosReceived", fields: [toId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, createdAt])
+  @@index([toId])
+  @@map("kudos")
+}
+
+enum SurveyKind {
+  /// 0–10 "How likely are you to recommend working here?"
+  ENPS
+  /// 1–5 rating on the survey's question.
+  RATING
+}
+
+/// Answers are kept apart from who answered: PulseParticipation says who took part, PulseResponse holds the score without a person.
+model PulseSurvey {
+  id        String     @id @default(cuid())
+  orgId     String
+  title     String
+  question  String
+  kind      SurveyKind
+  /// User id of whoever created it.
+  createdBy String
+  opensAt   DateTime   @default(now())
+  closesAt  DateTime
+  createdAt DateTime   @default(now())
+
+  org            Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  participations PulseParticipation[]
+  responses      PulseResponse[]
+
+  @@index([orgId, closesAt])
+  @@map("pulse_surveys")
+}
+
+model PulseParticipation {
+  id         String   @id @default(cuid())
+  surveyId   String
+  employeeId String
+  createdAt  DateTime @default(now())
+
+  survey   PulseSurvey @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+  employee Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([surveyId, employeeId])
+  @@map("pulse_participations")
+}
+
+model PulseResponse {
+  id       String   @id @default(cuid())
+  surveyId String
+  score    Int
+  comment  String?
+  /// Day only, so the time can't be matched to a participation row.
+  day      DateTime @db.Date
+
+  survey PulseSurvey @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+
+  @@index([surveyId])
+  @@map("pulse_responses")
+}
+
+// ─── Timesheets ───────────────────────────────────────────────────────────────
+
+enum TimesheetStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+/// One week of hours for one person; weekStart is the Monday.
+model Timesheet {
+  id           String          @id @default(cuid())
+  orgId        String
+  employeeId   String
+  weekStart    DateTime        @db.Date
+  status       TimesheetStatus @default(DRAFT)
+  submittedAt  DateTime?
+  /// User id of whoever approved or rejected it.
+  decidedBy    String?
+  decidedAt    DateTime?
+  decisionNote String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  org      Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  employee Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  entries  TimesheetEntry[]
+
+  @@unique([employeeId, weekStart])
+  @@index([orgId, status, weekStart])
+  @@map("timesheets")
+}
+
+model TimesheetEntry {
+  id          String   @id @default(cuid())
+  timesheetId String
+  date        DateTime @db.Date
+  projectId   String?
+  taskId      String?
+  minutes     Int
+  billable    Boolean  @default(true)
+  note        String?
+  createdAt   DateTime @default(now())
+
+  timesheet Timesheet @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
+  project   Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  task      Task?     @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([timesheetId, date])
+  @@index([projectId])
+  @@map("timesheet_entries")
 }

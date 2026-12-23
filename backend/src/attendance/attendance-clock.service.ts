@@ -10,7 +10,8 @@ import { CompOffService } from './comp-off.service';
 import {
   checkInProblem, checkOutStatus, earlyBy, expectedDay, hasPunctuality, lateBy, overBreakBy, statusAfterCheckIn, workedMinutes,
 } from './attendance-status.logic';
-import { formatHHMM, minutesFrom } from './attendance-time';
+import { formatHHMM, minutesFrom, zonedInstant } from './attendance-time';
+import { breakMinutesBetween, closedBreak } from './break-periods.logic';
 
 type Location = { latitude?: number; longitude?: number };
 const EMPLOYEE_CARD = { select: { firstName: true, lastName: true, avatarUrl: true, title: true } } as const;
@@ -55,11 +56,20 @@ export class AttendanceClockService {
       this.context.isWorkingDay(ctx, day),
     ]);
     const expected = expectedDay(schedule, leave.halfOff);
+    const [breaks, away] = record
+      ? await Promise.all([
+          this.prisma.breakPeriod.findMany({ where: { recordId: record.id }, select: { start: true, end: true }, orderBy: [{ start: 'asc' }, { id: 'asc' }] }),
+          this.prisma.idlePeriod.findMany({ where: { recordId: record.id, deducted: true }, select: { start: true, end: true }, orderBy: [{ start: 'asc' }, { id: 'asc' }] }),
+        ])
+      : [[], []];
     return {
-      record: record && { ...record, hoursWorked: record.hoursWorked === null ? null : Number(record.hoursWorked) },
+      record: record && { ...record, hoursWorked: record.hoursWorked === null ? null : Number(record.hoursWorked), breaks, away },
       day,
       workingDay: working,
-      schedule: { name: schedule.name, start: formatHHMM(expected.start), end: formatHHMM(expected.end), breakMinutes: expected.breakAllowance },
+      schedule: {
+        name: schedule.name, start: formatHHMM(expected.start), end: formatHHMM(expected.end), breakMinutes: expected.breakAllowance,
+        startsAt: zonedInstant(day, expected.start, ctx.timezone), endsAt: zonedInstant(day, expected.end, ctx.timezone),
+      },
       leave,
       requireLocation: ctx.requireLocation,
       advanced: ctx.advanced,
@@ -144,22 +154,27 @@ export class AttendanceClockService {
       : 0;
     const overBreak = working ? overBreakBy(breakMinutes, expected) : 0;
 
+    const openBreak = record.breakStartedAt ? closedBreak(record.id, record.breakStartedAt, now) : null;
     // Guarded on checkOut: null so two simultaneous check-outs can't both apply.
-    const { count } = await this.prisma.attendanceRecord.updateMany({
-      where: { id: record.id, checkOut: null },
-      data: {
-        checkOut: now,
-        checkOutLatitude: where?.latitude ?? null,
-        checkOutLongitude: where?.longitude ?? null,
-        checkOutLocationName: where?.name ?? null,
-        checkOutLocationType: where?.type ?? null,
-        breakMinutes,
-        breakStartedAt: null,
-        hoursWorked: Math.round((worked / 60) * 100) / 100,
-        status,
-        earlyMinutes: early || null,
-        overBreakMinutes: overBreak || null,
-      },
+    const count = await this.prisma.$transaction(async (tx) => {
+      const closed = await tx.attendanceRecord.updateMany({
+        where: { id: record.id, checkOut: null },
+        data: {
+          checkOut: now,
+          checkOutLatitude: where?.latitude ?? null,
+          checkOutLongitude: where?.longitude ?? null,
+          checkOutLocationName: where?.name ?? null,
+          checkOutLocationType: where?.type ?? null,
+          breakMinutes,
+          breakStartedAt: null,
+          hoursWorked: Math.round((worked / 60) * 100) / 100,
+          status,
+          earlyMinutes: early || null,
+          overBreakMinutes: overBreak || null,
+        },
+      });
+      if (closed.count && openBreak) await tx.breakPeriod.create({ data: openBreak });
+      return closed.count;
     });
     if (!count) throw new BadRequestException('Cannot check out');
     const updated = await this.prisma.attendanceRecord.findUniqueOrThrow({ where: { id: record.id }, include: { employee: EMPLOYEE_CARD } });
@@ -196,11 +211,17 @@ export class AttendanceClockService {
     const ctx = await this.context.forOrg(user.orgId);
     const { record } = await this.context.currentDay(employeeId, ctx);
     if (!record?.breakStartedAt || record.checkOut) throw new ConflictException('You are not on a break');
-    const minutes = Math.round((Date.now() - record.breakStartedAt.getTime()) / 60_000);
-    const { count } = await this.prisma.attendanceRecord.updateMany({
-      where: { id: record.id, breakStartedAt: record.breakStartedAt },
-      // The portal sends no heartbeats during a break; restarting the beat clock keeps the break from reading as idle.
-      data: { breakStartedAt: null, breakMinutes: { increment: minutes }, lastBeatAt: new Date() },
+    const now = new Date();
+    const minutes = breakMinutesBetween(record.breakStartedAt, now);
+    const period = closedBreak(record.id, record.breakStartedAt, now);
+    const count = await this.prisma.$transaction(async (tx) => {
+      const ended = await tx.attendanceRecord.updateMany({
+        where: { id: record.id, breakStartedAt: record.breakStartedAt },
+        // The portal sends no heartbeats during a break; restarting the beat clock keeps the break from reading as idle.
+        data: { breakStartedAt: null, breakMinutes: { increment: minutes }, lastBeatAt: now },
+      });
+      if (ended.count && period) await tx.breakPeriod.create({ data: period });
+      return ended.count;
     });
     if (!count) throw new ConflictException('You are not on a break');
     return { success: true, breakMinutes: record.breakMinutes + minutes };

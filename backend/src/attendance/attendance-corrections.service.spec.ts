@@ -22,6 +22,7 @@ function setup(claimed = 1, fullDayOff = false) {
   const tx = {
     attendanceCorrection: { updateMany: step('status', { count: claimed }) },
     idlePeriod: { deleteMany: step('idle') },
+    breakPeriod: { deleteMany: step('breaks') },
     attendanceRecord: { upsert: step('record'), findUnique: step('read record', { checkOut: correction.checkOut, hoursWorked: 9, autoClockedOut: false }) },
     compOff: { findUnique: step('read comp-off', null), upsert: step('comp-off') },
   };
@@ -51,7 +52,7 @@ describe('AttendanceCorrectionsService.decide', () => {
   it('saves the status, record and comp-off in one transaction, then sends the email', async () => {
     const { service, tx, log, isWorkingDay } = setup();
     await service.decide('c1', true, undefined, hr);
-    expect(log.filter((l) => !l.startsWith('read'))).toEqual(['status', 'idle', 'record', 'comp-off', 'commit', 'email']);
+    expect(log.filter((l) => !l.startsWith('read'))).toEqual(['status', 'idle', 'breaks', 'record', 'comp-off', 'commit', 'email']);
     expect(tx.attendanceRecord.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { employeeId_date: { employeeId: 'e1', date } } }));
     expect(isWorkingDay).toHaveBeenLastCalledWith(expect.anything(), '2026-12-19', tx);
   });

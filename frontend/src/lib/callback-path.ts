@@ -1,4 +1,6 @@
-const HOME = "/dashboard";
+/** No page asked for: the proxy sends each role to its own home (admins to the company dashboard). */
+export const LANDING_PARAM = "landing";
+const HOME = `/dashboard?${LANDING_PARAM}=1`;
 
 /**
  * Where to go after signing in. The value comes from the address bar, so only a page of this site is accepted:

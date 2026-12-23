@@ -14,6 +14,7 @@ export const NAV_DATA: { label: string; items: NavEntry[] }[] = [
         title: "Dashboard",
         icon: Icons.HomeIcon,
         items: [
+          { title: "Company Dashboard",  url: "/dashboard/hr",           roles: ["SUPER_ADMIN","HR_ADMIN"] },
           { title: "My Dashboard",       url: "/dashboard",              roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"] },
           { title: "Manager View",        url: "/dashboard/manager",      roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER"] },
           { title: "Leadership View",     url: "/dashboard/leadership",   roles: ["SUPER_ADMIN","HR_ADMIN"] },
@@ -65,6 +66,22 @@ export const NAV_DATA: { label: string; items: NavEntry[] }[] = [
           { title: "Reimbursements",    url: "/payroll/reimbursements", roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"], minPlan: "PRO" },
         ],
       },
+      {
+        title: "Documents",
+        icon: Icons.DocumentIcon,
+        minPlan: "PRO",
+        items: [
+          { title: "My Documents", url: "/documents",         roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"], minPlan: "PRO" },
+          { title: "HR Letters",   url: "/documents/letters", roles: ["SUPER_ADMIN","HR_ADMIN"], minPlan: "PRO" },
+        ],
+      },
+      {
+        title: "Helpdesk",
+        icon: Icons.HelpdeskIcon,
+        url: "/helpdesk",
+        minPlan: "PRO",
+        items: [],
+      },
     ],
   },
   {
@@ -110,6 +127,31 @@ export const NAV_DATA: { label: string; items: NavEntry[] }[] = [
           { title: "Projects",   url: "/tasks/projects", roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER"],           minPlan: "PRO" },
           { title: "Kanban",     url: "/tasks/kanban",   roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"],minPlan: "PRO" },
         ],
+      },
+      {
+        title: "Timesheets",
+        icon: Icons.TimesheetIcon,
+        minPlan: "PRO",
+        items: [
+          { title: "My Timesheet", url: "/timesheets",           roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"], minPlan: "PRO" },
+          { title: "Approvals",    url: "/timesheets/approvals", roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER"], minPlan: "PRO" },
+        ],
+      },
+      {
+        title: "Engage",
+        icon: Icons.EngageIcon,
+        items: [
+          { title: "Announcements", url: "/announcements", roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"] },
+          { title: "Recognition",   url: "/recognition",   roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"], minPlan: "PRO" },
+          { title: "Surveys",       url: "/surveys",       roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"], minPlan: "PRO" },
+        ],
+      },
+      {
+        title: "Assets",
+        icon: Icons.AssetIcon,
+        url: "/assets",
+        minPlan: "PRO_PLUS",
+        items: [],
       },
     ],
   },
