@@ -3,8 +3,10 @@
 import { requireAuth, requireRole } from "@/lib/session";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { api } from "@/lib/api-client";
 import { LEAVE_TYPES, type LeaveTypeKey } from "@/lib/leave-format";
+import type { Page } from "@/lib/paging";
 import { toActionError } from "./utils";
 
 export type SerializedLeaveBalance = {
@@ -84,10 +86,21 @@ const draftSchema = z.object({
 const leaveRequestSchema = draftSchema.extend({ reason: z.string().trim().min(5).max(1000) });
 
 export type LeaveDraft = z.infer<typeof draftSchema>;
-export type LeavePreview = { ok: true; days: number; remainingAfter: number | null; requiresApproval: boolean } | { ok: false; error: string };
+type PreviewAnswer = {
+  days: number;
+  remainingAfter: number | null;
+  requiresApproval: boolean;
+  /** It needs approval, but nobody other than the requester can give it. */
+  noApprover: boolean;
+};
+export type LeavePreview = ({ ok: true } & PreviewAnswer) | { ok: false; error: string };
 export type LeaveActionResult = { ok: true; message?: string } | { ok: false; error: string };
 
-const message = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
+/** Lets the sign-out redirect of an expired session through instead of turning it into a message. */
+function message(err: unknown, fallback: string) {
+  unstable_rethrow(err);
+  return err instanceof Error ? err.message : fallback;
+}
 
 function revalidateLeave() {
   for (const path of ["/leave", "/leave/calendar", "/leave/approvals", "/calendar", "/"]) revalidatePath(path);
@@ -102,18 +115,44 @@ export async function getMyLeaveBalances(year?: number): Promise<SerializedLeave
   }
 }
 
-/** scope "mine" = only the caller's requests; "approvals" = requests the caller may decide (excludes their own). */
-export async function getLeaveRequests(status?: string, scope?: "mine" | "approvals"): Promise<SerializedLeaveRequest[]> {
+export type LeaveStatusKey = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+
+export type LeaveRequestFilters = {
+  /** "mine" is the caller's own requests; "approvals" is what they decide, decided, or see as the manager (never their own). */
+  scope?: "mine" | "approvals";
+  status?: LeaveStatusKey;
+  /** "open" is pending or approved leave that hasn't ended; "history" is the rest. */
+  view?: "open" | "history";
+  leaveType?: LeaveTypeKey;
+  /** Matches the employee's first or last name, or the reason. */
+  search?: string;
+  page?: number;
+  pageSize?: number;
+};
+
+/** `pending` counts every pending request in the scope, whatever the other filters and the page. */
+export type LeaveRequestPage = Page<SerializedLeaveRequest> & { pending: number };
+
+export async function getLeaveRequests(filters: LeaveRequestFilters = {}): Promise<LeaveRequestPage> {
   await requireAuth();
-  const params = new URLSearchParams();
-  if (status && status !== "All") params.set("status", status);
-  if (scope) params.set("scope", scope);
-  const qs = params.size ? `?${params}` : "";
+  const params = new URLSearchParams({ page: String(filters.page ?? 1) });
+  if (filters.pageSize) params.set("pageSize", String(filters.pageSize));
+  if (filters.scope) params.set("scope", filters.scope);
+  if (filters.status) params.set("status", filters.status);
+  if (filters.view) params.set("view", filters.view);
+  if (filters.leaveType) params.set("leaveType", filters.leaveType);
+  if (filters.search) params.set("search", filters.search);
   try {
-    return await api.get<SerializedLeaveRequest[]>(`/leave/requests${qs}`);
+    return await api.get<LeaveRequestPage>(`/leave/requests?${params}`);
   } catch (err) {
     throw toActionError(err);
   }
+}
+
+/** How many pending requests the caller may be asked about in the approvals queue, without loading the list. */
+export async function countLeaveAwaitingApproval(): Promise<number> {
+  const { total } = await getLeaveRequests({ scope: "approvals", status: "PENDING", pageSize: 1 });
+  return total;
 }
 
 // Rule violations ("not enough balance", "outside the booking window") are returned, not thrown:
@@ -123,7 +162,7 @@ export async function previewLeave(data: LeaveDraft): Promise<LeavePreview> {
   const parsed = draftSchema.safeParse(data);
   if (!parsed.success) return { ok: false, error: "Choose a leave type and valid dates" };
   try {
-    const r = await api.post<{ days: number; remainingAfter: number | null; requiresApproval: boolean }>("/leave/preview", parsed.data);
+    const r = await api.post<PreviewAnswer>("/leave/preview", parsed.data);
     return { ok: true, ...r };
   } catch (err) {
     return { ok: false, error: message(err, "Could not check these dates") };
@@ -134,13 +173,14 @@ export async function applyLeave(data: z.infer<typeof leaveRequestSchema>): Prom
   await requireAuth();
   const parsed = leaveRequestSchema.safeParse(data);
   if (!parsed.success) return { ok: false, error: "Fill in the leave type, dates and a reason of at least 5 characters" };
+  let noApprover = false;
   try {
-    await api.post<unknown>("/leave/requests", parsed.data);
+    noApprover = (await api.post<{ noApprover: boolean }>("/leave/requests", parsed.data)).noApprover;
   } catch (err) {
     return { ok: false, error: message(err, "Failed to submit leave request") };
   }
   revalidateLeave();
-  return { ok: true };
+  return noApprover ? { ok: true, message: "Request sent, but nobody else in your company can approve it yet" } : { ok: true };
 }
 
 const noteSchema = z.string().trim().max(500).optional();

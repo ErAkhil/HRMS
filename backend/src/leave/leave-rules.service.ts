@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import type { HalfDayPeriod, LeaveType, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { addDays, countWorkingDays, isDayKey, todayIn, toDate, toKey, yearOf, type DayKey } from './leave-dates';
+import { addDays, isDayKey, leaveDays, todayIn, toDate, toKey, yearOf, type DayKey } from './leave-dates';
 import { isRemote, type EffectivePolicy } from './leave-policy.defaults';
 import { LeaveBalanceService } from './leave-balance.service';
 import type { LeaveOrgContext } from './leave-settings.service';
@@ -39,8 +39,7 @@ export class LeaveRulesService {
       where: { orgId, optional: false, date: { gte: toDate(start), lte: toDate(end) } },
       select: { date: true },
     });
-    const working = countWorkingDays(start, end, workDays, new Set(holidays.map((h) => toKey(h.date))));
-    return halfDay ? (working > 0 ? 0.5 : 0) : working;
+    return leaveDays(start, end, halfDay, workDays, new Set(holidays.map((h) => toKey(h.date))));
   }
 
   /**

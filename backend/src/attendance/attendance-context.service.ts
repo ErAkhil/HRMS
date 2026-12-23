@@ -1,9 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import type { HalfDayPeriod } from '@prisma/client';
+import type { HalfDayPeriod, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PlanService } from '../plan/plan.service';
-import { toDate, weekday, type DayKey } from '../leave/leave-dates';
+import { addDays, toDate, todayIn, weekday, type DayKey } from '../leave/leave-dates';
 import { DEFAULT_SCHEDULE, type ScheduleRule } from './attendance-status.logic';
+import { isOvernight, shiftDay } from './shift-day.logic';
 
 export type AttendanceOrgContext = {
   orgId: string;
@@ -18,7 +19,7 @@ export type AttendanceOrgContext = {
 
 export type ApprovedLeaveOnDay = { fullDayOff: boolean; halfOff: HalfDayPeriod | null; remote: boolean };
 
-const SCHEDULE_FIELDS = { name: true, startTime: true, endTime: true, breakMinutes: true, lateGraceMinutes: true, earlyGraceMinutes: true } as const;
+export const SCHEDULE_FIELDS = { name: true, startTime: true, endTime: true, breakMinutes: true, lateGraceMinutes: true, earlyGraceMinutes: true } as const;
 
 @Injectable()
 export class AttendanceContextService {
@@ -57,10 +58,26 @@ export class AttendanceContextService {
     return emp?.workSchedule ?? this.defaultSchedule(orgId);
   }
 
+  async hasOvernightSchedule(orgId: string) {
+    const rows = await this.prisma.workSchedule.findMany({ where: { orgId }, select: { startTime: true, endTime: true } });
+    return rows.some(isOvernight);
+  }
+
+  /** The person's current attendance day and its record; after midnight an overnight shift is still on yesterday's. */
+  async currentDay(employeeId: string, ctx: AttendanceOrgContext, now = new Date()) {
+    const recordOn = (day: DayKey) =>
+      this.prisma.attendanceRecord.findUnique({ where: { employeeId_date: { employeeId, date: toDate(day) } } });
+    const schedule = await this.scheduleFor(employeeId, ctx.orgId);
+    const today = todayIn(ctx.timezone, now);
+    const previous = isOvernight(schedule) ? await recordOn(addDays(today, -1)) : null;
+    const day = shiftDay(schedule, now, ctx.timezone, previous);
+    return { day, schedule, record: day === today ? await recordOn(today) : previous };
+  }
+
   /** On the org's work week and not a (non-optional) holiday. */
-  async isWorkingDay(ctx: AttendanceOrgContext, day: DayKey) {
+  async isWorkingDay(ctx: AttendanceOrgContext, day: DayKey, db: Prisma.TransactionClient = this.prisma) {
     if (!ctx.workDays.includes(weekday(day))) return false;
-    const holiday = await this.prisma.holiday.findUnique({ where: { orgId_date: { orgId: ctx.orgId, date: toDate(day) } }, select: { optional: true } });
+    const holiday = await db.holiday.findUnique({ where: { orgId_date: { orgId: ctx.orgId, date: toDate(day) } }, select: { optional: true } });
     return !holiday || holiday.optional;
   }
 

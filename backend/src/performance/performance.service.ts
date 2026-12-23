@@ -1,13 +1,25 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { manageableEmployees } from '../attendance/attendance-scope';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { CreateGoalDto } from './dto/create-goal.dto';
-import type { CreateReviewCycleDto } from './dto/create-review-cycle.dto';
-import type { ScheduleSelfReviewDto } from './dto/schedule-self-review.dto';
 
 @Injectable()
 export class PerformanceService {
   constructor(private prisma: PrismaService) {}
+
+  /**
+   * Whose individual scores this user may see: null means the whole company (HR and super admins), otherwise
+   * a manager's direct reports, or nobody without an employee profile. Averages and counts stay company-wide.
+   */
+  private async individualsVisibleTo(user: JwtPayload): Promise<Set<string> | null> {
+    if (user.role === 'HR_ADMIN' || user.role === 'SUPER_ADMIN') return null;
+    const scope = manageableEmployees(user);
+    if (!scope) return new Set();
+    const rows = await this.prisma.employee.findMany({ where: scope, select: { id: true } });
+    return new Set(rows.map((r) => r.id));
+  }
 
   async getMyGoals(user: JwtPayload) {
     if (!user.employeeId) return [];
@@ -47,97 +59,9 @@ export class PerformanceService {
     return { success: true };
   }
 
-  async createReviewCycle(dto: CreateReviewCycleDto, user: JwtPayload) {
-    if (!user.employeeId) throw new BadRequestException('No employee profile');
-
-    const employees = await this.prisma.employee.findMany({
-      where: { orgId: user.orgId, isActive: true },
-      select: { id: true, managerId: true },
-    });
-
-    if (employees.length === 0) throw new BadRequestException('No active employees found');
-
-    const data = employees.map((emp) => ({
-      revieweeId: emp.id,
-      reviewerId: emp.managerId ?? user.employeeId!,
-      period: dto.period,
-      type: dto.type,
-    }));
-
-    const { count } = await this.prisma.performanceReview.createMany({ data, skipDuplicates: false });
-    return { created: count };
-  }
-
-  async scheduleSelfReview(dto: ScheduleSelfReviewDto, user: JwtPayload) {
-    if (!user.employeeId) throw new BadRequestException('No employee profile');
-
-    const employee = await this.prisma.employee.findUnique({
-      where: { id: user.employeeId },
-      select: { managerId: true },
-    });
-
-    const reviewerId = employee?.managerId ?? user.employeeId;
-
-    return this.prisma.performanceReview.create({
-      data: {
-        revieweeId: user.employeeId,
-        reviewerId,
-        period: dto.period,
-        type: dto.type,
-        comments: dto.notes,
-      },
-    });
-  }
-
-  async getMyReviews(user: JwtPayload) {
-    if (!user.employeeId) return [];
-    const rows = await this.prisma.performanceReview.findMany({
-      where: { revieweeId: user.employeeId },
-      include: { reviewer: { select: { firstName: true, lastName: true, title: true } } },
-      orderBy: { createdAt: 'desc' },
-    });
-    return rows.map((r) => ({
-      id: r.id, score: r.score, type: r.type, period: r.period,
-      status: r.status, comments: r.comments,
-      completedAt: r.completedAt?.toISOString() ?? null,
-      createdAt: r.createdAt.toISOString(),
-      reviewer: r.reviewer,
-    }));
-  }
-
-  async getOrgReviews(user: JwtPayload) {
-    const rows = await this.prisma.performanceReview.findMany({
-      where: { reviewee: { orgId: user.orgId } },
-      include: {
-        reviewee: { select: { firstName: true, lastName: true, title: true, department: { select: { name: true } } } },
-        reviewer: { select: { firstName: true, lastName: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-    return rows.map((r) => ({
-      id: r.id, score: r.score, type: r.type, period: r.period, status: r.status,
-      completedAt: r.completedAt?.toISOString() ?? null,
-      createdAt: r.createdAt.toISOString(),
-      reviewee: r.reviewee, reviewer: r.reviewer,
-    }));
-  }
-
-  async getEmployeeReviews(employeeId: string, user: JwtPayload) {
-    const rows = await this.prisma.performanceReview.findMany({
-      where: { revieweeId: employeeId, reviewee: { orgId: user.orgId } },
-      include: { reviewer: { select: { firstName: true, lastName: true, title: true } } },
-      orderBy: { createdAt: 'desc' },
-    });
-    return rows.map((r) => ({
-      id: r.id, score: r.score, type: r.type, period: r.period,
-      status: r.status, comments: r.comments,
-      completedAt: r.completedAt?.toISOString() ?? null,
-      createdAt: r.createdAt.toISOString(),
-      reviewer: r.reviewer ?? null,
-    }));
-  }
-
   async getAnalytics(user: JwtPayload) {
+    const visible = await this.individualsVisibleTo(user);
+    const canSee = (id: string) => visible === null || visible.has(id);
     const reviews = await this.prisma.performanceReview.findMany({
       where: { reviewee: { orgId: user.orgId }, status: 'COMPLETED', score: { not: null } },
       include: {
@@ -167,7 +91,8 @@ export class PerformanceService {
     for (const emp of employees) {
       const d = deptMap.get(emp.dept) ?? { scores: [], topName: '—', topScore: 0 };
       d.scores.push(emp.score);
-      if (emp.score > d.topScore) { d.topName = emp.name; d.topScore = emp.score; }
+      // A manager only learns which of their own direct reports scores best in a department.
+      if (canSee(emp.id) && emp.score > d.topScore) { d.topName = emp.name; d.topScore = emp.score; }
       deptMap.set(emp.dept, d);
     }
 
@@ -191,7 +116,7 @@ export class PerformanceService {
       return { label: b.label, range: b.range, count, pct: employees.length > 0 ? Math.round((count / employees.length) * 100) : 0 };
     });
 
-    const topPerformers = [...employees].sort((a, b) => b.score - a.score).slice(0, 5);
+    const topPerformers = employees.filter((e) => canSee(e.id)).sort((a, b) => b.score - a.score).slice(0, 5);
     const companyAvg = employees.length > 0
       ? Math.round((employees.reduce((s, e) => s + e.score, 0) / employees.length) * 10) / 10
       : 0;
@@ -200,7 +125,11 @@ export class PerformanceService {
   }
 
   async getTeamSummary(user: JwtPayload) {
-    const [employees, goals, totalReviews, completedReviews] = await Promise.all([
+    const visible = await this.individualsVisibleTo(user);
+    // Goal titles are personal, so goals and their counts cover only the people this user manages.
+    const scope = manageableEmployees(user);
+    const openGoals: Prisma.GoalWhereInput | null = scope && { employee: { ...scope, isActive: true }, status: { not: 'COMPLETED' } };
+    const [employees, goals, openGoalCount, onTrackGoals, totalReviews, completedReviews] = await Promise.all([
       this.prisma.employee.findMany({
         where: { orgId: user.orgId, isActive: true },
         select: {
@@ -214,15 +143,17 @@ export class PerformanceService {
           },
         },
       }),
-      this.prisma.goal.findMany({
-        where: { employee: { orgId: user.orgId }, status: { not: 'COMPLETED' } },
+      openGoals ? this.prisma.goal.findMany({
+        where: openGoals,
         select: {
           id: true, title: true, progress: true, status: true,
           employee: { select: { department: { select: { name: true } } } },
         },
-        orderBy: { progress: 'desc' },
+        orderBy: [{ progress: 'desc' }, { id: 'asc' }],
         take: 10,
-      }),
+      }) : null,
+      openGoals ? this.prisma.goal.count({ where: openGoals }) : 0,
+      openGoals ? this.prisma.goal.count({ where: { ...openGoals, progress: { gte: 50 } } }) : 0,
       this.prisma.performanceReview.count({ where: { reviewee: { orgId: user.orgId } } }),
       this.prisma.performanceReview.count({ where: { reviewee: { orgId: user.orgId }, status: 'COMPLETED' } }),
     ]);
@@ -235,7 +166,6 @@ export class PerformanceService {
     }));
 
     const scored = teamMembers.filter((m) => m.score !== null) as (typeof teamMembers[0] & { score: number })[];
-    const topPerformers = [...scored].sort((a, b) => b.score - a.score).slice(0, 5);
     const avgScore = scored.length > 0 ? Math.round((scored.reduce((s, m) => s + m.score, 0) / scored.length) * 10) / 10 : 0;
 
     const distribution = [
@@ -246,14 +176,19 @@ export class PerformanceService {
       bucket, count: scored.filter((m) => m.score >= min && m.score <= max).length,
     }));
 
-    const totalGoals = await this.prisma.goal.count({ where: { employee: { orgId: user.orgId } } });
+    // The average and distribution above cover the whole company; lists with names only people this user may see.
+    const named = visible === null ? teamMembers : teamMembers.filter((m) => visible.has(m.id));
+    const namedScored = visible === null ? scored : scored.filter((m) => visible.has(m.id));
+    const needAttention = namedScored.filter((m) => m.score < 75).sort((a, b) => a.score - b.score);
+    const topPerformers = [...namedScored].sort((a, b) => b.score - a.score).slice(0, 5);
 
     return {
-      teamMembers: teamMembers.slice(0, 10), topPerformers,
-      teamGoals: goals.map((g) => ({ id: g.id, title: g.title, dept: g.employee.department?.name ?? '—', progress: g.progress, status: g.status })),
-      avgScore, onTrackGoals: goals.filter((g) => g.progress >= 50).length,
-      totalGoals, completedReviews, totalReviews, distribution,
-      attentionEmployees: scored.filter((m) => m.score < 75).sort((a, b) => a.score - b.score).slice(0, 5).map((m) => ({ name: m.name, score: m.score, dept: m.dept })),
+      teamMembers: named.slice(0, 10), memberCount: named.length, topPerformers,
+      teamGoals: (goals ?? []).map((g) => ({ id: g.id, title: g.title, dept: g.employee.department?.name ?? '—', progress: g.progress, status: g.status })),
+      avgScore, onTrackGoals,
+      openGoals: openGoalCount, completedReviews, totalReviews, distribution,
+      attentionCount: needAttention.length,
+      attentionEmployees: needAttention.slice(0, 5).map((m) => ({ name: m.name, score: m.score, dept: m.dept })),
     };
   }
 }

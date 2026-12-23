@@ -4,33 +4,24 @@ export const metadata: Metadata = { title: "Cookie Policy — Monja" };
 
 const COOKIE_TYPES = [
   {
-    name: "Strictly necessary",
+    name: "Strictly necessary cookies",
     color: "text-primary-400 bg-primary-500/10 border-primary-500/30",
     canOpt: false,
-    desc: "These cookies are required for the platform to function. They include session authentication tokens, CSRF protection tokens, and security preferences. You cannot opt out of these cookies.",
+    desc: "These keep you signed in and protect sign-in forms. Monja does not work without them. On secure (HTTPS) sites their names start with __Secure- or __Host-.",
     examples: [
-      { name: "next-auth.session-token", purpose: "Maintains your authenticated session", duration: "Session / 30 days" },
-      { name: "next-auth.csrf-token", purpose: "Prevents cross-site request forgery attacks", duration: "Session" },
-      { name: "__Secure-next-auth.callback-url", purpose: "Stores the post-login redirect URL", duration: "Session" },
+      { name: "authjs.session-token", purpose: "Keeps you signed in", duration: "Up to 30 days, or until you sign out" },
+      { name: "authjs.csrf-token", purpose: "Protects sign-in forms against cross-site request forgery", duration: "Browser session" },
+      { name: "authjs.callback-url", purpose: "Remembers where to take you after signing in", duration: "Browser session" },
     ],
   },
   {
-    name: "Functional",
+    name: "Browser storage",
     color: "text-amber-400 bg-amber-500/10 border-amber-500/30",
     canOpt: true,
-    desc: "These cookies remember your preferences to provide a personalized experience, such as your theme preference (light/dark mode) and sidebar state.",
+    desc: "Not cookies, but small values saved in your browser's local storage. They never leave your device unless noted.",
     examples: [
-      { name: "monja-theme", purpose: "Stores your light/dark mode preference", duration: "1 year" },
-      { name: "monja-sidebar", purpose: "Stores sidebar open/closed state", duration: "1 year" },
-    ],
-  },
-  {
-    name: "Analytics",
-    color: "text-sky-400 bg-sky-500/10 border-sky-500/30",
-    canOpt: true,
-    desc: "These cookies help us understand how users interact with the platform so we can improve it. We use anonymized analytics and do not link usage data to individual users.",
-    examples: [
-      { name: "_monja_analytics", purpose: "Tracks anonymized page views and feature usage", duration: "90 days" },
+      { name: "theme", purpose: "Remembers light or dark mode", duration: "Until you clear it" },
+      { name: "hrms-idle-pending, hrms-idle-since", purpose: "Only if your company turns on idle tracking (Pro Max): holds away-time until it can be sent to Monja", duration: "Until it is sent" },
     ],
   },
 ];
@@ -43,9 +34,9 @@ export default function CookiesPage() {
         <div className="mx-auto max-w-3xl px-6">
           <p className="text-sm font-semibold uppercase tracking-wider text-primary-400 mb-3">Legal</p>
           <h1 className="text-4xl font-extrabold tracking-tight mb-4">Cookie Policy</h1>
-          <p className="text-slate-400">Last updated: <span className="text-slate-300">May 1, 2026</span></p>
+          <p className="text-slate-400">Last updated: <span className="text-slate-300">December 2026</span></p>
           <p className="mt-4 text-slate-400 leading-relaxed">
-            This Cookie Policy explains what cookies are, how Monja uses them, and your choices regarding cookies when using the Monja platform.
+            The short version: Monja only uses what it needs to keep you signed in and remember your display settings. No advertising cookies, no analytics or tracking cookies, and nothing shared with ad networks.
           </p>
         </div>
       </section>
@@ -60,7 +51,7 @@ export default function CookiesPage() {
               Cookies are small text files stored in your browser when you visit a website. They help the site remember information about your visit — like your login state or display preferences — to make your next visit easier and the site more useful.
             </p>
             <p className="mt-3 text-sm text-slate-400 leading-relaxed">
-              Monja uses cookies and similar technologies (such as local storage) to make the platform work correctly and to improve your experience.
+              Monja uses a few cookies and local storage values to make the platform work. We don&rsquo;t use analytics or advertising cookies. If that ever changes, we&rsquo;ll update this page and ask for your consent first where the law requires it.
             </p>
           </div>
 
@@ -68,7 +59,7 @@ export default function CookiesPage() {
           {COOKIE_TYPES.map((type) => (
             <div key={type.name} className="rounded-xl border border-white/10 bg-slate-900 p-6">
               <div className="mb-4 flex items-center gap-3">
-                <h2 className="text-lg font-semibold text-white">{type.name} cookies</h2>
+                <h2 className="text-lg font-semibold text-white">{type.name}</h2>
                 <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${type.color}`}>
                   {type.canOpt ? "Optional" : "Required"}
                 </span>
@@ -78,7 +69,7 @@ export default function CookiesPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-white/10">
-                      <th className="pb-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Cookie name</th>
+                      <th className="pb-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Name</th>
                       <th className="pb-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Purpose</th>
                       <th className="pb-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Duration</th>
                     </tr>

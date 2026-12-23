@@ -5,8 +5,20 @@ export type DayKey = string;
 
 const DAY_MS = 86_400_000;
 
+// Building a formatter costs far more than using one, and nearly every request needs today's date.
+const dayFormats = new Map<string, Intl.DateTimeFormat>();
+
+function dayFormat(timeZone: string) {
+  let format = dayFormats.get(timeZone);
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    dayFormats.set(timeZone, format);
+  }
+  return format;
+}
+
 export function todayIn(timeZone: string, now = new Date()): DayKey {
-  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  return dayFormat(timeZone).format(now);
 }
 
 export const toDate = (key: DayKey) => new Date(`${key}T00:00:00.000Z`);
@@ -23,6 +35,12 @@ export function isDayKey(value: string): boolean {
 
 export function* eachDay(start: DayKey, end: DayKey): Generator<DayKey> {
   for (let day = start; day <= end; day = addDays(day, 1)) yield day;
+}
+
+/** What a request uses: its working days, or 0.5 for a half day on a working day. */
+export function leaveDays(start: DayKey, end: DayKey, halfDay: boolean, workDays: readonly number[], holidays: ReadonlySet<DayKey>) {
+  const working = countWorkingDays(start, end, workDays, holidays);
+  return halfDay ? Math.min(working, 0.5) : working;
 }
 
 /** Working days in [start, end]: on the org's work week and not a (non-optional) holiday. */

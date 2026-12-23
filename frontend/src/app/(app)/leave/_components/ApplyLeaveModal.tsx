@@ -7,7 +7,8 @@ import type { Holiday, LeavePolicy } from "@/lib/actions/leave-settings";
 import { formatDays, formatLeaveDate, type LeaveTypeKey } from "@/lib/leave-format";
 
 interface ApplyLeaveModalProps {
-  onClose: () => void;
+  /** `message` is something the person should still read once the form is gone. */
+  onClose: (message?: string) => void;
   policies: LeavePolicy[];
   holidays: Holiday[];
   today: string;
@@ -73,7 +74,7 @@ export function ApplyLeaveModal({ onClose, policies, holidays, today }: Readonly
       return;
     }
     router.refresh();
-    onClose();
+    onClose(result.message);
   }
 
   return (
@@ -81,7 +82,7 @@ export function ApplyLeaveModal({ onClose, policies, holidays, today }: Readonly
       <div role="dialog" aria-label="Apply for leave" className="w-full max-w-md rounded-xl bg-white p-6 shadow-modal dark:bg-dark-2 dark:border dark:border-dark-3">
         <div className="flex items-center justify-between mb-5">
           <h2 className="text-sm font-semibold text-dark dark:text-white">Apply for Leave</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-gray-2 dark:hover:bg-dark-3 text-dark-5 dark:text-dark-6">
+          <button type="button" onClick={() => onClose()} aria-label="Close" className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-gray-2 dark:hover:bg-dark-3 text-dark-5 dark:text-dark-6">
             <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
             </svg>
@@ -145,6 +146,12 @@ export function ApplyLeaveModal({ onClose, policies, holidays, today }: Readonly
             </p>
           )}
 
+          {shownPreview?.ok && shownPreview.noApprover && (
+            <p role="alert" className="rounded-lg bg-amber-light px-3 py-2 text-xs text-amber-dark dark:bg-amber-dark/20 dark:text-amber">
+              Nobody else in your company can approve this request. It will stay pending until another HR admin or a manager who can approve it is added.
+            </p>
+          )}
+
           <label className="block">
             <span className={LABEL}>Reason</span>
             <textarea rows={3} required minLength={5} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)}
@@ -153,7 +160,7 @@ export function ApplyLeaveModal({ onClose, policies, holidays, today }: Readonly
           </label>
 
           <div className="flex gap-2 pt-1">
-            <button type="button" onClick={onClose} disabled={submitting} className="flex-1 rounded-lg border border-gray-3 px-4 py-2 text-sm font-medium text-dark-5 hover:bg-gray-2 dark:border-dark-3 dark:text-dark-6 disabled:opacity-50">
+            <button type="button" onClick={() => onClose()} disabled={submitting} className="flex-1 rounded-lg border border-gray-3 px-4 py-2 text-sm font-medium text-dark-5 hover:bg-gray-2 dark:border-dark-3 dark:text-dark-6 disabled:opacity-50">
               Cancel
             </button>
             <button type="submit" disabled={submitting || (shownPreview !== null && !shownPreview.ok)} className="flex-1 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60">

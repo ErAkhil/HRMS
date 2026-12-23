@@ -121,7 +121,8 @@ export function GlobalSearch() {
     }
   }
 
-  function navigate(href: string) {
+  function navigate(href: string | null) {
+    if (!href) return;
     setOpen(false);
     setQuery("");
     setResults(EMPTY);
@@ -229,12 +230,13 @@ function Section({ label, children }: Readonly<{ label: string; children: React.
   );
 }
 
-function EmployeeRow({ item, onNavigate }: Readonly<{ item: SearchResultItem; onNavigate: (href: string) => void }>) {
+function EmployeeRow({ item, onNavigate }: Readonly<{ item: SearchResultItem; onNavigate: (href: string | null) => void }>) {
   return (
     <button
       type="button"
+      disabled={!item.href}
       onClick={() => onNavigate(item.href)}
-      className="flex w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-gray-1 dark:hover:bg-dark-3"
+      className="flex w-full items-center gap-3 px-3 py-2 text-left transition-colors enabled:hover:bg-gray-1 dark:enabled:hover:bg-dark-3"
     >
       {item.avatarUrl ? (
         <Image src={item.avatarUrl} alt={item.title} width={28} height={28} className="size-7 shrink-0 rounded-full object-cover" />
@@ -251,7 +253,7 @@ function EmployeeRow({ item, onNavigate }: Readonly<{ item: SearchResultItem; on
   );
 }
 
-function GenericRow({ item, onNavigate, icon }: Readonly<{ item: SearchResultItem; onNavigate: (href: string) => void; icon: React.ReactNode }>) {
+function GenericRow({ item, onNavigate, icon }: Readonly<{ item: SearchResultItem; onNavigate: (href: string | null) => void; icon: React.ReactNode }>) {
   return (
     <button
       type="button"

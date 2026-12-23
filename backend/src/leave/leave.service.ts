@@ -6,9 +6,13 @@ import type { ApplyLeaveDto, PreviewLeaveDto } from './dto/apply-leave.dto';
 import { LeaveSettingsService } from './leave-settings.service';
 import { LeaveBalanceService } from './leave-balance.service';
 import { LeaveRulesService } from './leave-rules.service';
-import { LeaveAttendanceService } from './leave-attendance.service';
+import { LeaveAttendanceService, lockLeaveOf } from './leave-attendance.service';
 import { LeaveNotifier } from './leave-notifier.service';
 import { LeaveApprovalsService } from './leave-approvals.service';
+import type { Handover } from './delegation.service';
+import type { LeaveRequestsQueryDto } from './dto/leave-requests-query.dto';
+import { paging } from '../common/utils/paging';
+import { listFilters } from './leave-list.logic';
 import { approvableBy } from './leave-scope';
 import { todayIn, toDate, toKey } from './leave-dates';
 
@@ -43,46 +47,61 @@ export class LeaveService {
     return this.balances.forEmployee(user.employeeId, user.orgId, year ?? Number(todayIn(ctx.timezone).slice(0, 4)), { ctx });
   }
 
-  async getRequests(user: JwtPayload, status?: string, scope?: 'mine' | 'approvals') {
-    const mine: Prisma.LeaveRequestWhereInput = { employeeId: user.employeeId ?? '__none__', employee: { orgId: user.orgId } };
-    let where: Prisma.LeaveRequestWhereInput;
-    if (scope === 'mine') {
-      where = mine;
-    } else if (scope === 'approvals') {
-      // Chains and handovers can make anyone an approver, so open pending requests are filtered after routing below.
-      const reach: Prisma.LeaveRequestWhereInput[] = [approvableBy(user) ?? { id: '__none__' }, { approvals: { some: { decidedBy: user.sub } } }, { status: 'PENDING' }];
-      where = { employee: { orgId: user.orgId }, OR: reach, ...(user.employeeId && { employeeId: { not: user.employeeId } }) };
-    } else {
-      const team = approvableBy(user);
-      where = team ? { OR: [team, mine] } : mine;
-    }
-    if (status && status !== 'All') where = { ...where, status: status as LeaveRequest['status'] };
+  async getRequests(user: JwtPayload, query: LeaveRequestsQueryDto = {}) {
+    const handovers = isAdmin(user) ? [] : await this.approvals.handoversTo(user);
+    const reach = await this.reach(user, query.scope, handovers);
+    // The company's time zone decides what "ended" means; only the open/history split needs it.
+    const today = query.view ? todayIn((await this.settings.context(user.orgId)).timezone) : '';
+    const where: Prisma.LeaveRequestWhereInput = { AND: [reach, ...listFilters(query, today)] };
+    const { window, ...position } = paging(query);
 
-    const [rows, people] = await Promise.all([
+    const [rows, total, pending] = await Promise.all([
       this.prisma.leaveRequest.findMany({
         where,
         include: {
           employee: { select: { firstName: true, lastName: true, avatarUrl: true, managerId: true, department: { select: { name: true } } } },
           approvals: true,
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        ...window,
       }),
-      this.approvals.people(user.orgId),
+      this.prisma.leaveRequest.count({ where }),
+      this.prisma.leaveRequest.count({ where: { AND: [reach, { status: 'PENDING' }] } }),
     ]);
-    const legacy = approvableBy(user);
-    const visible = (r: (typeof rows)[number], canDecide: boolean) =>
-      scope !== 'approvals' || canDecide || r.approvals.some((a) => a.decidedBy === user.sub) || (!!legacy && (isAdmin(user) || r.employee.managerId === user.employeeId));
-    return rows.flatMap(({ approvals, ...r }) => {
-      const approval = this.approvals.describe({ ...r, approvals }, user, people);
-      return visible({ ...r, approvals }, approval.canDecide) ? [{ ...serialize(r), approval }] : [];
-    });
+    const people = await this.approvals.peopleIn(user, rows, handovers);
+    const items = rows.map(({ approvals, ...r }) => ({ ...serialize(r), approval: this.approvals.describe({ ...r, approvals }, user, people) }));
+    // `pending` counts everything waiting in this scope, whatever the filters and page.
+    return { items, total, ...position, pending };
+  }
+
+  /** Whose requests the caller sees in each scope. */
+  private async reach(user: JwtPayload, scope: LeaveRequestsQueryDto['scope'], handovers: Handover[]): Promise<Prisma.LeaveRequestWhereInput> {
+    const mine: Prisma.LeaveRequestWhereInput = { employeeId: user.employeeId ?? '__none__', employee: { orgId: user.orgId } };
+    if (scope === 'mine') return mine;
+    const team = approvableBy(user);
+    // The company stays outside the OR: inside it, PostgreSQL reads every company's requests to find these.
+    if (scope !== 'approvals') return team ? { employee: { orgId: user.orgId }, OR: [team, mine] } : mine;
+    return {
+      employee: { orgId: user.orgId },
+      ...(user.employeeId && { employeeId: { not: user.employeeId } }),
+      OR: [
+        ...(team ? [team] : []),
+        { approvals: { some: { decidedBy: user.sub } } },
+        // Chains and handovers can make anyone an approver. Admins already reach the whole company.
+        ...(isAdmin(user) ? [] : await this.approvals.decidableBy(user, handovers)),
+      ],
+    };
   }
 
   async preview(dto: PreviewLeaveDto, user: JwtPayload) {
     if (!user.employeeId) throw new BadRequestException('No employee profile');
     const ctx = await this.settings.context(user.orgId);
     const result = await this.rules.evaluate(dto, user.employeeId, user.orgId, ctx);
-    return { days: result.days, remainingAfter: result.remainingAfter, requiresApproval: result.policy.requiresApproval };
+    const { requiresApproval } = result.policy;
+    const noApprover = requiresApproval && !(await this.approvals.someoneElseDecides(
+      user.orgId, user.employeeId, await this.approvals.prepare(user.employeeId, user.orgId),
+    ));
+    return { days: result.days, remainingAfter: result.remainingAfter, requiresApproval, noApprover };
   }
 
   async applyLeave(dto: ApplyLeaveDto, user: JwtPayload) {
@@ -93,7 +112,7 @@ export class LeaveService {
 
     const request = await this.prisma.$transaction(async (tx) => {
       // Serialises bookings per employee so two quick submits can't both pass the overlap and balance checks.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${employeeId}))`;
+      await lockLeaveOf(tx, employeeId);
       const ok = await this.rules.evaluate(dto, employeeId, user.orgId, ctx, tx);
       const auto = !ok.policy.requiresApproval;
       const created = await tx.leaveRequest.create({
@@ -110,17 +129,13 @@ export class LeaveService {
         },
       });
       if (chain && !auto) await this.approvals.start(tx, created.id, employeeId, chain);
+      if (auto) await this.attendance.markOnLeave(tx, { ...created, orgId: user.orgId });
       return created;
     }, { maxWait: 10_000, timeout: 20_000 });
 
-    if (request.status === 'APPROVED') {
-      await this.attendance.markOnLeave({ ...request, orgId: user.orgId });
-    } else if (chain) {
-      void this.notifyWaiting(request.id, user.orgId);
-    } else {
-      void this.notify.requested(request);
-    }
-    return serialize(request);
+    if (request.status === 'PENDING') void this.notifyWaiting(request.id, user.orgId);
+    const noApprover = request.status === 'PENDING' && !(await this.approvals.someoneElseDecides(user.orgId, employeeId, chain));
+    return { ...serialize(request), noApprover };
   }
 
   private async deciderName(user: JwtPayload) {
@@ -137,30 +152,32 @@ export class LeaveService {
   }
 
   private async notifyWaiting(requestId: string, orgId: string) {
-    const [req, people] = await Promise.all([this.routed(requestId, orgId), this.approvals.people(orgId)]);
-    if (req) await this.notify.requested(req, this.approvals.waitingOn(req, people));
+    const req = await this.routed(requestId, orgId);
+    if (req) await this.notify.requested(req, this.approvals.waitingOn(req, await this.approvals.approversOf(orgId, req)));
   }
 
   // Every write below is conditional on the current state, so concurrent/double clicks can't decide twice.
   private async decide(requestId: string, user: JwtPayload, status: 'APPROVED' | 'REJECTED', note?: string) {
-    const [existing, people] = await Promise.all([this.routed(requestId, user.orgId), this.approvals.people(user.orgId)]);
+    const existing = await this.routed(requestId, user.orgId);
     if (!existing) throw new NotFoundException('Leave request not found');
     if (existing.employeeId === user.employeeId && user.role !== 'SUPER_ADMIN') {
       throw new ForbiddenException('You cannot approve or reject your own leave request');
     }
     if (existing.status !== 'PENDING') throw new ConflictException(`Leave request is already ${existing.status.toLowerCase()}`);
+    const people = await this.approvals.approversOf(user.orgId, existing, user.sub);
     const access = this.approvals.access(existing, user, people);
     if (!access.canDecide) {
       throw new ForbiddenException(existing.approvals.length ? 'This request is waiting on another approver' : "Only this employee's manager or HR can decide this request");
     }
 
-    const request = await this.approvals.decide(existing, user, status, note?.trim() || null, people, access.coveringFor);
+    const request = await this.approvals.decide(existing, user, status, note?.trim() || null, people, access.coveringFor, (tx, decided) => {
+      const leave = { ...decided, orgId: user.orgId };
+      return status === 'APPROVED' ? this.attendance.markOnLeave(tx, leave) : this.attendance.releaseHeldDays(tx, leave);
+    });
     if (!request) {
       void this.notifyWaiting(requestId, user.orgId);
       return { ...serialize(await this.prisma.leaveRequest.findUniqueOrThrow({ where: { id: requestId } })), final: false };
     }
-    if (status === 'APPROVED') await this.attendance.markOnLeave({ ...request, orgId: user.orgId });
-    else await this.attendance.releaseHeldDays({ ...request, orgId: user.orgId });
     void this.deciderName(user).then((name) => this.notify.decided(request, status, name));
     return { ...serialize(request), final: true };
   }
@@ -176,7 +193,7 @@ export class LeaveService {
   async cancelLeave(requestId: string, user: JwtPayload) {
     const request = await this.prisma.leaveRequest.findFirst({
       where: { id: requestId, employee: { orgId: user.orgId } },
-      include: { employee: { select: { orgId: true } } },
+      include: { employee: { select: { orgId: true, managerId: true } } },
     });
     const isOwner = !!request && request.employeeId === user.employeeId;
     if (!request || (!isOwner && !isAdmin(user))) throw new NotFoundException('Leave request not found');
@@ -190,16 +207,21 @@ export class LeaveService {
       }
     }
 
-    const { count } = await this.prisma.leaveRequest.updateMany({
-      where: { id: requestId, status: request.status },
-      data: { status: 'CANCELLED', cancelledBy: user.sub, cancelledAt: new Date() },
-    });
-    if (count === 0) throw new ConflictException('This request changed in the meantime. Refresh and try again.');
+    await this.prisma.$transaction(async (tx) => {
+      await lockLeaveOf(tx, request.employeeId);
+      const { count } = await tx.leaveRequest.updateMany({
+        where: { id: requestId, status: request.status },
+        data: { status: 'CANCELLED', cancelledBy: user.sub, cancelledAt: new Date() },
+      });
+      if (count === 0) throw new ConflictException('This request changed in the meantime. Refresh and try again.');
+      const leave = { ...request, orgId: request.employee.orgId };
+      if (request.status === 'PENDING') await this.attendance.releaseHeldDays(tx, leave);
+      else await this.attendance.clearOnLeave(tx, leave);
+    }, { maxWait: 10_000, timeout: 20_000 });
 
-    if (request.status === 'PENDING') await this.attendance.releaseHeldDays({ ...request, orgId: request.employee.orgId });
     if (request.status === 'APPROVED') {
-      await this.attendance.clearOnLeave({ ...request, orgId: request.employee.orgId });
-      void this.deciderName(user).then((name) => this.notify.cancelled(request, isOwner, name));
+      const approvers = isOwner ? await this.approvals.managerOrHr(user.orgId, request.employeeId, request.employee.managerId) : null;
+      void this.deciderName(user).then((name) => this.notify.cancelled(request, approvers, name));
     }
     return { success: true };
   }

@@ -2,8 +2,12 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
+import { Toast } from "@/components/ui/toast";
+import { useToast } from "@/hooks/use-toast";
 import { getLeaveCalendarEvents } from "@/lib/actions/reports";
 import type { LeaveCalendarEvent as LeaveEvent } from "@/lib/actions/reports";
+import { leaveTypeLabel } from "@/lib/leave-format";
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const DAY_LABELS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
@@ -56,6 +60,7 @@ export function LeaveCalendarClient({ events: initialEvents, currentMonth, curre
   const [year, setYear] = useState(currentYear);
   const [events, setEvents] = useState<LeaveEvent[]>(initialEvents);
   const [loading, setLoading] = useState(false);
+  const { toast, setToast } = useToast();
 
   const calDays = buildCalendarDays(month, year);
   const today = new Date();
@@ -66,11 +71,16 @@ export function LeaveCalendarClient({ events: initialEvents, currentMonth, curre
     if (newMonth < 0) { newMonth = 11; newYear--; }
     if (newMonth > 11) { newMonth = 0; newYear++; }
     setLoading(true);
-    const newEvents = await getLeaveCalendarEvents(newMonth, newYear);
-    setEvents(newEvents);
-    setMonth(newMonth);
-    setYear(newYear);
-    setLoading(false);
+    try {
+      setEvents(await getLeaveCalendarEvents(newMonth, newYear));
+      setMonth(newMonth);
+      setYear(newYear);
+    } catch (err) {
+      unstable_rethrow(err);
+      setToast("Could not load that month. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   const approvedCount = events.filter((e) => e.status === "APPROVED").length;
@@ -173,7 +183,7 @@ export function LeaveCalendarClient({ events: initialEvents, currentMonth, curre
                       {dayEvents.slice(0, 2).map((ev) => (
                         <div
                           key={`${ev.id}-${day}`}
-                          title={`${ev.name} — ${ev.leaveType} (${ev.status})`}
+                          title={`${ev.name} — ${leaveTypeLabel(ev.leaveType)} (${ev.status})`}
                           className={`rounded px-1 py-0.5 text-[10px] font-medium text-white truncate ${STATUS_COLORS[ev.status] ?? "bg-gray-400"}`}
                         >
                           {ev.name}
@@ -217,7 +227,7 @@ export function LeaveCalendarClient({ events: initialEvents, currentMonth, curre
                   <div>
                     <p className="text-body-medium">{ev.name}</p>
                     <p className="text-muted">
-                      {ev.dept} · {ev.leaveType.toLowerCase()} · {ev.days} day{ev.days !== 1 ? "s" : ""}
+                      {ev.dept} · {leaveTypeLabel(ev.leaveType)} · {ev.days} day{ev.days !== 1 ? "s" : ""}
                     </p>
                   </div>
                 </div>
@@ -238,6 +248,7 @@ export function LeaveCalendarClient({ events: initialEvents, currentMonth, curre
           </div>
         </div>
       )}
+      <Toast message={toast} />
     </div>
   );
 }

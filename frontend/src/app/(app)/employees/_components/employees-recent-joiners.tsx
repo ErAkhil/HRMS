@@ -60,7 +60,7 @@ export function EmployeesRecentJoiners({ newJoiners, deptBadgeColor }: Readonly<
         </div>
       )}
       <div className="mt-4 border-t border-gray-100 pt-3 dark:border-dark-3">
-        <Link href="/employees?filter=new" className="text-sm font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400">
+        <Link href="/employees?sort=newest" className="text-sm font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400">
           View all new joiners →
         </Link>
       </div>

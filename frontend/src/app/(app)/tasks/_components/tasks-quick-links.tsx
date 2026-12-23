@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-export function TasksQuickLinks() {
+export function TasksQuickLinks({ canSeeProjects }: Readonly<{ canSeeProjects: boolean }>) {
   return (
     <div className="rounded-xl bg-white p-5 shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
       <h2 className="mb-4 font-semibold text-dark dark:text-white">Quick Navigation</h2>
@@ -25,7 +25,7 @@ export function TasksQuickLinks() {
           </div>
         </Link>
 
-        <Link
+        {canSeeProjects && <Link
           href="/tasks/projects"
           className="group flex flex-col justify-between rounded-xl border border-gray-2 p-5 hover:border-primary-400 dark:border-dark-3 dark:hover:border-primary-500 transition-colors"
         >
@@ -43,7 +43,7 @@ export function TasksQuickLinks() {
             <p className="font-semibold text-dark dark:text-white">Projects Overview</p>
             <p className="mt-0.5 text-xs text-dark-5 dark:text-dark-6">Track project milestones</p>
           </div>
-        </Link>
+        </Link>}
       </div>
     </div>
   );

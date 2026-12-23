@@ -43,11 +43,10 @@ const COLUMN_CONFIG: { key: ColumnKey; label: string; headerColor: string; dotCo
   { key: "done",      label: "Done",        headerColor: "border-emerald-dark", dotColor: "bg-emerald-dark" },
 ];
 
-const todayStart = new Date();
-todayStart.setHours(0, 0, 0, 0);
-
 function toKanbanTask(t: SerializedTask): KanbanTask {
   const due = t.dueDate ? new Date(t.dueDate) : null;
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
   return {
     id: t.id,
     title: t.title,
@@ -90,25 +89,19 @@ export function KanbanPageClient({ tasks }: Readonly<Props>) {
     const nextStatus = COLUMN_TO_NEXT_STATUS[colKey];
     if (!nextStatus) return;
     startTransition(async () => {
-      try {
-        await updateTaskStatus(taskId, nextStatus);
-        setToast("Task moved to next stage!");
-        router.refresh();
-      } catch (err) {
-        setToast(err instanceof Error ? err.message : "Failed to move task");
-      }
+      const result = await updateTaskStatus(taskId, nextStatus);
+      if (!result.ok) { setToast(result.error); return; }
+      setToast("Task moved to next stage!");
+      router.refresh();
     });
   }
 
   function handleDelete(taskId: string) {
     startTransition(async () => {
-      try {
-        await deleteTask(taskId);
-        setToast("Task deleted.");
-        router.refresh();
-      } catch (err) {
-        setToast(err instanceof Error ? err.message : "Failed to delete task");
-      }
+      const result = await deleteTask(taskId);
+      if (!result.ok) { setToast(result.error); return; }
+      setToast("Task deleted.");
+      router.refresh();
     });
   }
 
@@ -121,19 +114,16 @@ export function KanbanPageClient({ tasks }: Readonly<Props>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     startTransition(async () => {
-      try {
-        await createTask({
-          title: fd.get("title") as string,
-          priority: (fd.get("priority") as "HIGH" | "MEDIUM" | "LOW") || "MEDIUM",
-          dueDate: (fd.get("dueDate") as string) || undefined,
-          status: COLUMN_TO_STATUS[addColumn],
-        });
-        setShowAddModal(false);
-        setToast("Task added to board!");
-        router.refresh();
-      } catch (err) {
-        setToast(err instanceof Error ? err.message : "Failed to create task");
-      }
+      const result = await createTask({
+        title: fd.get("title") as string,
+        priority: (fd.get("priority") as "HIGH" | "MEDIUM" | "LOW") || "MEDIUM",
+        dueDate: (fd.get("dueDate") as string) || undefined,
+        status: COLUMN_TO_STATUS[addColumn],
+      });
+      if (!result.ok) { setToast(result.error); return; }
+      setShowAddModal(false);
+      setToast("Task added to board!");
+      router.refresh();
     });
   }
 
@@ -142,18 +132,15 @@ export function KanbanPageClient({ tasks }: Readonly<Props>) {
     if (!editTask) return;
     const fd = new FormData(e.currentTarget);
     startTransition(async () => {
-      try {
-        await updateTask(editTask.id, {
-          title: fd.get("title") as string,
-          priority: fd.get("priority") as "HIGH" | "MEDIUM" | "LOW",
-          dueDate: (fd.get("dueDate") as string) || undefined,
-        });
-        setEditTask(null);
-        setToast("Task updated!");
-        router.refresh();
-      } catch (err) {
-        setToast(err instanceof Error ? err.message : "Failed to update task");
-      }
+      const result = await updateTask(editTask.id, {
+        title: fd.get("title") as string,
+        priority: fd.get("priority") as "HIGH" | "MEDIUM" | "LOW",
+        dueDate: (fd.get("dueDate") as string) || null,
+      });
+      if (!result.ok) { setToast(result.error); return; }
+      setEditTask(null);
+      setToast("Task updated!");
+      router.refresh();
     });
   }
 

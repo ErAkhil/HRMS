@@ -1,6 +1,7 @@
-import { IsEmail, IsString, IsOptional, IsNumber, IsPositive, IsEnum } from 'class-validator';
+import { IsEmail, IsString, IsOptional, IsNumber, IsEnum, Max, MaxLength, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 import { UserRole } from '@prisma/client';
+import { MAX_SALARY } from './salary-limit';
 
 export class CreateEmployeeDto {
   @IsString()
@@ -27,8 +28,9 @@ export class CreateEmployeeDto {
   startDate: string;
 
   @Type(() => Number)
-  @IsNumber()
-  @IsPositive()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @Max(MAX_SALARY)
   salary: number;
 
   @IsOptional()
@@ -38,4 +40,9 @@ export class CreateEmployeeDto {
   @IsOptional()
   @IsEnum(UserRole)
   role?: UserRole;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  managerId?: string;
 }

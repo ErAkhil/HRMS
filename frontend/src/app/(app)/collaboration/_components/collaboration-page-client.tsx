@@ -8,6 +8,7 @@ import { sendMessage, createChannel } from "@/lib/actions/collaboration";
 import { useRouter } from "next/navigation";
 import { NewMessageModal } from "./new-message-modal";
 import { CreateChannelModal } from "./create-channel-modal";
+import { ChannelIcon } from "./channel-icon";
 
 type Channel = {
   id: string;
@@ -49,14 +50,16 @@ export function CollaborationPageClient({ channels, stats }: Readonly<{ channels
     }
   }
 
-  async function handleCreateChannel(name: string) {
+  async function handleCreateChannel(name: string, isPrivate: boolean) {
     try {
-      await createChannel(name);
+      const result = await createChannel(name, isPrivate);
+      if (!result.ok) return result.error;
       setShowChannelModal(false);
       setToast("Channel created!");
       router.refresh();
+      return null;
     } catch {
-      setToast("Failed to create channel.");
+      return "Failed to create channel.";
     }
   }
 
@@ -135,7 +138,7 @@ export function CollaborationPageClient({ channels, stats }: Readonly<{ channels
                 onClick={() => setShowNewMessageModal(true)}
               >
                 <div className="flex items-center gap-2 mb-1">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-md bg-gray-100 text-xs font-bold text-dark-5 dark:bg-dark-3 dark:text-dark-6">#</span>
+                  <span className="flex h-7 w-7 items-center justify-center rounded-md bg-gray-100 text-xs font-bold text-dark-5 dark:bg-dark-3 dark:text-dark-6"><ChannelIcon isPrivate={ch.isPrivate} /></span>
                   <p className="text-sm font-semibold text-dark dark:text-white">#{ch.name}</p>
                   {ch.isPrivate && (
                     <span className="ml-auto rounded-full bg-amber-light px-1.5 py-0.5 text-[10px] font-medium text-amber-dark">Private</span>

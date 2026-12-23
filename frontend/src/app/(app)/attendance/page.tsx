@@ -7,6 +7,7 @@ import {
 import { requireAuth, hasPlanAccess } from "@/lib/session";
 import { getIdleConfig, getMyIdleDay } from "@/lib/actions/idle";
 import { AttendancePageClient } from "./_components/AttendancePageClient";
+import { orElse } from "@/lib/or-else";
 
 async function myIdleToday() {
   const user = await requireAuth();
@@ -24,7 +25,7 @@ export default async function AttendancePage() {
 
   const [records, myStatus, stats, heatmap, idle] = await Promise.all([
     getTodayAttendance(),
-    getMyAttendanceDay().catch(() => null),
+    getMyAttendanceDay().catch(orElse(null)),
     getAttendanceStats(),
     getMonthlyHeatmap(month, year),
     myIdleToday(),

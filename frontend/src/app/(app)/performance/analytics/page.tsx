@@ -1,6 +1,8 @@
 import type { PerformanceAnalytics } from "@/lib/actions/performance";
 import { getPerformanceAnalytics } from "@/lib/actions/performance";
 import Image from "next/image";
+import { orElse } from "@/lib/or-else";
+import { requireAuth } from "@/lib/session";
 
 export const metadata = { title: "Performance Analytics" };
 
@@ -28,7 +30,7 @@ function PageHeader({ reviewedCount, companyAvg }: Readonly<{ reviewedCount: num
   );
 }
 
-function AIInsightCard({ leadingDept, companyAvg }: Readonly<{ leadingDept: Department; companyAvg: number }>) {
+function AIInsightCard({ leadingDept, companyAvg, isManager }: Readonly<{ leadingDept: Department; companyAvg: number; isManager: boolean }>) {
   return (
     <div
       className="rounded-xl p-5 text-white"
@@ -45,7 +47,9 @@ function AIInsightCard({ leadingDept, companyAvg }: Readonly<{ leadingDept: Depa
           <p className="text-sm font-medium text-white">
             {leadingDept.name} leads performance with an average score of {leadingDept.avgScore}
             {companyAvg > 0 && ` — ${(leadingDept.avgScore - companyAvg).toFixed(1)} points above the company average of ${companyAvg}`}.
-            Top performer: {leadingDept.topPerformer}.
+            {isManager
+              ? leadingDept.topPerformer !== "—" && ` Top in your team: ${leadingDept.topPerformer}.`
+              : ` Top performer: ${leadingDept.topPerformer}.`}
           </p>
         </div>
       </div>
@@ -62,7 +66,7 @@ function EmptyAnalyticsState() {
   );
 }
 
-function DepartmentComparisonTable({ departments }: Readonly<{ departments: readonly Department[] }>) {
+function DepartmentComparisonTable({ departments, isManager }: Readonly<{ departments: readonly Department[]; isManager: boolean }>) {
   return (
     <div className="rounded-xl bg-white shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
       <div className="border-b border-gray-3 dark:border-dark-3 px-5 py-4">
@@ -75,7 +79,7 @@ function DepartmentComparisonTable({ departments }: Readonly<{ departments: read
               <th className="px-5 py-3 text-left text-xs font-semibold text-dark-5 dark:text-dark-6">Department</th>
               <th className="px-5 py-3 text-left text-xs font-semibold text-dark-5 dark:text-dark-6">Reviewed</th>
               <th className="px-5 py-3 text-left text-xs font-semibold text-dark-5 dark:text-dark-6">Avg Score</th>
-              <th className="px-5 py-3 text-left text-xs font-semibold text-dark-5 dark:text-dark-6">Top Performer</th>
+              <th className="px-5 py-3 text-left text-xs font-semibold text-dark-5 dark:text-dark-6">{isManager ? "Top in Your Team" : "Top Performer"}</th>
             </tr>
           </thead>
           <tbody>
@@ -131,13 +135,13 @@ function PerformanceDistributionCard({ distribution }: Readonly<{ distribution: 
   );
 }
 
-function TopPerformersCard({ topPerformers }: Readonly<{ topPerformers: readonly TopPerformer[] }>) {
+function TopPerformersCard({ topPerformers, isManager }: Readonly<{ topPerformers: readonly TopPerformer[]; isManager: boolean }>) {
   if (topPerformers.length === 0) return null;
 
   return (
     <div className="rounded-xl bg-white shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
       <div className="border-b border-gray-3 dark:border-dark-3 px-5 py-4">
-        <h2 className="text-sm font-semibold text-dark dark:text-white">Top Performers</h2>
+        <h2 className="text-sm font-semibold text-dark dark:text-white">{isManager ? "Top performers in your team" : "Top Performers"}</h2>
       </div>
       <div className="divide-y divide-gray-3 dark:divide-dark-3">
         {topPerformers.map((emp, idx) => {
@@ -173,7 +177,10 @@ function TopPerformersCard({ topPerformers }: Readonly<{ topPerformers: readonly
 }
 
 export default async function PerformanceAnalyticsPage() {
-  const data = await getPerformanceAnalytics().catch(() => null);
+  const user = await requireAuth();
+  // Managers get company-wide averages but names and scores only for their direct reports.
+  const isManager = user.role === "MANAGER";
+  const data = await getPerformanceAnalytics().catch(orElse(null));
 
   const departments = data?.departments ?? [];
   const distribution = data?.distribution ?? [];
@@ -186,18 +193,18 @@ export default async function PerformanceAnalyticsPage() {
     <div className="space-y-5">
       <PageHeader reviewedCount={reviewedCount} companyAvg={companyAvg} />
 
-      {leadingDept && <AIInsightCard leadingDept={leadingDept} companyAvg={companyAvg} />}
+      {leadingDept && <AIInsightCard leadingDept={leadingDept} companyAvg={companyAvg} isManager={isManager} />}
 
       {reviewedCount === 0 ? (
         <EmptyAnalyticsState />
       ) : (
         <>
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <DepartmentComparisonTable departments={departments} />
+            <DepartmentComparisonTable departments={departments} isManager={isManager} />
             <PerformanceDistributionCard distribution={distribution} />
           </div>
 
-          <TopPerformersCard topPerformers={topPerformers} />
+          <TopPerformersCard topPerformers={topPerformers} isManager={isManager} />
         </>
       )}
     </div>

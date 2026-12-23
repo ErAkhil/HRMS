@@ -1,13 +1,15 @@
 import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { JobRunner } from '../jobs/job-runner.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PlanService } from '../plan/plan.service';
 import { MailService } from '../mail/mail.service';
 import { AuditService } from '../audit/audit.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import { addDays, toDate, toKey, todayIn, type DayKey } from '../leave/leave-dates';
+import { manageableEmployees } from '../attendance/attendance-scope';
 import { minutesOfDay, zonedInstant } from '../attendance/attendance-time';
-import { EXIT_TASKS } from './onboarding.service';
+import { parseExitTasks } from './exit-checklist.logic';
 import {
   offboardingReminder, onboardingReminder, parseTasks, recipients,
   type OffboardingReminder, type OnboardingReminder,
@@ -17,6 +19,7 @@ import {
 const SEND_FROM_MINUTE = 8 * 60;
 
 const MANAGER = { select: { email: true, isActive: true, user: { select: { isActive: true } } } } as const;
+const EXIT_CHECKLIST = { select: { tasks: true } } as const;
 type ManagerRow = { email: string; isActive: boolean; user: { isActive: boolean } } | null;
 const managerEmail = (m: ManagerRow) => (m?.isActive && m.user.isActive ? m.email : null);
 
@@ -42,13 +45,16 @@ export class LifecycleRemindersService {
     private readonly plans: PlanService,
     private readonly mail: MailService,
     private readonly audit: AuditService,
+    private readonly jobs: JobRunner,
   ) {}
 
   // Hourly, so each org is handled soon after its own 8 AM; the per-day email check makes repeats harmless.
   @Cron('10 * * * *')
   async scheduled() {
-    const r = await this.runAll();
-    if (r.sent) this.logger.log(`Sent ${r.sent} lifecycle reminder(s) across ${r.orgs} org(s)`);
+    await this.jobs.run('lifecycle-reminders', 45, async () => {
+      const r = await this.runAll();
+      if (r.sent) this.logger.log(`Sent ${r.sent} lifecycle reminder(s) across ${r.orgs} org(s)`);
+    });
   }
 
   async runAll(): Promise<RunResult> {
@@ -96,17 +102,19 @@ export class LifecycleRemindersService {
 
   /** The manual "send reminder" button on an offboarding record. Works on every plan: it's a one-off, not automation. */
   async remindExit(employeeId: string, user: JwtPayload) {
+    const scope = manageableEmployees(user);
+    if (!scope) throw new ForbiddenException();
     const e = await this.prisma.employee.findFirst({
-      where: { id: employeeId, orgId: user.orgId, exitReason: { not: null } },
-      select: { firstName: true, lastName: true, endDate: true, manager: MANAGER, org: { select: { id: true, timezone: true, hrEmail: true } } },
+      where: { AND: [scope, { id: employeeId, exitReason: { not: null } }] },
+      select: { firstName: true, lastName: true, endDate: true, exitChecklist: EXIT_CHECKLIST, manager: MANAGER, org: { select: { id: true, timezone: true, hrEmail: true } } },
     });
-    if (!e) throw new NotFoundException('Offboarding record not found');
+    if (!e) throw new NotFoundException('Offboarding record not found, or you are not allowed to send reminders for it');
     const name = `${e.firstName} ${e.lastName}`;
     const to = recipients(managerEmail(e.manager), await this.hrEmails(e.org));
     if (to) {
       await this.mail.send({
         orgId: user.orgId, ...to, event: 'offboarding.reminder',
-        content: this.exitContent(name, e.endDate ? toKey(e.endDate) : null),
+        content: this.exitContent(name, e.endDate ? toKey(e.endDate) : null, e.exitChecklist?.tasks),
       });
     }
     return { success: !!to, name };
@@ -131,7 +139,7 @@ export class LifecycleRemindersService {
       }),
       this.prisma.employee.findMany({
         where: { orgId: org.id, isActive: true, exitReason: { not: null }, endDate: { gte: toDate(addDays(today, 1)), lt: toDate(addDays(today, 8)) } },
-        select: { firstName: true, lastName: true, endDate: true, manager: MANAGER },
+        select: { firstName: true, lastName: true, endDate: true, exitChecklist: EXIT_CHECKLIST, manager: MANAGER },
       }),
     ]);
 
@@ -167,17 +175,18 @@ export class LifecycleRemindersService {
       const kind = offboardingReminder(lastDay, today);
       if (!kind) continue;
       const name = `${e.firstName} ${e.lastName}`;
-      await deliver('offboarding.reminder', OFFBOARDING_SUBJECT[kind](name), e.manager, this.exitContent(name, lastDay));
+      await deliver('offboarding.reminder', OFFBOARDING_SUBJECT[kind](name), e.manager, this.exitContent(name, lastDay, e.exitChecklist?.tasks));
     }
     return out;
   }
 
-  private exitContent(name: string, lastDay: DayKey | null) {
+  private exitContent(name: string, lastDay: DayKey | null, tasks: unknown) {
+    const open = parseExitTasks(tasks).filter((t) => !t.done);
     return {
       subject: lastDay ? `Offboarding reminder: ${name} (last day ${lastDay})` : `Offboarding reminder: ${name}`,
       paragraphs: [
         lastDay ? `${name}'s last working day is ${lastDay}.` : `${name} is being offboarded.`,
-        `Make sure these are done: ${EXIT_TASKS.map((t) => t.label).join(', ')}.`,
+        open.length ? `Still to do: ${open.map((t) => t.title).join(', ')}.` : 'Every exit task is ticked off.',
       ],
       action: { label: 'Open offboarding', url: `${this.mail.appUrl}/onboarding/offboarding` },
     };

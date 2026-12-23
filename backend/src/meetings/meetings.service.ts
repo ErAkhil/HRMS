@@ -1,55 +1,95 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { paging } from '../common/utils/paging';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { CreateMeetingDto } from './dto/create-meeting.dto';
+import type { CountMeetingsDto, ListMeetingsDto } from './dto/list-meetings.dto';
+import { orgTimeZone } from './org-time-zone';
+import { dayWindow, earliestLiveStart, isLive, isPast, meetingStart, tabFilter, tabOrder } from './meetings.logic';
+
+/** HR and managers see every meeting of the company, everyone else the ones they take part in or scheduled. */
+export function visibleMeetings(user: JwtPayload): Prisma.MeetingWhereInput {
+  const isPrivileged = user.role === 'HR_ADMIN' || user.role === 'SUPER_ADMIN' || user.role === 'MANAGER';
+  if (isPrivileged) return { orgId: user.orgId };
+  return {
+    orgId: user.orgId,
+    OR: [{ participants: { some: { employeeId: user.employeeId ?? '__NONE__' } } }, { createdById: user.sub }],
+  };
+}
 
 @Injectable()
 export class MeetingsService {
   constructor(private prisma: PrismaService) {}
 
-  async getMeetings(user: JwtPayload) {
-    const isPrivileged = user.role === 'HR_ADMIN' || user.role === 'SUPER_ADMIN' || user.role === 'MANAGER';
-    const ownId = user.employeeId ?? '__NONE__';
+  /** One page of the upcoming, live or past meetings, with the number of each. */
+  async getMeetings(user: JwtPayload, query: ListMeetingsDto) {
+    const { page, pageSize, window } = paging(query);
+    const when = query.when ?? 'upcoming';
+    const now = new Date();
+    const scope = visibleMeetings(user);
+    const liveIds = await this.liveMeetingIds(scope, now);
 
-    const meetings = await this.prisma.meeting.findMany({
-      where: {
-        orgId: user.orgId,
-        ...(isPrivileged ? {} : { participants: { some: { employeeId: ownId } } }),
-      },
-      include: {
-        participants: {
-          include: {
-            employee: { select: { id: true, firstName: true, lastName: true, avatarUrl: true } },
+    const [meetings, upcoming, past] = await Promise.all([
+      this.prisma.meeting.findMany({
+        where: { AND: [scope, tabFilter(when, now, liveIds)] },
+        include: {
+          participants: {
+            include: {
+              employee: { select: { id: true, firstName: true, lastName: true, avatarUrl: true } },
+            },
           },
         },
-      },
-      orderBy: { scheduledAt: 'asc' },
-    });
+        orderBy: tabOrder(when),
+        ...window,
+      }),
+      this.prisma.meeting.count({ where: { AND: [scope, tabFilter('upcoming', now, liveIds)] } }),
+      this.prisma.meeting.count({ where: { AND: [scope, tabFilter('past', now, liveIds)] } }),
+    ]);
+    const counts = { upcoming, live: liveIds.length, past };
 
-    const now = new Date();
-    return meetings.map((m) => {
-      const endMs = m.scheduledAt.getTime() + m.durationMins * 60 * 1000;
-      const isLive = now >= m.scheduledAt && now.getTime() < endMs;
-      const isPast = now.getTime() >= endMs;
+    const items = meetings.map((m) => ({
+      id: m.id,
+      title: m.title,
+      type: m.type,
+      scheduledAt: m.scheduledAt.toISOString(),
+      durationMins: m.durationMins,
+      platform: m.platform,
+      meetingUrl: m.meetingUrl,
+      agenda: m.agenda,
+      isLive: isLive(m, now),
+      isPast: isPast(m, now),
+      participants: m.participants.map((p) => ({
+        id: p.employee.id,
+        name: `${p.employee.firstName} ${p.employee.lastName}`,
+        avatarUrl: p.employee.avatarUrl,
+      })),
+    }));
+    return { items, total: counts[when], page, pageSize, counts };
+  }
 
-      return {
-        id: m.id,
-        title: m.title,
-        type: m.type,
-        scheduledAt: m.scheduledAt.toISOString(),
-        durationMins: m.durationMins,
-        platform: m.platform,
-        meetingUrl: m.meetingUrl,
-        agenda: m.agenda,
-        isLive,
-        isPast,
-        participants: m.participants.map((p) => ({
-          id: p.employee.id,
-          name: `${p.employee.firstName} ${p.employee.lastName}`,
-          avatarUrl: p.employee.avatarUrl,
-        })),
-      };
+  /** Counts today's meetings, in the company's time zone, unless a period is given. */
+  async countMeetings(user: JwtPayload, { from, to }: CountMeetingsDto) {
+    const scheduledAt = from && to
+      ? { gte: new Date(from), lt: new Date(to) }
+      : dayWindow(await orgTimeZone(this.prisma, user.orgId));
+    const count = await this.prisma.meeting.count({
+      where: { ...visibleMeetings(user), scheduledAt },
     });
+    return { count };
+  }
+
+  private async liveMeetingIds(scope: Prisma.MeetingWhereInput, now: Date) {
+    const { _max } = await this.prisma.meeting.aggregate({
+      where: { ...scope, scheduledAt: { lte: now } },
+      _max: { durationMins: true },
+    });
+    if (_max.durationMins === null) return [];
+    const started = await this.prisma.meeting.findMany({
+      where: { ...scope, scheduledAt: { lte: now, gt: earliestLiveStart(_max.durationMins, now) } },
+      select: { id: true, scheduledAt: true, durationMins: true },
+    });
+    return started.filter((m) => isLive(m, now)).map((m) => m.id);
   }
 
   async getMeetingEmployees(user: JwtPayload) {
@@ -77,8 +117,14 @@ export class MeetingsService {
       throw new BadRequestException('Add at least one participant');
     }
 
-    const scheduledAt = new Date(`${dto.date}T${dto.time}`);
-    if (isNaN(scheduledAt.getTime())) throw new BadRequestException('Invalid date or time');
+    const scheduledAt = meetingStart(dto.date, dto.time, await orgTimeZone(this.prisma, user.orgId));
+    if (!scheduledAt) throw new BadRequestException('Invalid date or time');
+
+    const participantIds = [...new Set(dto.participantIds)];
+    const inOrg = await this.prisma.employee.count({ where: { id: { in: participantIds }, orgId: user.orgId } });
+    if (inOrg !== participantIds.length) {
+      throw new BadRequestException('One or more participants are not in your organization');
+    }
 
     return this.prisma.meeting.create({
       data: {
@@ -92,7 +138,7 @@ export class MeetingsService {
         agenda: dto.agenda ?? null,
         createdById: user.sub,
         participants: {
-          create: dto.participantIds.map((employeeId) => ({ employeeId })),
+          create: participantIds.map((employeeId) => ({ employeeId })),
         },
       },
     });

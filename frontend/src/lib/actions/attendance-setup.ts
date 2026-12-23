@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { requireAuth, requireRole } from "@/lib/session";
 import { api } from "@/lib/api-client";
@@ -35,7 +36,11 @@ export type ScheduleFallback = Omit<WorkSchedule, "id" | "isDefault" | "employee
 export type ScheduleEmployee = { id: string; firstName: string; lastName: string; title: string; workScheduleId: string | null; department: { name: string } | null };
 export type CompOffCredit = { id: string; date: string; days: number; workedMinutes: number; expiresOn: string | null; revoked: boolean };
 
-const message = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
+/** Lets the sign-out redirect of an expired session through instead of turning it into a message. */
+function message(err: unknown, fallback: string) {
+  unstable_rethrow(err);
+  return err instanceof Error ? err.message : fallback;
+}
 
 function refresh() {
   revalidatePath("/attendance");

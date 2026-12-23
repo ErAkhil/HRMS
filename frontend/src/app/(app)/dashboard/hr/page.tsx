@@ -5,6 +5,7 @@ import { HrKpiRow } from "./_components/hr-kpi-row";
 import { HrThreeColumns } from "./_components/hr-three-columns";
 import { HrHeadcountAttrition } from "./_components/hr-headcount-attrition";
 import { HrAttendanceOverviewClient } from "./_components/hr-attendance-overview-client";
+import { orElse } from "@/lib/or-else";
 
 export const metadata = { title: "HR Dashboard | Monja" };
 
@@ -20,8 +21,8 @@ function formatDate(iso: string) {
 
 export default async function HRDashboardPage() {
   const [data, payrollRuns] = await Promise.all([
-    getHrDashboardData().catch(() => null),
-    getPayrollRuns().catch(() => []),
+    getHrDashboardData().catch(orElse(null)),
+    getPayrollRuns().catch(orElse([])),
   ]);
 
   const firstName = data?.userName ?? "there";

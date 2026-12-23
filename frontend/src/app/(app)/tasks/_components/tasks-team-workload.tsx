@@ -1,32 +1,41 @@
 import Image from "next/image";
-
-type TeamMember = {
-  name: string;
-  avatarUrl: string | null;
-  tasks: number;
-  done: number;
-};
+import type { TeamWorkload } from "@/lib/actions/tasks";
 
 type TasksTeamWorkloadProps = {
-  teamWorkload: TeamMember[];
+  workload: TeamWorkload | null;
 };
 
-export function TasksTeamWorkload({ teamWorkload }: TasksTeamWorkloadProps) {
-  if (teamWorkload.length === 0) {
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Says what the table leaves out, so a big team never looks smaller than it is. */
+function coverageNote({ members, teamSize, withTasks }: TeamWorkload) {
+  const parts: string[] = [];
+  if (withTasks > members.length) parts.push(`Showing the ${members.length} busiest of ${count(withTasks, "person", "people")} with tasks.`);
+  const idle = teamSize - withTasks;
+  if (idle > 0) parts.push(`${count(idle, "person has", "people have")} no tasks.`);
+  return parts.join(" ");
+}
+
+export function TasksTeamWorkload({ workload }: TasksTeamWorkloadProps) {
+  if (!workload || workload.members.length === 0) {
     return (
       <div className="rounded-xl bg-white p-5 shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
         <h2 className="font-semibold text-dark dark:text-white mb-4">Team Workload</h2>
-        <p className="text-sm text-dark-5 dark:text-dark-6 py-4">No task assignments yet.</p>
+        <p className="text-sm text-dark-5 dark:text-dark-6 py-4">
+          {workload ? "No task assignments yet." : "Team workload couldn't be loaded. Refresh to try again."}
+        </p>
       </div>
     );
   }
+  const teamWorkload = workload.members;
+  const note = coverageNote(workload);
 
   return (
     <div className="rounded-xl bg-white p-5 shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
       <div className="mb-4 flex items-center justify-between">
         <h2 className="font-semibold text-dark dark:text-white">Team Workload</h2>
         <span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs text-primary-600 dark:bg-primary-900/20 dark:text-primary-300">
-          {teamWorkload.length} member{teamWorkload.length !== 1 ? "s" : ""}
+          {count(workload.teamSize, "member", "members")}
         </span>
       </div>
       <div className="overflow-x-auto">
@@ -44,7 +53,7 @@ export function TasksTeamWorkload({ teamWorkload }: TasksTeamWorkloadProps) {
               const pct = m.tasks > 0 ? Math.round((m.done / m.tasks) * 100) : 0;
               const initials = m.name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2);
               return (
-                <tr key={m.name}>
+                <tr key={m.id}>
                   <td className="py-2.5 pr-2">
                     <div className="flex items-center gap-2">
                       {m.avatarUrl ? (
@@ -72,6 +81,7 @@ export function TasksTeamWorkload({ teamWorkload }: TasksTeamWorkloadProps) {
           </tbody>
         </table>
       </div>
+      {note && <p className="mt-3 text-xs text-dark-5 dark:text-dark-6">{note}</p>}
     </div>
   );
 }

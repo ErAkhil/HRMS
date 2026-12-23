@@ -29,6 +29,9 @@ interface Props {
 
 const REQUEST_HISTORY_LIMIT = 12;
 
+/** An error whose message was written for the user. */
+class ReplyError extends Error {}
+
 function getProcessingStatus(message: string): string {
   if (/payroll|payout|salary|gross.*pay|net.*pay|total.*pay|disburs/i.test(message)) return "Fetching payroll data…";
   if (/leave|vacation|days off|leave balance|leave request/i.test(message)) return "Fetching leave data…";
@@ -156,11 +159,11 @@ export function AIChat({ context, userName, planInfo, initialConversations }: Re
     [planInfo.historyEnabled, bumpConversationCount]
   );
 
-  const setAssistantError = useCallback((aiMsgId: string) => {
+  const setAssistantError = useCallback((aiMsgId: string, message: string) => {
     setMessages((prev) =>
       prev.map((m) =>
         m.id === aiMsgId
-          ? { ...m, content: "Sorry, I ran into an error. Please try again." }
+          ? { ...m, content: message }
           : m
       )
     );
@@ -181,6 +184,10 @@ export function AIChat({ context, userName, planInfo, initialConversations }: Re
         signal: abortRef.current.signal,
       });
 
+      if (res.status === 403 || res.status === 503) {
+        const body = await res.json().catch(() => null) as { message?: string } | null;
+        throw new ReplyError(body?.message ?? "The AI Assistant is unavailable right now.");
+      }
       if (!res.ok || !res.body) {
         throw new Error("Request failed");
       }
@@ -255,7 +262,7 @@ export function AIChat({ context, userName, planInfo, initialConversations }: Re
       ]);
     } catch (err) {
       if ((err as Error).name !== "AbortError") {
-        setAssistantError(aiMsgId);
+        setAssistantError(aiMsgId, err instanceof ReplyError ? err.message : "Sorry, I ran into an error. Please try again.");
       }
     } finally {
       setIsStreaming(false);
@@ -585,6 +592,7 @@ export function AIChat({ context, userName, planInfo, initialConversations }: Re
                     send();
                   }
                 }}
+                aria-label="Message to the AI assistant"
                 placeholder="Ask anything about HR, payroll, leave, attendance…"
                 rows={1}
                 disabled={isStreaming}

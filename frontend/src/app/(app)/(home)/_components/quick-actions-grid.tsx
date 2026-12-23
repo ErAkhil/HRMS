@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { checkRouteAccess } from "@/lib/route-access";
+import { requireAuth } from "@/lib/session";
 
 const ACTIONS = [
   {
@@ -69,12 +71,14 @@ const ACTIONS = [
   },
 ];
 
-export function QuickActionsGrid() {
+export async function QuickActionsGrid() {
+  const user = await requireAuth();
+  const actions = ACTIONS.filter((a) => checkRouteAccess(a.href.split("?")[0], user.role, user.plan) !== "forbidden");
   return (
     <div className="card-p">
       <h3 className="section-title mb-4">Quick Actions</h3>
       <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-3">
-        {ACTIONS.map((a) => (
+        {actions.map((a) => (
           <Link
             key={a.label}
             href={a.href}

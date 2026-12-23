@@ -36,12 +36,12 @@ const RIGHTS = [
 ];
 
 const MEASURES = [
-  { icon: "🔒", title: "Encryption at rest and in transit", desc: "All data is encrypted using AES-256 at rest and TLS 1.3 in transit." },
-  { icon: "🏢", title: "Data isolation", desc: "Each organization's data is stored in isolated partitions using row-level security in PostgreSQL." },
-  { icon: "🗺️", title: "Data residency", desc: "Customer data is stored in Supabase's EU/India region depending on plan configuration." },
-  { icon: "📝", title: "Audit logs", desc: "Every data access and modification is logged with user identity, timestamp, and action type." },
+  { icon: "🔒", title: "Encryption", desc: "Data travels over HTTPS and is encrypted at rest by our database host." },
+  { icon: "🔐", title: "Password protection", desc: "Passwords are stored as secure hashes, repeated sign-in attempts are slowed down, and you can sign out of every device at once." },
+  { icon: "🏢", title: "Data isolation", desc: "Every request is checked against the user's organization, so one organization cannot see another's data." },
+  { icon: "🗺️", title: "Data residency", desc: "Customer data is hosted on Supabase. Contact us for the hosting region." },
+  { icon: "📝", title: "Audit logs", desc: "Key changes are logged with user identity, timestamp, and action type." },
   { icon: "🔑", title: "Access controls", desc: "Role-based access ensures employees only see data they are authorized to view." },
-  { icon: "🧪", title: "Regular testing", desc: "We conduct annual penetration testing and quarterly security reviews." },
 ];
 
 export default function GdprPage() {
@@ -55,7 +55,7 @@ export default function GdprPage() {
         <div className="mx-auto max-w-3xl px-6">
           <p className="text-sm font-semibold uppercase tracking-wider text-primary-400 mb-3">Legal</p>
           <h1 className="text-4xl font-extrabold tracking-tight mb-4">GDPR & Data Privacy</h1>
-          <p className="text-slate-400">Last updated: <span className="text-slate-300">May 1, 2026</span></p>
+          <p className="text-slate-400">Last updated: <span className="text-slate-300">December 2026</span></p>
           <p className="mt-4 text-lg text-slate-400 leading-relaxed">
             Monja is committed to data privacy and complies with the General Data Protection Regulation (GDPR), the Digital Personal Data Protection Act (DPDP) 2023, and other applicable data protection laws.
           </p>
@@ -122,7 +122,7 @@ export default function GdprPage() {
               If your organization operates in the EU or processes personal data of EU residents, you may require a Data Processing Agreement (DPA) to be signed with Monja as part of your GDPR compliance obligations.
             </p>
             <p className="text-sm text-slate-400 leading-relaxed mb-6">
-              Our DPA is based on the European Commission&rsquo;s Standard Contractual Clauses (SCCs) and is available to all Pro Max plan customers. Pro plan customers may request a DPA by contacting our legal team.
+              Customers on any plan can request a DPA from our legal team. We&rsquo;ll send our agreement for your review and work through any changes your counsel needs.
             </p>
             <a
               href="mailto:legal@monja.app?subject=Data Processing Agreement Request"
@@ -138,9 +138,9 @@ export default function GdprPage() {
       <section className="py-12 border-t border-white/5">
         <div className="mx-auto max-w-3xl px-6">
           <div className="rounded-xl border border-white/10 bg-slate-900 p-6">
-            <h2 className="text-base font-semibold text-white mb-2">Data Protection Officer</h2>
+            <h2 className="text-base font-semibold text-white mb-2">Privacy contact</h2>
             <p className="text-sm text-slate-400 leading-relaxed">
-              For all data privacy enquiries, contact our DPO at{" "}
+              For all data privacy enquiries, contact our privacy team at{" "}
               <a href="mailto:privacy@monja.app" className="text-primary-400 hover:underline">privacy@monja.app</a>.
               For urgent security incidents, use{" "}
               <a href="mailto:security@monja.app" className="text-primary-400 hover:underline">security@monja.app</a>.

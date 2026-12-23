@@ -45,7 +45,7 @@ export function PayrollKpiCards({ stats }: { stats?: PayrollStats }) {
   return (
     <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
       <KpiCard
-        label="Total Payout"
+        label="Total Gross Pay"
         value={gross}
         sub={period}
         iconBg="bg-primary-50 dark:bg-primary-900/20"
@@ -56,7 +56,7 @@ export function PayrollKpiCards({ stats }: { stats?: PayrollStats }) {
         }
       />
       <KpiCard
-        label="Average Salary"
+        label="Average Gross Pay"
         value={avg}
         sub={stats ? `${stats.employeeCount} employees` : "per employee"}
         iconBg="bg-emerald-light dark:bg-emerald-dark/20"

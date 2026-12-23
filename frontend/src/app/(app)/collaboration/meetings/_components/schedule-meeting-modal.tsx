@@ -66,22 +66,19 @@ export function ScheduleMeetingModal({ employees, onClose, onSchedule }: Readonl
     setError("");
 
     startTransition(async () => {
-      try {
-        await createMeeting({
-          title: title.trim(),
-          type,
-          date,
-          time,
-          durationMins,
-          platform,
-          meetingUrl: meetingUrl.trim() || undefined,
-          agenda: agenda.trim() || undefined,
-          participantIds: Array.from(selectedIds),
-        });
-        onSchedule();
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to schedule meeting");
-      }
+      const result = await createMeeting({
+        title: title.trim(),
+        type,
+        date,
+        time,
+        durationMins,
+        platform,
+        meetingUrl: meetingUrl.trim() || undefined,
+        agenda: agenda.trim() || undefined,
+        participantIds: Array.from(selectedIds),
+      });
+      if (!result.ok) { setError(result.error); return; }
+      onSchedule();
     });
   }
 

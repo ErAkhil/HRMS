@@ -21,6 +21,6 @@ import { ApprovalRoutingController } from './approval-routing.controller';
     ApprovalChainsService, DelegationService, LeaveApprovalsService,
   ],
   controllers: [LeaveSettingsController, ApprovalRoutingController, LeaveController],
-  exports: [LeaveService, LeaveBalanceService, LeaveSettingsService, DelegationService],
+  exports: [LeaveService, LeaveBalanceService, LeaveSettingsService, DelegationService, LeaveApprovalsService],
 })
 export class LeaveModule {}

@@ -51,6 +51,8 @@ const CATEGORY_COLORS: Record<string, string> = {
   HR: "bg-primary-50 text-primary-600 dark:bg-primary-900/20 dark:text-primary-300",
 };
 
+const SHOWN_COURSES = 6;
+
 function getCategoryColor(cat: string) {
   return CATEGORY_COLORS[cat] ?? "bg-gray-100 text-gray-600 dark:bg-dark-3 dark:text-dark-6";
 }
@@ -68,12 +70,13 @@ export function LearningPageClient({ enrollments, certifications, allCourses, st
   const { toast, setToast } = useToast();
   const router = useRouter();
 
-  const inProgress = enrollments.filter((e) => e.progress > 0 && !e.completedAt);
+  const inProgress = enrollments.filter((e) => !e.completedAt);
   const completed = enrollments.filter((e) => e.completedAt);
 
   async function handleEnroll(courseId: string) {
     try {
-      await enrollInCourse(courseId);
+      const result = await enrollInCourse(courseId);
+      if (!result.ok) { setToast(result.error); return; }
       setToast("Enrolled successfully!");
       router.refresh();
     } catch {
@@ -234,9 +237,16 @@ export function LearningPageClient({ enrollments, certifications, allCourses, st
       {/* Available Courses */}
       {unenrolledCourses.length > 0 && (
         <div className="rounded-xl bg-white p-5 shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
-          <h2 className="mb-4 font-semibold text-dark dark:text-white">Available Courses</h2>
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="font-semibold text-dark dark:text-white">Available Courses</h2>
+            {unenrolledCourses.length > SHOWN_COURSES && (
+              <Link href="/learning/courses" className="text-xs font-medium text-primary-600 hover:underline dark:text-primary-300">
+                View all {unenrolledCourses.length} →
+              </Link>
+            )}
+          </div>
           <div className="space-y-3">
-            {unenrolledCourses.slice(0, 6).map((course) => (
+            {unenrolledCourses.slice(0, SHOWN_COURSES).map((course) => (
               <div key={course.id} className="flex items-center gap-3 rounded-lg border border-gray-2 p-3 dark:border-dark-3">
                 <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-sm font-bold ${getCategoryColor(course.category)}`}>
                   {getInitial(course.title)}

@@ -1,12 +1,13 @@
 import { getLearningData, getOrgLearningStats } from "@/lib/actions/learning";
 import { CoursesClient } from "./_components/courses-client";
+import { orElse } from "@/lib/or-else";
 
 export const metadata = { title: "Course Catalog" };
 
 export default async function CoursesPage() {
   const [{ allCourses, enrollments }, stats] = await Promise.all([
-    getLearningData().catch(() => ({ allCourses: [], enrollments: [], certifications: [] })),
-    getOrgLearningStats().catch(() => ({ totalEnrollments: 0, completedEnrollments: 0, certCount: 0, completionRate: 0 })),
+    getLearningData().catch(orElse({ allCourses: [], enrollments: [], certifications: [] })),
+    getOrgLearningStats().catch(orElse({ totalEnrollments: 0, completedEnrollments: 0, certCount: 0, completionRate: 0 })),
   ]);
 
   const enrolledMap = new Map(enrollments.map((e) => [e.courseId, { progress: e.progress, enrollmentId: e.id }]));

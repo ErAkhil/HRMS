@@ -195,13 +195,16 @@ function TeamMemberRow({ member }: Readonly<{ member: TeamMember }>) {
   );
 }
 
-function TeamStatusCard({ teamMembers }: Readonly<{ teamMembers: TeamMember[] }>) {
+function TeamStatusCard({ teamMembers, teamSize }: Readonly<{ teamMembers: TeamMember[]; teamSize: number }>) {
   return (
     <div className="md:col-span-8 card">
       <div className="flex items-center justify-between px-5 pt-5 pb-3">
         <div>
           <h2 className="section-title">Team Status Today</h2>
-          <p className="text-muted">{new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>
+          <p className="text-muted">
+            {new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+            {teamMembers.length < teamSize && ` · showing ${teamMembers.length} of ${teamSize}`}
+          </p>
         </div>
         <Link href="/employees" className="text-xs font-medium text-primary-600 hover:underline dark:text-primary-400">View All</Link>
       </div>
@@ -307,10 +310,13 @@ export function ManagerDashboardClient({ data, userName }: Readonly<{ data: Dash
       + (liveData.taskMap["DONE"] ?? 0),
   }), [liveData.taskMap]);
 
-  const recalcSummary = useCallback((teamMembers: TeamMember[]) => {
-    const presentCount = teamMembers.filter((m) => m.status === "Present" || m.status === "Remote").length;
-    const onLeaveCount = teamMembers.filter((m) => m.status === "On Leave").length;
-    const teamSize = teamMembers.length;
+  // The totals cover the whole team but the list may not, so they move by what changed in the list.
+  const recalcSummary = useCallback((prev: DashboardData, teamMembers: TeamMember[]) => {
+    const present = (list: TeamMember[]) => list.filter((m) => m.status === "Present" || m.status === "Remote").length;
+    const onLeave = (list: TeamMember[]) => list.filter((m) => m.status === "On Leave").length;
+    const presentCount = prev.presentCount + present(teamMembers) - present(prev.teamMembers);
+    const onLeaveCount = prev.onLeaveCount + onLeave(teamMembers) - onLeave(prev.teamMembers);
+    const { teamSize } = prev;
     const attendancePct = teamSize > 0 ? Math.round((presentCount / teamSize) * 100) : 0;
 
     return { presentCount, onLeaveCount, attendancePct };
@@ -340,7 +346,7 @@ export function ManagerDashboardClient({ data, userName }: Readonly<{ data: Dash
       return {
         ...prev,
         teamMembers,
-        ...recalcSummary(teamMembers),
+        ...recalcSummary(prev, teamMembers),
       };
     });
   }, [recalcSummary]);
@@ -365,7 +371,7 @@ export function ManagerDashboardClient({ data, userName }: Readonly<{ data: Dash
       return {
         ...prev,
         teamMembers,
-        ...recalcSummary(teamMembers),
+        ...recalcSummary(prev, teamMembers),
       };
     });
   }, [recalcSummary]);
@@ -386,7 +392,7 @@ export function ManagerDashboardClient({ data, userName }: Readonly<{ data: Dash
       />
       <KpiRow data={liveData} metrics={metrics} />
       <div className="grid grid-cols-1 gap-4 md:grid-cols-12 md:gap-6">
-        <TeamStatusCard teamMembers={liveData.teamMembers} />
+        <TeamStatusCard teamMembers={liveData.teamMembers} teamSize={liveData.teamSize} />
         <SidePanel metrics={metrics} overdueTasks={liveData.overdueTasks} />
       </div>
 

@@ -1,6 +1,7 @@
 import { getMyPayslips } from "@/lib/actions/payroll";
 import { requireAuth } from "@/lib/session";
 import { PayslipsClient, type PayslipData } from "./_components/payslips-client";
+import { unstable_rethrow } from "next/navigation";
 
 export const metadata = { title: "Payslips" };
 
@@ -10,7 +11,8 @@ export default async function PayslipsPage() {
 
   try {
     rawPayslips = await getMyPayslips();
-  } catch {
+  } catch (err) {
+    unstable_rethrow(err);
     // Return empty state on error
   }
 

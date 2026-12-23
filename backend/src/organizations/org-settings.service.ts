@@ -2,18 +2,12 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
+import { toDate, todayIn } from '../leave/leave-dates';
+import { recountLeave } from '../leave/leave-recount';
 import type { UpdateOrgSettingsDto } from './dto/update-org-settings.dto';
+import { isValidTimeZone } from './company-provisioner.service';
 
 const SETTINGS_SELECT = { timezone: true, workDays: true, hrEmail: true } as const;
-
-function isValidTimeZone(tz: string) {
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 @Injectable()
 export class OrgSettingsService {
@@ -31,15 +25,22 @@ export class OrgSettingsService {
     }
     const before = await this.get(user.orgId);
 
-    const updated = await this.prisma.organization.update({
-      where: { id: user.orgId },
-      data: {
-        ...(dto.timezone !== undefined && { timezone: dto.timezone }),
-        ...(dto.workDays !== undefined && { workDays: [...dto.workDays].sort((a, b) => a - b) }),
-        ...(dto.hrEmail !== undefined && { hrEmail: dto.hrEmail?.trim().toLowerCase() ?? null }),
-      },
-      select: SETTINGS_SELECT,
-    });
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const org = await tx.organization.update({
+        where: { id: user.orgId },
+        data: {
+          ...(dto.timezone !== undefined && { timezone: dto.timezone }),
+          ...(dto.workDays !== undefined && { workDays: [...dto.workDays].sort((a, b) => a - b) }),
+          ...(dto.hrEmail !== undefined && { hrEmail: dto.hrEmail?.trim().toLowerCase() ?? null }),
+        },
+        select: SETTINGS_SELECT,
+      });
+      // Leave that is already over was counted, and perhaps paid, on the old week.
+      if (JSON.stringify(before.workDays) !== JSON.stringify(org.workDays)) {
+        await recountLeave(tx, user.orgId, { endDate: { gte: toDate(todayIn(org.timezone)) } });
+      }
+      return org;
+    }, { maxWait: 10_000, timeout: 60_000 });
 
     const changed = (Object.keys(SETTINGS_SELECT) as (keyof typeof SETTINGS_SELECT)[])
       .filter((key) => JSON.stringify(before[key]) !== JSON.stringify(updated[key]));

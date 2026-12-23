@@ -1,9 +1,8 @@
-import { Injectable, UnauthorizedException, ConflictException, BadRequestException } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { JwtService, type JwtSignOptions } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
-import * as bcrypt from 'bcryptjs';
-import { validatePasswordStrength } from '../common/utils/password-validator';
+import { compare } from '../common/utils/password-hash';
 import type { JwtPayload } from './types/jwt-payload.type';
 import { GoogleTokenVerifier } from './google-token.verifier';
 
@@ -14,7 +13,9 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly google: GoogleTokenVerifier,
-  ) {}
+  ) {
+    if (!config.get<string>('JWT_REFRESH_SECRET')) throw new Error('JWT_REFRESH_SECRET is not set');
+  }
 
   private buildPayload(
     user: { id: string; email: string; role: JwtPayload['role']; orgId: string; tokenVersion: number },
@@ -57,7 +58,7 @@ export class AuthService {
 
     if (!user?.isActive) throw new UnauthorizedException('Invalid credentials');
 
-    const valid = await bcrypt.compare(password, user.passwordHash);
+    const valid = await compare(password, user.passwordHash);
     if (!valid) throw new UnauthorizedException('Invalid credentials');
 
     await this.prisma.user.update({
@@ -160,86 +161,17 @@ export class AuthService {
     };
   }
 
-  async registerOrg(data: {
-    orgName: string;
-    email: string;
-    password: string;
-    firstName: string;
-    lastName: string;
-  }) {
-    // Validate password strength
-    const passwordValidation = validatePasswordStrength(data.password);
-    if (!passwordValidation.isValid) {
-      throw new BadRequestException({
-        message: 'Password does not meet strength requirements',
-        errors: passwordValidation.errors,
-      });
-    }
-
-    const existing = await this.prisma.user.findUnique({ where: { email: data.email.toLowerCase() } });
-    if (existing) throw new ConflictException('Email already registered');
-
-    const slug = data.orgName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    const uniqueSlug = `${slug}-${Date.now().toString(36)}`;
-    const passwordHash = await bcrypt.hash(data.password, 12);
-
-    const result = await this.prisma.$transaction(async (tx) => {
-      const org = await tx.organization.create({
-        data: { name: data.orgName, slug: uniqueSlug, plan: 'BASIC' },
-      });
-
-      const user = await tx.user.create({
-        data: { email: data.email.toLowerCase(), passwordHash, role: 'HR_ADMIN', orgId: org.id },
-      });
-
-      const employee = await tx.employee.create({
-        data: {
-          userId: user.id,
-          orgId: org.id,
-          employeeCode: `EMP-001`,
-          firstName: data.firstName,
-          lastName: data.lastName,
-          email: data.email.toLowerCase(),
-          title: 'Administrator',
-          salary: 0,
-          startDate: new Date(),
-          isActive: true,
-        },
-      });
-
-      return { org, user, employee };
-    });
-
-    const payload = this.buildPayload(result.user, result.org, result.employee.id);
-
-    return {
-      ...this.tokensFor(payload),
-      user: {
-        id: result.user.id,
-        email: result.user.email,
-        role: result.user.role,
-        orgId: result.org.id,
-        orgName: result.org.name,
-        plan: result.org.plan,
-        employeeId: result.employee.id,
-        name: `${result.employee.firstName} ${result.employee.lastName}`,
-        avatarUrl: null,
-        mustChangePassword: false,
-      },
-    };
-  }
-
   private signAccess(payload: JwtPayload) {
     return this.jwt.sign(payload, {
       secret: this.config.get<string>('JWT_ACCESS_SECRET'),
-      expiresIn: this.config.get<string>('JWT_ACCESS_EXPIRES') ?? '15m',
+      expiresIn: (this.config.get<string>('JWT_ACCESS_EXPIRES') ?? '15m') as JwtSignOptions['expiresIn'],
     });
   }
 
   private signRefresh(payload: JwtPayload) {
     return this.jwt.sign(payload, {
       secret: this.config.get<string>('JWT_REFRESH_SECRET'),
-      expiresIn: this.config.get<string>('JWT_REFRESH_EXPIRES') ?? '7d',
+      expiresIn: (this.config.get<string>('JWT_REFRESH_EXPIRES') ?? '7d') as JwtSignOptions['expiresIn'],
     });
   }
 }

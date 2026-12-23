@@ -1,4 +1,9 @@
 import { Injectable } from '@nestjs/common';
+import type { Plan } from '@prisma/client';
+import { manageableEmployees } from '../attendance/attendance-scope';
+import { approvableBy } from '../leave/leave-scope';
+import { visibleMeetings } from '../meetings/meetings.service';
+import { PLAN_RANK, PlanService } from '../plan/plan.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
@@ -19,7 +24,8 @@ type SearchItem = {
   type: 'employee' | 'task' | 'project' | 'meeting' | 'course' | 'job' | 'candidate' | 'leave' | 'goal';
   title: string;
   subtitle: string;
-  href: string;
+  /** Null when this person may not open the page. */
+  href: string | null;
   avatarUrl?: string | null;
 };
 
@@ -28,13 +34,15 @@ type CachedSearch = {
   data: SearchResults;
 };
 
+const when = <T>(allowed: boolean, find: () => Promise<T[]>): Promise<T[]> => (allowed ? find() : Promise.resolve([]));
+
 @Injectable()
 export class SearchService {
   private readonly cacheTtlMs = 30_000;
   private readonly maxCacheEntries = 300;
   private readonly cache = new Map<string, CachedSearch>();
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly plans: PlanService) {}
 
   async globalSearch(query: string, user: JwtPayload) {
     const normalizedQuery = query.trim().toLowerCase().slice(0, 64);
@@ -56,48 +64,46 @@ export class SearchService {
     const isHR = role === 'HR_ADMIN' || role === 'SUPER_ADMIN';
     const isPrivileged = isHR || role === 'MANAGER';
     const ownId = employeeId ?? '__NONE__';
+    const managedLeave = approvableBy(user);
+    const managed = manageableEmployees(user);
 
-    const cacheKey = `${orgId}:${role}:${ownId}:${normalizedQuery}`;
+    const plan = await this.plans.planOf(orgId);
+    // Search is on every plan, so each kind of result needs the plan its own pages ask for.
+    const has = (min: Plan) => PLAN_RANK[plan] >= PLAN_RANK[min];
+    // Meetings someone scheduled are theirs alone, so results are cached per account, not per employee.
+    const cacheKey = `${orgId}:${plan}:${role}:${user.sub}:${ownId}:${normalizedQuery}`;
     const cached = this.getCachedResult(cacheKey);
     if (cached) return cached;
 
-    const jobPostingsPromise = isHR
-      ? this.prisma.jobPosting.findMany({
-          where: {
-            orgId,
-            OR: [
-              { title: { contains: normalizedQuery, mode: 'insensitive' } },
-              { department: { contains: normalizedQuery, mode: 'insensitive' } },
-            ],
-          },
-          select: { id: true, title: true, department: true, isActive: true },
-          take: 3,
-        })
-      : Promise.resolve(
-          [] as Array<{ id: string; title: string; department: string; isActive: boolean }>,
-        );
+    const jobPostingsPromise = when(isHR && has('PRO_PLUS'), () => this.prisma.jobPosting.findMany({
+      where: {
+        orgId,
+        OR: [
+          { title: { contains: normalizedQuery, mode: 'insensitive' } },
+          { department: { contains: normalizedQuery, mode: 'insensitive' } },
+        ],
+      },
+      select: { id: true, title: true, department: true, isActive: true },
+      take: 3,
+    }));
 
-    const candidatesPromise = isHR
-      ? this.prisma.candidate.findMany({
-          where: {
-            job: { orgId },
-            OR: [
-              { name: { contains: normalizedQuery, mode: 'insensitive' } },
-              { email: { contains: normalizedQuery, mode: 'insensitive' } },
-            ],
-          },
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            stage: true,
-            job: { select: { title: true } },
-          },
-          take: 3,
-        })
-      : Promise.resolve(
-          [] as Array<{ id: string; name: string; email: string; stage: string; job: { title: string } }>,
-        );
+    const candidatesPromise = when(isHR && has('PRO_PLUS'), () => this.prisma.candidate.findMany({
+      where: {
+        job: { orgId },
+        OR: [
+          { name: { contains: normalizedQuery, mode: 'insensitive' } },
+          { email: { contains: normalizedQuery, mode: 'insensitive' } },
+        ],
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        stage: true,
+        job: { select: { title: true } },
+      },
+      take: 3,
+    }));
 
     const [
       employees,
@@ -130,7 +136,7 @@ export class SearchService {
         take: 4,
       }),
 
-      this.prisma.task.findMany({
+      when(has('PRO'), () => this.prisma.task.findMany({
         where: {
           orgId,
           title: { contains: normalizedQuery, mode: 'insensitive' },
@@ -138,25 +144,22 @@ export class SearchService {
         },
         select: { id: true, title: true, status: true, priority: true },
         take: 4,
-      }),
+      })),
 
-      this.prisma.project.findMany({
+      // The projects page is closed to employees.
+      when(isPrivileged && has('PRO'), () => this.prisma.project.findMany({
         where: { orgId, name: { contains: normalizedQuery, mode: 'insensitive' } },
         select: { id: true, name: true, status: true },
         take: 3,
-      }),
+      })),
 
-      this.prisma.meeting.findMany({
-        where: {
-          orgId,
-          title: { contains: normalizedQuery, mode: 'insensitive' },
-          ...(isPrivileged ? {} : { participants: { some: { employeeId: ownId } } }),
-        },
+      when(has('PRO_MAX'), () => this.prisma.meeting.findMany({
+        where: { AND: [visibleMeetings(user), { title: { contains: normalizedQuery, mode: 'insensitive' } }] },
         select: { id: true, title: true, type: true, scheduledAt: true, platform: true },
         take: 3,
-      }),
+      })),
 
-      this.prisma.course.findMany({
+      when(has('PRO_PLUS'), () => this.prisma.course.findMany({
         where: {
           orgId,
           isActive: true,
@@ -167,16 +170,17 @@ export class SearchService {
         },
         select: { id: true, title: true, category: true, level: true },
         take: 3,
-      }),
+      })),
 
       jobPostingsPromise,
 
       candidatesPromise,
 
       this.prisma.leaveRequest.findMany({
-        where: isPrivileged
-          ? { employee: { orgId }, reason: { contains: normalizedQuery, mode: 'insensitive' } }
-          : { employeeId: ownId, reason: { contains: normalizedQuery, mode: 'insensitive' } },
+        where: {
+          OR: [{ employeeId: ownId }, ...(managedLeave ? [managedLeave] : [])],
+          reason: { contains: normalizedQuery, mode: 'insensitive' },
+        },
         select: {
           id: true, leaveType: true, status: true, startDate: true,
           employee: { select: { firstName: true, lastName: true } },
@@ -184,16 +188,17 @@ export class SearchService {
         take: 3,
       }),
 
-      this.prisma.goal.findMany({
-        where: isPrivileged
-          ? { employee: { orgId }, title: { contains: normalizedQuery, mode: 'insensitive' } }
-          : { employeeId: ownId, title: { contains: normalizedQuery, mode: 'insensitive' } },
+      when(has('PRO'), () => this.prisma.goal.findMany({
+        where: {
+          OR: [{ employeeId: ownId }, ...(managed ? [{ employee: managed }] : [])],
+          title: { contains: normalizedQuery, mode: 'insensitive' },
+        },
         select: {
           id: true, title: true, status: true,
           employee: { select: { firstName: true, lastName: true } },
         },
         take: 3,
-      }),
+      })),
     ]);
 
     const result: SearchResults = {
@@ -202,7 +207,7 @@ export class SearchService {
         type: 'employee',
         title: `${e.firstName} ${e.lastName}`,
         subtitle: e.department?.name ? `${e.title} · ${e.department.name}` : e.title,
-        href: `/employees/profile?id=${e.id}`,
+        href: isPrivileged ? `/employees/profile?id=${e.id}` : null,
         avatarUrl: e.avatarUrl,
       })),
 

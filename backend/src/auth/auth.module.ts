@@ -7,13 +7,16 @@ import { AuthController } from './auth.controller';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { PasswordService } from './password.service';
 import { PreferencesService } from './preferences.service';
+import { SignupService } from './signup.service';
+import { OrganizationsModule } from '../organizations/organizations.module';
 
 @Module({
   imports: [
     PassportModule,
     JwtModule.register({}),
+    OrganizationsModule,
   ],
-  providers: [AuthService, PasswordService, PreferencesService, JwtStrategy, GoogleTokenVerifier],
+  providers: [AuthService, PasswordService, PreferencesService, SignupService, JwtStrategy, GoogleTokenVerifier],
   controllers: [AuthController],
   exports: [AuthService],
 })

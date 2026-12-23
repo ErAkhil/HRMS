@@ -38,23 +38,14 @@ export class LeaveNotifier {
       where: { id: employeeId },
       select: {
         orgId: true, firstName: true, lastName: true, email: true,
-        manager: { select: { email: true, isActive: true, user: { select: { isActive: true } } } },
         org: { select: { hrEmail: true } },
       },
     });
-    if (!emp) return null;
-    const managerEmail = emp.manager?.isActive && emp.manager.user.isActive ? emp.manager.email : null;
-    // Without a manager, HR admins decide, so they need the email instead.
-    const approvers = managerEmail
-      ? [managerEmail]
-      : (await this.prisma.user.findMany({ where: { orgId: emp.orgId, role: 'HR_ADMIN', isActive: true }, select: { email: true } })).map((u) => u.email);
-    return { ...emp, name: `${emp.firstName} ${emp.lastName}`, approvers, hrEmail: emp.org.hrEmail };
+    return emp && { ...emp, name: `${emp.firstName} ${emp.lastName}`, hrEmail: emp.org.hrEmail };
   }
 
-  /** `approvers` overrides the manager/HR default when an approval chain decides who is next. */
-  async requested(leave: LeaveForMail, approvers?: string[]) {
+  async requested(leave: LeaveForMail, to: string[]) {
     const p = await this.people(leave.employeeId);
-    const to = approvers ?? p?.approvers ?? [];
     if (!p || !to.length) return;
     await this.mail.send({
       orgId: p.orgId,
@@ -88,13 +79,14 @@ export class LeaveNotifier {
     });
   }
 
-  /** byOwner: the employee withdrew it (tell approvers); otherwise someone else cancelled it (tell the employee). */
-  async cancelled(leave: LeaveForMail, byOwner: boolean, cancellerName: string) {
+  /** With `approvers` the employee withdrew it, so tell them; null means someone else cancelled it, so tell the employee. */
+  async cancelled(leave: LeaveForMail, approvers: string[] | null, cancellerName: string) {
     const p = await this.people(leave.employeeId);
-    if (!p) return;
+    const byOwner = approvers !== null;
+    if (!p || approvers?.length === 0) return;
     await this.mail.send({
       orgId: p.orgId,
-      to: byOwner ? p.approvers : p.email,
+      to: approvers ?? p.email,
       cc: byOwner ? p.hrEmail ?? undefined : undefined,
       event: 'leave.cancelled',
       content: {

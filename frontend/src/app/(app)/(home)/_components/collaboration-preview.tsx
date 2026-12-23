@@ -5,6 +5,7 @@ import type { SerializedMeeting } from "@/lib/actions/meetings";
 interface Props {
   channels: Channel[];
   liveMeetings: SerializedMeeting[];
+  liveCount: number;
 }
 
 function relativeTime(dateStr: string | null): string {
@@ -62,7 +63,7 @@ function MessageInputBox() {
   );
 }
 
-export function CollaborationPreview({ channels, liveMeetings }: Readonly<Props>) {
+export function CollaborationPreview({ channels, liveMeetings, liveCount }: Readonly<Props>) {
   const displayChannels = channels.slice(0, 4);
 
   return (
@@ -73,11 +74,16 @@ export function CollaborationPreview({ channels, liveMeetings }: Readonly<Props>
           Open
         </Link>
       </div>
-      {liveMeetings.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {liveMeetings.slice(0, 2).map((m) => (
+      {liveCount > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {liveMeetings.map((m) => (
             <MeetingPill key={m.id} meeting={m} />
           ))}
+          {liveCount > liveMeetings.length && (
+            <Link href="/collaboration/meetings?when=live" className="text-[11px] font-medium text-primary-600 hover:underline dark:text-primary-400">
+              +{liveCount - liveMeetings.length} more live
+            </Link>
+          )}
         </div>
       )}
       <ul className="mt-3 flex-1 divide-y divide-gray-3 overflow-y-auto dark:divide-dark-3">

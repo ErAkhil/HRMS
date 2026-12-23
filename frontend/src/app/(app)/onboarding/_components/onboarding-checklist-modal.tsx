@@ -29,11 +29,17 @@ export function OnboardingChecklistModal({ record, onClose, onTaskUpdated, onErr
     setBusyTaskId(taskId);
     try {
       const res = await toggleOnboardingTask(record.id, taskId, nextDone);
-      setTasks(res.tasks);
-      onTaskUpdated(record.id, res.tasks, res.progress, res.pending, res.status);
-    } catch (err) {
+      if (!res.ok) {
+        setTasks(previous);
+        onError(res.error);
+        return;
+      }
+      const saved = res.record;
+      setTasks(saved.tasks);
+      onTaskUpdated(record.id, saved.tasks, saved.progress, saved.pending, saved.status);
+    } catch {
       setTasks(previous);
-      onError(err instanceof Error ? err.message : "Failed to update checklist task");
+      onError("Failed to update checklist task");
     } finally {
       setBusyTaskId(null);
     }
@@ -68,13 +74,13 @@ export function OnboardingChecklistModal({ record, onClose, onTaskUpdated, onErr
             tasks.map((task) => (
               <label
                 key={task.id}
-                className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-gray-3 px-4 py-3 hover:bg-gray-1 dark:border-dark-3 dark:hover:bg-dark-3/40"
+                className={`flex items-center justify-between gap-3 rounded-xl border border-gray-3 px-4 py-3 dark:border-dark-3 ${record.canEdit ? "cursor-pointer hover:bg-gray-1 dark:hover:bg-dark-3/40" : ""}`}
               >
                 <div className="flex items-center gap-3">
                   <input
                     type="checkbox"
                     checked={task.done}
-                    disabled={busyTaskId === task.id}
+                    disabled={!record.canEdit || busyTaskId === task.id}
                     onChange={(e) => void handleToggle(task.id, e.target.checked)}
                     className="h-4 w-4 rounded"
                   />
@@ -100,6 +106,8 @@ export function OnboardingChecklistModal({ record, onClose, onTaskUpdated, onErr
           )}
         </div>
 
+        {!record.canEdit && <p className="mt-3 text-muted">Only HR or this person&apos;s manager can update the checklist.</p>}
+
         <div className="mt-5 flex justify-end">
           <button
             type="button"
@@ -107,7 +115,7 @@ export function OnboardingChecklistModal({ record, onClose, onTaskUpdated, onErr
             disabled={busyTaskId !== null}
             className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60"
           >
-            Done
+            {record.canEdit ? "Done" : "Close"}
           </button>
         </div>
       </div>

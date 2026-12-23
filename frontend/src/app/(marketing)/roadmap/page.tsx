@@ -1,48 +1,55 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 export const metadata: Metadata = { title: "Roadmap — Monja" };
 
-const QUARTERS = [
+type Item = { icon: string; title: string; desc: string };
+
+// No dates on purpose: we'd rather move an item than miss a promise.
+const STAGES: { name: string; label: string; labelColor: string; cardColor: string; items: Item[] }[] = [
   {
-    period: "Q2 2026",
-    label: "In Progress",
+    name: "Now",
+    label: "Being built",
     labelColor: "bg-primary-500/20 text-primary-300 border-primary-500/30",
+    cardColor: "border-primary-500/40 bg-primary-500/10",
     items: [
-      { icon: "📱", title: "Mobile App (iOS & Android)", desc: "Native apps for clock-in, leave requests, and payslips on the go.", status: "in-progress" },
-      { icon: "🔔", title: "Smart Notifications Engine", desc: "Customizable push, email, and in-app notifications for all events.", status: "in-progress" },
-      { icon: "🗂️", title: "Document Management", desc: "Centralized storage for contracts, policies, and compliance documents with e-sign.", status: "in-progress" },
-      { icon: "📊", title: "Custom Report Builder", desc: "Drag-and-drop report designer with scheduled PDF/CSV delivery.", status: "planned" },
+      { icon: "✉️", title: "Verified company sign-up", desc: "Confirm your work email when you register, then try every feature free for 14 days." },
+      { icon: "📨", title: "Team invitations by email", desc: "Invite employees by email so they can set their own password, instead of HR sharing a temporary one." },
+      { icon: "📄", title: "CSV employee import", desc: "Bring your whole team across from a spreadsheet in one step, with a check before anything is saved." },
+      { icon: "🎚️", title: "Employee limits per plan", desc: "The 10 / 100 / 500 employee limits on our pricing page, applied automatically with a clear warning before you reach them." },
     ],
   },
   {
-    period: "Q3 2026",
+    name: "Next",
     label: "Planned",
     labelColor: "bg-amber-500/20 text-amber-300 border-amber-500/30",
+    cardColor: "border-amber-500/30 bg-amber-500/5",
     items: [
-      { icon: "🤝", title: "Vendor & Contractor Management", desc: "Track external contractors, freelancers, and agencies alongside full-time employees.", status: "planned" },
-      { icon: "🌐", title: "Multi-currency Payroll", desc: "Support for global teams with automatic currency conversion and regional tax rules.", status: "planned" },
-      { icon: "🧪", title: "Automated Compliance Checks", desc: "Real-time alerts for PF deadlines, ESI filings, and statutory compliance.", status: "planned" },
-      { icon: "🎙️", title: "Voice AI Commands", desc: "Ask Monja AI questions by voice — get spoken summaries of headcount, leave balance, and more.", status: "planned" },
+      { icon: "💳", title: "Online billing", desc: "Pay for your plan online and download invoices, instead of setting it up with our team by email." },
+      { icon: "🗂️", title: "Document storage", desc: "Keep offer letters, contracts and ID proofs on each employee's profile." },
+      { icon: "📊", title: "Custom reports", desc: "Choose the columns and filters you need and export them, beyond today's built-in reports." },
     ],
   },
   {
-    period: "Q4 2026",
-    label: "Exploration",
+    name: "Later",
+    label: "Exploring",
     labelColor: "bg-violet-500/20 text-violet-300 border-violet-500/30",
+    cardColor: "border-violet-500/30 bg-violet-500/5",
     items: [
-      { icon: "🏢", title: "Multi-branch & Office Management", desc: "Manage employees across multiple office locations with location-specific policies.", status: "exploration" },
-      { icon: "🤖", title: "AI-Assisted Recruitment", desc: "Resume screening, candidate scoring, and interview scheduling — all automated.", status: "exploration" },
-      { icon: "💳", title: "Integrated Benefits & Insurance", desc: "Connect employee health insurance, wellness perks, and flexible benefit plans.", status: "exploration" },
-      { icon: "🔗", title: "Third-party Integrations", desc: "Slack, Jira, Zoho, QuickBooks, and Tally integrations for a connected HR stack.", status: "exploration" },
+      { icon: "📱", title: "Mobile apps", desc: "Clock in, apply for leave and see payslips from an iOS or Android app." },
+      { icon: "🧾", title: "More statutory payroll", desc: "ESI, professional tax and compliance reminders on top of today's PF and income tax." },
+      { icon: "🔗", title: "Integrations", desc: "Connect Monja to the accounting and chat tools your team already uses." },
+      { icon: "🤖", title: "AI help with hiring", desc: "Help screening candidates and scheduling interviews, with people making the decisions." },
     ],
   },
 ];
 
-const STATUS_STYLES: Record<string, string> = {
-  "in-progress": "border-primary-500/40 bg-primary-500/10",
-  "planned": "border-amber-500/30 bg-amber-500/5",
-  "exploration": "border-violet-500/30 bg-violet-500/5",
-};
+const SHIPPED = [
+  "Get started checklist for new companies",
+  "Manager assignment for every employee",
+  "Onboarding and offboarding checklists",
+  "Multi-step leave approval chains",
+];
 
 export default function RoadmapPage() {
   return (
@@ -58,36 +65,23 @@ export default function RoadmapPage() {
           </div>
           <h1 className="text-5xl font-extrabold tracking-tight">Product Roadmap</h1>
           <p className="mt-4 text-lg text-slate-400">
-            A transparent look at what we&rsquo;re building next. Features are subject to change based on customer feedback.
+            What we&rsquo;re building now, what comes next, and what we&rsquo;re exploring. There are no dates: we&rsquo;d rather ship it right than miss a promise.
           </p>
         </div>
       </section>
 
-      {/* Legend */}
-      <div className="mx-auto max-w-6xl px-6 mb-8">
-        <div className="flex flex-wrap items-center gap-4 text-xs">
-          {[
-            { label: "In Progress", color: "bg-primary-500/30 text-primary-300" },
-            { label: "Planned", color: "bg-amber-500/30 text-amber-300" },
-            { label: "Exploration", color: "bg-violet-500/30 text-violet-300" },
-          ].map((l) => (
-            <span key={l.label} className={`rounded-full px-3 py-1 font-semibold ${l.color}`}>{l.label}</span>
-          ))}
-        </div>
-      </div>
-
-      {/* Roadmap quarters */}
-      <section className="pb-24">
+      {/* Stages */}
+      <section className="pb-20">
         <div className="mx-auto max-w-6xl px-6 space-y-16">
-          {QUARTERS.map((q) => (
-            <div key={q.period}>
+          {STAGES.map((stage) => (
+            <div key={stage.name}>
               <div className="mb-6 flex items-center gap-3">
-                <h2 className="text-xl font-bold text-white">{q.period}</h2>
-                <span className={`rounded-full border px-3 py-0.5 text-xs font-semibold ${q.labelColor}`}>{q.label}</span>
+                <h2 className="text-xl font-bold text-white">{stage.name}</h2>
+                <span className={`rounded-full border px-3 py-0.5 text-xs font-semibold ${stage.labelColor}`}>{stage.label}</span>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
-                {q.items.map((item) => (
-                  <div key={item.title} className={`rounded-xl border p-5 transition-transform hover:-translate-y-0.5 ${STATUS_STYLES[item.status]}`}>
+                {stage.items.map((item) => (
+                  <div key={item.title} className={`rounded-xl border p-5 transition-transform hover:-translate-y-0.5 ${stage.cardColor}`}>
                     <div className="mb-2 flex items-center gap-2.5">
                       <span className="text-xl">{item.icon}</span>
                       <h3 className="font-semibold text-white">{item.title}</h3>
@@ -101,11 +95,29 @@ export default function RoadmapPage() {
         </div>
       </section>
 
+      {/* Recently shipped */}
+      <section className="border-t border-white/5 bg-slate-900/30 py-16">
+        <div className="mx-auto max-w-6xl px-6">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xl font-bold text-white">Recently shipped</h2>
+            <Link href="/changelog" className="text-sm font-medium text-primary-400 hover:underline">Full changelog →</Link>
+          </div>
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {SHIPPED.map((item) => (
+              <li key={item} className="flex gap-3 rounded-xl border border-emerald-500/20 bg-slate-900 p-4 text-sm text-slate-300">
+                <span className="text-emerald-400">✓</span>
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
       {/* Feature request CTA */}
       <section className="border-t border-white/5 py-20">
         <div className="mx-auto max-w-2xl px-6 text-center">
           <p className="text-2xl font-bold text-white mb-3">Have a feature idea?</p>
-          <p className="text-slate-400 mb-6">We build based on what our customers need. Send us your suggestions and we&rsquo;ll prioritize the most-requested ones.</p>
+          <p className="text-slate-400 mb-6">Tell us what would make Monja more useful for your team. Every suggestion is read, and the most requested ones move up this page.</p>
           <a
             href="mailto:feedback@monja.app"
             className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-6 py-3 text-sm font-semibold text-white hover:bg-white/10 transition-all"

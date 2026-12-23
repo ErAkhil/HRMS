@@ -27,6 +27,8 @@ export function watchProblems(page: Page) {
     const t = m.text();
     // Dev-only noise that says nothing about app correctness.
     if (/Download the React DevTools|Fast Refresh|\[HMR\]|favicon/i.test(t)) return;
+    // A navigation cancels the session check that was in flight; the next page checks again.
+    if (/Failed to fetch\. Read more at https:\/\/errors\.authjs\.dev#autherror/.test(t)) return;
     problems.push(`console: ${t.slice(0, 200)}`);
   });
   page.on("response", (r) => {

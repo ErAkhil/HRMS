@@ -5,7 +5,7 @@ import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
-export function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
+export function LoginForm({ callbackUrl }: { callbackUrl: string }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -27,11 +27,17 @@ export function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
       });
 
       if (result?.error) {
-        setError("Invalid email or password. Please try again.");
+        setError(
+          result.code === "server_unreachable"
+            ? "We can't reach the Monja server right now. Please try again in a moment."
+            : result.code === "rate_limited"
+              ? "Too many sign-in attempts. Please wait a minute and try again."
+              : "Invalid email or password. Please try again.",
+        );
         return;
       }
 
-      router.push(callbackUrl ?? "/dashboard");
+      router.push(callbackUrl);
       router.refresh();
     } finally {
       setLoading(false);
@@ -41,7 +47,7 @@ export function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
   async function handleGoogleSignIn() {
     setGoogleLoading(true);
     try {
-      await signIn("google", { callbackUrl: callbackUrl ?? "/dashboard" });
+      await signIn("google", { callbackUrl });
     } catch {
       setError("Google sign-in is not configured. Please use email and password.");
       setGoogleLoading(false);

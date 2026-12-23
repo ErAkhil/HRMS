@@ -40,7 +40,7 @@ export function ScheduleForm({ initial, onDone, onCancel }: Readonly<Props>) {
         <input type="time" required value={form.startTime} onChange={(e) => set("startTime", e.target.value)} className={FIELD} />
       </label>
       <label className={LABEL}>
-        Ends
+        {form.endTime < form.startTime ? "Ends (next day)" : "Ends"}
         <input type="time" required value={form.endTime} onChange={(e) => set("endTime", e.target.value)} className={FIELD} />
       </label>
       <label className={LABEL}>

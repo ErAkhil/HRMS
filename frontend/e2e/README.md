@@ -20,6 +20,7 @@ npx playwright show-report e2e/.report
 | Var | Default |
 |---|---|
 | `E2E_BASE_URL` | `http://localhost:3000` |
+| `E2E_API_URL` | `http://localhost:3001/api/v1` |
 | `E2E_SUPER_ADMIN_EMAIL` | `admin@Monja.com` |
 | `E2E_MANAGER_EMAIL` | `james.williams@Monja.com` |
 | `E2E_EMPLOYEE_EMAIL` | `sarah.mitchell@Monja.com` |
@@ -30,5 +31,8 @@ Defaults match `backend/prisma/seed.ts`.
 ## Notes
 
 - Runs with one worker: the backend throttles logins (10/min) and traffic (120/min) per IP.
-- `flows.spec.ts` creates real records tagged `E2E …` (leave requests, claims). Run it against a dev/test database only.
+- `flows.spec.ts` creates real records tagged `E2E …` (leave requests, claims). `password.spec.ts` creates employees through `E2E_API_URL`. Run them against a dev/test database only, and when you change `E2E_BASE_URL`, change `E2E_API_URL` to match.
+- Easiest way to run everything safely: `bash scripts/test-copy.sh up --web`, then `e2e`, then `down` (from the repo root). It uses a throwaway copy of the local database; run `up --web` again after changing a spec.
+- `new-features.spec.ts` covers separate companies, owner protection, jobs, review scoring, exit checklists, private channels, message history, clocking in after an absence and the AI input (no questions sent). Its helpers in `api.ts` create new `E2E …` people through the API.
+- `calls.spec.ts` makes real calls between browsers with a fake camera and microphone. `dialogs.spec.ts` checks the shared pop-up form.
 - `e2e/.auth/` holds live session cookies and is git-ignored.

@@ -1,10 +1,11 @@
 import { getOrgReviews } from "@/lib/actions/performance";
 import { ReviewsClient } from "./_components/reviews-client";
+import { orElse } from "@/lib/or-else";
 
 export const metadata = { title: "Performance Reviews" };
 
 export default async function ReviewsPage() {
-  const reviews = await getOrgReviews().catch(() => []);
+  const reviews = await getOrgReviews().catch(orElse([]));
 
   const rows = reviews.map((r) => ({
     id: r.id,
@@ -17,6 +18,8 @@ export default async function ReviewsPage() {
     score: r.score,
     status: r.status,
     completedAt: r.completedAt,
+    canScore: r.canScore,
+    employeeNotes: r.employeeNotes,
   }));
 
   return <ReviewsClient reviews={rows} />;

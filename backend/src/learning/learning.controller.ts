@@ -2,13 +2,15 @@ import { Controller, Get, Post, Patch, Body, Param, UseGuards } from '@nestjs/co
 import { LearningService } from './learning.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { MinPlan, PlanGuard } from '../plan/plan.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { EnrollDto } from './dto/enroll.dto';
 import { UpdateProgressDto } from './dto/update-progress.dto';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Controller('learning')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, PlanGuard)
+@MinPlan('PRO_PLUS')
 export class LearningController {
   constructor(private learning: LearningService) {}
 

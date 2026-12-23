@@ -40,7 +40,7 @@ const adminModules: AdminModule[] = [
   },
   {
     title: "Security",
-    description: "Configure password and session policies for your organization.",
+    description: "See account status and recent sign-ins in your organization.",
     href: "/admin/security",
     badgeClass: "badge-error",
     badgeLabel: "Security",

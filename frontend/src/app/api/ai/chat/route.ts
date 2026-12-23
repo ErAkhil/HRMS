@@ -1,18 +1,19 @@
-﻿import Groq from "groq-sdk";
-import Anthropic from "@anthropic-ai/sdk";
-import { GoogleGenerativeAI } from "@google/generative-ai";
-import { auth } from "@/auth";
+﻿import { auth } from "@/auth";
+import { chatRequestSchema, leaveArgsSchema, type LeaveArgs } from "@/lib/ai/chat-input";
+import { formatAttendanceData, type AttendanceStatusCount } from "@/lib/ai/attendance-summary";
+import { tryContextLookup } from "@/lib/ai/context-lookup";
+import { clientAddressHeaders } from "@/lib/client-address";
+import { isLeaveAction, LEAVE_SUBMITTED } from "@/lib/ai/leave-intent";
+import { AiUnavailableError, decideTool, streamChat, type AiTool, type ChatMessage } from "@/lib/ai/providers";
+import type { Plan } from "@/types/domain";
 import { NextRequest } from "next/server";
 
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-const gemini = process.env.GEMINI_API_KEY ? new GoogleGenerativeAI(process.env.GEMINI_API_KEY) : null;
-const FAST_FETCH_TIMEOUT_MS = 400;
+const DATA_FETCH_TIMEOUT_MS = 3_000;
+const PLAN_CHECK_TIMEOUT_MS = 2_000;
+const REQUIRED_PLAN: Plan = "PRO_MAX";
 const MAX_CONTEXT_MESSAGES = 8;
 const RAG_CACHE_TTL_MS = 300_000;
-// Primary: llama-3.3-70b-versatile. Switch to llama-3.1-8b-instant for higher free-tier limits.
-const DEFAULT_AI_MODEL = process.env.AI_MODEL ?? "llama-3.3-70b-versatile";
-const FALLBACK_AI_MODEL = "claude-3-5-haiku-latest";
+const RAG_CACHE_MAX_ENTRIES = 500;
 const ragCache = new Map<string, { expiresAt: number; data: unknown }>();
 
 const BASE_SYSTEM = `You are Monja AI, an intelligent HR assistant embedded inside the Monja HRMS platform. You help employees and managers with:
@@ -27,10 +28,12 @@ Be concise, professional, and action-oriented. Use markdown formatting (bold hea
 CRITICAL RULES — never break these:
 1. NEVER claim to have submitted, approved, cancelled, or performed any action unless you actually called a tool and received a success response.
 2. If a tool call fails, report the exact error — do not say the action succeeded.
-3. If no tool exists for a requested action, say so clearly and give the direct link to do it manually.`;
+3. If no tool exists for a requested action, say so clearly and give the direct link to do it manually.
+4. Links must be paths inside this app that start with a slash, such as [Leave](/leave), [Attendance](/attendance), [Tasks](/tasks) or [Payroll reports](/reports/payroll). NEVER add a domain name.
+5. NEVER invent figures. If the data the user wants is not in this prompt, say you don't have it and link to the page that shows it.`;
 
 const ROLE_INSTRUCTIONS: Record<string, string> = {
-  SUPER_ADMIN: "You are talking to a Super Admin. You may discuss all system-level data, organization management, billing, and all HR data. Provide comprehensive admin-level answers.",
+  SUPER_ADMIN: "You are talking to a Super Admin. You may discuss all HR data of their own company, and how to manage companies and plans under Organizations. You have no data about other companies' people. Provide comprehensive admin-level answers.",
   HR_ADMIN: "You are talking to an HR Administrator. You may discuss all employee data, payroll, leave approvals, recruitment, and org-wide reports. Provide detailed HR management answers.",
   MANAGER: "You are talking to a Manager. You may discuss their team members' data, team leave requests, performance reviews for direct reports, and team analytics. Do NOT reveal data about employees outside their team.",
   EMPLOYEE: "You are talking to an Employee. You may only discuss their own personal data: their payslips, leave balances, attendance, tasks, and goals. Do NOT reveal any other employee's data. If asked about others, politely explain you can only help with their own information.",
@@ -42,6 +45,7 @@ interface QueryDetectionResult {
   type: QueryType;
   month?: number;
   year?: number;
+  monthGiven?: boolean;
   timeframe?: string;
 }
 
@@ -61,6 +65,7 @@ type InsightsData = {
   avgSalary: number;
   headcount: number;
   latestNet: number;
+  trend?: Array<{ label: string }>;
   deptCosts?: Array<{ dept: string; count: number; grossTotal: number }>;
 };
 
@@ -68,13 +73,6 @@ type LeaveSummaryData = {
   pendingCount: number;
   approvedCount: number;
   totalCount: number;
-};
-
-type AttendanceSummaryData = {
-  present: number;
-  absent: number;
-  late: number;
-  attendanceRate?: number;
 };
 
 type TaskSummaryData = {
@@ -100,7 +98,7 @@ function detectQueryType(message: string): QueryDetectionResult {
   }
   
   // Leave queries
-  if (/leave|vacation|days off|leave balance|leave pending|leave request|absent/i.test(message)) {
+  if (/leave|vacation|days off|leave balance|leave pending|leave request/i.test(message)) {
     return parseMonthYear(lowerMessage, 'leave');
   }
   
@@ -138,7 +136,7 @@ function parseMonthYear(message: string, type: QueryType): QueryDetectionResult 
   
   // Find month
   for (const [monthName, monthNum] of Object.entries(MONTHS)) {
-    if (message.includes(monthName)) {
+    if (new RegExp(`\\b${monthName}\\b`).test(message)) {
       month = monthNum;
       break;
     }
@@ -151,11 +149,13 @@ function parseMonthYear(message: string, type: QueryType): QueryDetectionResult 
     year = Number.parseInt(yearMatch[1], 10);
   }
   
+  const monthGiven = month !== undefined;
+
   // Defaults
   if (!month) month = new Date().getMonth() + 1;
   if (!year) year = new Date().getFullYear();
   
-  return { type, month, year };
+  return { type, month, year, monthGiven };
 }
 
 function extractTimeframe(message: string): string {
@@ -167,22 +167,34 @@ function extractTimeframe(message: string): string {
 }
 
 async function fetchJsonFast<T>(url: string, token: string): Promise<T | null> {
+  return fetchCached(url, token, (response) => response.json() as Promise<T>);
+}
+
+async function fetchCached<T>(url: string, token: string, read: (response: Response) => Promise<T>): Promise<T | null> {
   const now = Date.now();
-  const cached = ragCache.get(url);
+  // Keyed by token too: the same URL returns different data for each user and organization.
+  const cacheKey = `${token}:${url}`;
+  const cached = ragCache.get(cacheKey);
   if (cached && cached.expiresAt > now) {
     return cached.data as T;
   }
 
   try {
     const response = await fetch(url, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(FAST_FETCH_TIMEOUT_MS),
+      headers: { Authorization: `Bearer ${token}`, ...(await clientAddressHeaders()) },
+      signal: AbortSignal.timeout(DATA_FETCH_TIMEOUT_MS),
       cache: "no-store",
     });
     if (!response.ok) return null;
 
-    const data = (await response.json()) as T;
-    ragCache.set(url, { expiresAt: now + RAG_CACHE_TTL_MS, data });
+    const data = await read(response);
+    for (const [key, entry] of ragCache) if (entry.expiresAt <= now) ragCache.delete(key);
+    // Maps iterate in insertion order, so the first keys are the oldest.
+    for (const key of ragCache.keys()) {
+      if (ragCache.size < RAG_CACHE_MAX_ENTRIES) break;
+      ragCache.delete(key);
+    }
+    ragCache.set(cacheKey, { expiresAt: now + RAG_CACHE_TTL_MS, data });
     return data;
   } catch {
     return null;
@@ -203,7 +215,7 @@ async function fetchLeaveData(apiUrl: string, token: string) {
 }
 
 async function fetchAttendanceData(month: number, year: number, apiUrl: string, token: string) {
-  return fetchJsonFast<AttendanceSummaryData>(`${apiUrl}/attendance/summary?month=${month}&year=${year}`, token);
+  return fetchJsonFast<AttendanceStatusCount[]>(`${apiUrl}/attendance/summary?month=${month}&year=${year}`, token);
 }
 
 async function fetchTaskData(apiUrl: string, token: string) {
@@ -221,7 +233,7 @@ function formatPayrollData(data: PayrollSummaryData): string {
 - **Total Deductions**: ₹${data.totalDeductions?.toLocaleString('en-IN') || '0'}
 - **Employee Count**: ${data.employeeCount || '0'}
 - **Status**: ${data.status || 'N/A'}
-[View detailed payroll report](/payroll/reports)`;
+[View detailed payroll report](/reports/payroll)`;
 }
 
 function formatInsightsData(data: InsightsData): string {
@@ -235,7 +247,8 @@ function formatInsightsData(data: InsightsData): string {
     : "";
 
   return `
-## HR Insights Summary
+## Latest payroll run and headcount
+- **Payroll month**: ${data.trend?.at(-1)?.label ?? 'N/A'}
 - **Total Payroll**: ₹${data.latestTotal?.toLocaleString('en-IN') || '0'}
 - **Avg Salary**: ₹${data.avgSalary?.toLocaleString('en-IN') || '0'}
 - **Headcount**: ${data.headcount || '0'}
@@ -244,31 +257,20 @@ ${deptBreakdown}
 [View full analytics dashboard](/dashboard)`;
 }
 
-function formatLeaveData(data: LeaveSummaryData): string {
+function formatLeaveData(data: LeaveSummaryData, ownOnly: boolean): string {
   if (!data) return '';
   return `
-## Leave Summary
-- **Pending Approvals**: ${data.pendingCount || '0'}
-- **Approved This Month**: ${data.approvedCount || '0'}
+## ${ownOnly ? "The user's own leave requests" : "Leave requests of the whole company"} (all time)
+- **Pending**: ${data.pendingCount || '0'}
+- **Approved**: ${data.approvedCount || '0'}
 - **Total Requests**: ${data.totalCount || '0'}
-[View leave management](/leave/approvals)`;
+[View leave](${ownOnly ? "/leave" : "/leave/approvals"})`;
 }
 
-function formatAttendanceData(data: AttendanceSummaryData): string {
+function formatTaskData(data: TaskSummaryData, ownOnly: boolean): string {
   if (!data) return '';
   return `
-## Attendance Summary - ${new Date().toLocaleDateString()}
-- **Present**: ${data.present || '0'}
-- **Absent**: ${data.absent || '0'}
-- **Late**: ${data.late || '0'}
-- **Attendance Rate**: ${data.attendanceRate ? `${(data.attendanceRate * 100).toFixed(1)}%` : 'N/A'}
-[View attendance records](/attendance)`;
-}
-
-function formatTaskData(data: TaskSummaryData): string {
-  if (!data) return '';
-  return `
-## Task Summary
+## ${ownOnly ? "The user's own tasks" : "Tasks of the whole company"}
 - **Total Pending**: ${data.pending || '0'}
 - **Overdue**: ${data.overdue || '0'}
 - **Completed Today**: ${data.completedToday || '0'}
@@ -284,42 +286,6 @@ function buildSystemPrompt(roleInstruction: string, enhancedContext: string): st
   return parts.join("\n\n");
 }
 
-// Short-circuit Claude for simple personal data lookups already present in the context string.
-// Context is fetched once at page load and contains the user's live attendance, tasks, and leave balance.
-const LEAVE_BALANCE_RE = /leave balance|how many.*leave|leave remaining|days of leave/i;
-const TASK_RE = /pending tasks?|how many tasks?|tasks? pending|overdue tasks?/i;
-const ATTENDANCE_TODAY_RE = /today.*attendance|am i checked in|am i clocked in|check.?in status|attendance today/i;
-
-function tryContextLookup(message: string, context: string): string | null {
-  if (!context) return null;
-
-  if (LEAVE_BALANCE_RE.test(message)) {
-    const match = /Annual leave remaining:\s*([^\n]+)/i.exec(context);
-    if (match) {
-      return `Your annual leave remaining is **${match[1].trim()}**.\n\n[Manage leave →](/leave)`;
-    }
-  }
-
-  if (TASK_RE.test(message)) {
-    const pendingMatch = /Pending tasks:\s*(\d+)/i.exec(context);
-    const overdueMatch = /Overdue tasks:\s*(\d+)/i.exec(context);
-    if (pendingMatch) {
-      const overdue = overdueMatch?.[1] ?? "0";
-      const overdueNote = Number(overdue) > 0 ? `, **${overdue} overdue**` : "";
-      return `You have **${pendingMatch[1]} pending tasks**${overdueNote}.\n\n[View tasks →](/tasks)`;
-    }
-  }
-
-  if (ATTENDANCE_TODAY_RE.test(message)) {
-    const match = /Attendance:\s*([^\n]+)/i.exec(context);
-    if (match) {
-      return `Your attendance today: **${match[1].trim()}**.\n\n[View attendance →](/attendance)`;
-    }
-  }
-
-  return null;
-}
-
 function detectSmallTalk(text: string): boolean {
   const normalized = text.trim().toLowerCase();
   if (!normalized) return false;
@@ -332,33 +298,43 @@ function getSmallTalkResponse(userName?: string): string {
   return `Hi${name}! I am ready. Ask me anything about payroll, leave, attendance, tasks, or reports and I will fetch live data if available.`;
 }
 
+// Payroll figures and company-wide leave and task counts are only for these roles; the API gives others their own, or none.
+const COMPANY_WIDE_ROLES = new Set(["HR_ADMIN", "SUPER_ADMIN"]);
+
 async function resolveDataContext(
   queryDetection: QueryDetectionResult,
   apiUrl: string,
   token: string,
+  role: string,
 ): Promise<string> {
   switch (queryDetection.type) {
     case 'payroll': {
+      if (!COMPANY_WIDE_ROLES.has(role)) return "";
       if (!queryDetection.month || !queryDetection.year) return "";
       const payrollData = await fetchPayrollData(queryDetection.month, queryDetection.year, apiUrl, token);
-      return payrollData ? formatPayrollData(payrollData) : "";
+      if (payrollData) return formatPayrollData(payrollData);
+      if (queryDetection.monthGiven) return "";
+      // This month's payroll may not have run yet, so show the latest one.
+      const latest = await fetchInsightsData(apiUrl, token);
+      return latest ? formatInsightsData(latest) : "";
     }
     case 'insights': {
+      if (!COMPANY_WIDE_ROLES.has(role)) return "";
       const insightsData = await fetchInsightsData(apiUrl, token);
       return insightsData ? formatInsightsData(insightsData) : "";
     }
     case 'leave': {
       const leaveData = await fetchLeaveData(apiUrl, token);
-      return leaveData ? formatLeaveData(leaveData) : "";
+      return leaveData ? formatLeaveData(leaveData, !COMPANY_WIDE_ROLES.has(role)) : "";
     }
     case 'attendance': {
       if (!queryDetection.month || !queryDetection.year) return "";
       const attendanceData = await fetchAttendanceData(queryDetection.month, queryDetection.year, apiUrl, token);
-      return attendanceData ? formatAttendanceData(attendanceData) : "";
+      return attendanceData ? formatAttendanceData(attendanceData, queryDetection.month, queryDetection.year) : "";
     }
     case 'tasks': {
       const taskData = await fetchTaskData(apiUrl, token);
-      return taskData ? formatTaskData(taskData) : "";
+      return taskData ? formatTaskData(taskData, !COMPANY_WIDE_ROLES.has(role)) : "";
     }
     default:
       return "";
@@ -369,93 +345,68 @@ const TEXT_HEADERS = { "Content-Type": "text/plain; charset=utf-8" };
 const encoder = new TextEncoder();
 
 async function fetchServerContext(token: string, apiUrl: string): Promise<string> {
-  try {
-    const res = await fetch(`${apiUrl}/ai-context`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(FAST_FETCH_TIMEOUT_MS),
-      cache: "no-store",
-    });
-    return res.ok ? await res.text() : "";
-  } catch {
-    return "";
-  }
+  return (await fetchCached(`${apiUrl}/ai-context`, token, (response) => response.text())) ?? "";
 }
 
-function groqReadable(stream: AsyncIterable<Groq.Chat.Completions.ChatCompletionChunk>): ReadableStream {
+function toReadable(chunks: AsyncIterable<string>): ReadableStream {
+  const iterator = chunks[Symbol.asyncIterator]();
   return new ReadableStream({
-    async start(controller) {
+    async pull(controller) {
       try {
-        for await (const chunk of stream) {
-          const text = chunk.choices[0]?.delta?.content ?? "";
-          if (text) controller.enqueue(encoder.encode(text));
-        }
-      } finally {
+        const { done, value } = await iterator.next();
+        if (done) controller.close();
+        else controller.enqueue(encoder.encode(value));
+      } catch (err) {
+        console.error("AI answer cut off:", err instanceof Error ? err.message.slice(0, 200) : "unknown error");
+        controller.enqueue(encoder.encode("\n\n_The answer was cut off. Please ask again._"));
         controller.close();
       }
     },
-  });
-}
-
-function claudeReadable(stream: ReturnType<typeof anthropic.messages.stream>): ReadableStream {
-  return new ReadableStream({
-    async start(controller) {
-      try {
-        for await (const chunk of stream) {
-          if (chunk.type === "content_block_delta" && chunk.delta.type === "text_delta") {
-            controller.enqueue(encoder.encode(chunk.delta.text));
-          }
-        }
-      } finally {
-        controller.close();
-      }
+    async cancel() {
+      await iterator.return?.();
     },
   });
 }
 
 // ── Tool use ─────────────────────────────────────────────────────────────────
 
-const LEAVE_ACTION_RE = /\b(apply|submit|request|take|book)\s+(a\s+)?(leave|day\s+off|vacation|sick\s+day)\b/i;
-
-const LEAVE_TOOL = {
-  type: "function",
-  function: {
-    name: "submit_leave_request",
-    description: "Submit a real leave application in the HRMS system. Only call this when the user explicitly asks to apply or request leave.",
-    parameters: {
-      type: "object",
-      properties: {
-        leaveType: {
-          type: "string",
-          enum: ["ANNUAL", "SICK", "CASUAL", "MATERNITY", "PATERNITY", "UNPAID", "OTHER", "WORK_FROM_HOME"],
-          description: "Type of leave. Default to ANNUAL if not specified. Use WORK_FROM_HOME when the user wants to work from home.",
-        },
-        startDate: {
-          type: "string",
-          description: "Start date in YYYY-MM-DD format. Resolve relative terms (today, tomorrow, next Monday) using the current date in the system context.",
-        },
-        endDate: {
-          type: "string",
-          description: "End date in YYYY-MM-DD format. Same as startDate for a single day.",
-        },
-        reason: {
-          type: "string",
-          description: "Reason for leave. If not specified by user, use 'Personal reasons'.",
-        },
+const LEAVE_TOOL: AiTool = {
+  name: "submit_leave_request",
+  description: "Submit a real leave application in the HRMS system. Only call this when the user explicitly asks to apply or request leave, now or earlier in a request still being discussed. If they have not given the dates, ask for them instead of guessing.",
+  parameters: {
+    type: "object",
+    properties: {
+      leaveType: {
+        type: "string",
+        enum: ["ANNUAL", "SICK", "CASUAL", "MATERNITY", "PATERNITY", "UNPAID", "OTHER", "WORK_FROM_HOME"],
+        description: "Type of leave. Default to ANNUAL if not specified. Use WORK_FROM_HOME when the user wants to work from home.",
       },
-      required: ["leaveType", "startDate", "endDate", "reason"],
+      startDate: {
+        type: "string",
+        description: "Start date in YYYY-MM-DD format. Resolve relative terms (today, tomorrow, next Monday) using the current date in the system context.",
+      },
+      endDate: {
+        type: "string",
+        description: "End date in YYYY-MM-DD format. Same as startDate for a single day.",
+      },
+      reason: {
+        type: "string",
+        description: "Reason for leave. If not specified by user, use 'Personal reasons'.",
+      },
     },
+    required: ["leaveType", "startDate", "endDate", "reason"],
   },
 };
 
 async function executeLeaveSubmission(
-  args: { leaveType: string; startDate: string; endDate: string; reason: string },
+  args: LeaveArgs,
   token: string,
   apiUrl: string,
 ): Promise<{ success: boolean; message: string }> {
   try {
     const res = await fetch(`${apiUrl}/leave/requests`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(await clientAddressHeaders()) },
       body: JSON.stringify(args),
     });
     if (!res.ok) {
@@ -466,130 +417,77 @@ async function executeLeaveSubmission(
     return {
       success: true,
       message: created?.status === "APPROVED"
-        ? "Request submitted and approved automatically."
-        : "Leave request submitted successfully and is pending approval.",
+        ? LEAVE_SUBMITTED.approved
+        : LEAVE_SUBMITTED.pending,
     };
   } catch {
     return { success: false, message: "Network error — could not reach the server." };
   }
 }
 
-async function handleWithTools(
-  systemPrompt: string,
-  messages: { role: "user" | "assistant"; content: string }[],
-  token: string,
-  apiUrl: string,
-): Promise<ReadableStream> {
-  // Phase 1: non-streaming call with tools so Groq can decide what to call
-  const response = await groq.chat.completions.create({
-    model: DEFAULT_AI_MODEL,
-    max_tokens: 500,
-    stream: false,
-    tools: [LEAVE_TOOL],
-    tool_choice: "auto",
-    messages: [{ role: "system", content: systemPrompt }, ...messages],
-  });
-
-  const choice = response.choices[0];
-
-  // No tool call → return the text response directly
-  if (choice.finish_reason !== "tool_calls" || !choice.message.tool_calls?.length) {
-    const text = choice.message.content ?? "";
-    return new ReadableStream({
-      start(controller) { controller.enqueue(encoder.encode(text)); controller.close(); },
-    });
-  }
-
-  // Phase 2: execute the tool
-  const toolCall = choice.message.tool_calls[0];
-  const args = JSON.parse(toolCall.function.arguments) as {
-    leaveType: string; startDate: string; endDate: string; reason: string;
-  };
-  const result = await executeLeaveSubmission(args, token, apiUrl);
-
-  // Phase 3: stream the final response with tool result included
-  const finalStream = await groq.chat.completions.create({
-    model: DEFAULT_AI_MODEL,
-    max_tokens: 500,
-    stream: true,
-    messages: [
-      { role: "system", content: systemPrompt },
-      ...messages,
-      { role: "assistant", content: choice.message.content ?? null, tool_calls: choice.message.tool_calls },
-      { role: "tool" as const, tool_call_id: toolCall.id, content: JSON.stringify(result) },
-    ],
-  });
-
-  return groqReadable(finalStream);
+async function* startWith(first: string, rest: AsyncIterable<string>) {
+  yield first;
+  yield* rest;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+async function handleWithTools(systemPrompt: string, messages: ChatMessage[], token: string, apiUrl: string): Promise<BodyInit> {
+  const decision = await decideTool(systemPrompt, messages, LEAVE_TOOL);
+  if (decision.kind === "text") return decision.text;
 
-async function streamAI(systemPrompt: string, messages: { role: "user" | "assistant"; content: string }[]): Promise<ReadableStream> {
+  const args = leaveArgsSchema.safeParse(decision.args);
+  const result = args.success
+    ? await executeLeaveSubmission(args.data, token, apiUrl)
+    : { success: false, message: "The leave details were incomplete or invalid, so nothing was submitted. Ask the user for the leave type, dates (YYYY-MM-DD) and a reason of at least 5 characters." };
+  const outcome = `${LEAVE_TOOL.name} has already run for the user's last message. Result: ${JSON.stringify(result)}. ${result.success ? "The user already sees that message above your answer, so don't repeat it: add the dates and leave type, and answer anything else they asked." : "Tell the user the outcome."}`;
   try {
-    const stream = await groq.chat.completions.create({
-      model: DEFAULT_AI_MODEL,
-      max_tokens: 500,
-      stream: true,
-      messages: [{ role: "system", content: systemPrompt }, ...messages],
+    const answer = await streamChat(`${systemPrompt}\n\n${outcome}`, messages);
+    return toReadable(result.success ? startWith(`${result.message}\n\n`, answer) : answer);
+  } catch {
+    // The request may already be saved, so the user must still hear what happened.
+    return result.message;
+  }
+}
+
+type PlanCheck = "allowed" | "plan" | "signed-out" | "unknown";
+
+// The plan in the session is fixed at sign-in and may be out of date, so only the backend's answer counts.
+// When it can't be confirmed the request is refused: a downgraded company must not keep a paid feature.
+async function checkAiPlan(token: string, apiUrl: string | undefined): Promise<PlanCheck> {
+  if (!apiUrl) return "unknown";
+  try {
+    const res = await fetch(`${apiUrl}/ai-conversations/plan-info`, {
+      headers: { Authorization: `Bearer ${token}`, ...(await clientAddressHeaders()) },
+      signal: AbortSignal.timeout(PLAN_CHECK_TIMEOUT_MS),
+      cache: "no-store",
     });
-    return groqReadable(stream);
-  } catch (err) {
-    const isRateLimit = err instanceof Groq.APIError && (err.status === 429 || err.status === 503);
-    if (!isRateLimit) throw err;
-  }
-
-  // Groq rate-limited — fallback to Gemini if available
-  if (gemini) {
-    try {
-      const model = gemini.getGenerativeModel({ model: "gemini-1.5-flash" });
-      const systemAndMessages = [
-        { role: "user" as const, parts: [{ text: systemPrompt }] },
-        ...messages.map((m) => ({
-          role: m.role === "user" ? ("user" as const) : ("model" as const),
-          parts: [{ text: m.content }],
-        })),
-      ];
-      const result = await model.generateContentStream({
-        contents: systemAndMessages,
-        generationConfig: { maxOutputTokens: 500 },
-      });
-      
-      // Create a readable stream from Gemini's response
-      return new ReadableStream({
-        async start(controller) {
-          try {
-            for await (const chunk of result.stream) {
-              const text = chunk.text?.() ?? chunk.text ?? "";
-              if (text) controller.enqueue(encoder.encode(text));
-            }
-          } finally {
-            controller.close();
-          }
-        },
-      });
-    } catch {
-      // Gemini failed, continue to Claude fallback
-    }
-  }
-
-  // Ultimate fallback to Claude Haiku
-  return claudeReadable(anthropic.messages.stream({
-    model: FALLBACK_AI_MODEL,
-    max_tokens: 500,
-    system: systemPrompt,
-    messages,
-  }));
+    if (res.ok) return "allowed";
+    if (res.status === 403) return "plan";
+    if (res.status === 401) return "signed-out";
+  } catch { /* the backend can't be reached */ }
+  return "unknown";
 }
 
 export async function POST(req: NextRequest) {
   const session = await auth();
   if (!session?.user) return new Response("Unauthorized", { status: 401 });
 
-  const { messages, context } = await req.json() as {
-    messages: { role: "user" | "assistant"; content: string }[];
-    context?: string;
-  };
+  const apiUrl = process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL;
+  const token = session.accessToken;
+  const plan = await checkAiPlan(token, apiUrl);
+  if (plan === "plan") {
+    return Response.json(
+      { message: "The AI Assistant requires the PRO MAX plan. Ask your administrator to upgrade.", code: "PLAN_REQUIRED", requiredPlan: REQUIRED_PLAN },
+      { status: 403 },
+    );
+  }
+  if (plan === "signed-out") return new Response("Unauthorized", { status: 401 });
+  if (plan === "unknown") {
+    return Response.json({ message: "The AI Assistant is unavailable right now. Please try again in a moment." }, { status: 503 });
+  }
+
+  const body = chatRequestSchema.safeParse(await req.json().catch(() => null));
+  if (!body.success) return Response.json({ message: "Invalid chat request" }, { status: 400 });
+  const { messages } = body.data;
   const recentMessages = messages.slice(-MAX_CONTEXT_MESSAGES);
   const lastUserMessage = [...recentMessages].reverse().find((m) => m.role === "user")?.content || "";
 
@@ -597,21 +495,19 @@ export async function POST(req: NextRequest) {
     return new Response(getSmallTalkResponse(session.user.name ?? undefined), { headers: TEXT_HEADERS });
   }
 
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? process.env.API_URL;
-  const token = session.accessToken;
   const roleInstruction = ROLE_INSTRUCTIONS[session.user.role] ?? ROLE_INSTRUCTIONS.EMPLOYEE;
 
-  // If page loaded while backend was down, re-fetch context server-side now
-  const resolvedContext = context || (token && apiUrl ? await fetchServerContext(token, apiUrl) : "");
+  // Never the context the browser sends: it goes into the system prompt, so it must come from the API.
+  const resolvedContext = token && apiUrl ? await fetchServerContext(token, apiUrl) : "";
 
-  const directAnswer = tryContextLookup(lastUserMessage, resolvedContext);
+  const directAnswer = tryContextLookup(recentMessages, resolvedContext);
   if (directAnswer) return new Response(directAnswer, { headers: TEXT_HEADERS });
 
   let fetchedContext = "";
   const canFetchData = ["HR_ADMIN", "SUPER_ADMIN", "MANAGER"].includes(session.user.role);
   if (canFetchData && token && apiUrl) {
     try {
-      fetchedContext = await resolveDataContext(detectQueryType(lastUserMessage), apiUrl, token);
+      fetchedContext = await resolveDataContext(detectQueryType(lastUserMessage), apiUrl, token, session.user.role);
     } catch { /* Fail gracefully */ }
   }
 
@@ -620,10 +516,14 @@ export async function POST(req: NextRequest) {
   const fullSystemPrompt = systemParts.join("\n\n");
 
   // Route action queries through tool use so actions are real, not hallucinated
-  const isAction = LEAVE_ACTION_RE.test(lastUserMessage);
-  const readable = isAction && token && apiUrl
-    ? await handleWithTools(fullSystemPrompt, recentMessages, token, apiUrl)
-    : await streamAI(fullSystemPrompt, recentMessages);
-
-  return new Response(readable, { headers: TEXT_HEADERS });
+  const isAction = isLeaveAction(recentMessages);
+  try {
+    const reply = isAction && token && apiUrl
+      ? await handleWithTools(fullSystemPrompt, recentMessages, token, apiUrl)
+      : toReadable(await streamChat(fullSystemPrompt, recentMessages));
+    return new Response(reply, { headers: TEXT_HEADERS });
+  } catch (err) {
+    if (!(err instanceof AiUnavailableError)) throw err;
+    return Response.json({ message: "The AI Assistant is unavailable right now. Please try again in a few minutes." }, { status: 503 });
+  }
 }

@@ -2,12 +2,12 @@ import Link from "next/link";
 import { requireRole } from "@/lib/session";
 import { getSecuritySettings, type SecuritySettings } from "@/lib/actions/admin";
 import { StatCard } from "@/components/ui/stat-card";
+import { orElse } from "@/lib/or-else";
 
 export const metadata = { title: "Security Overview" };
 
 const EMPTY: SecuritySettings = {
   org: { id: "", name: "", plan: "" },
-  orgCount: 0,
   userCount: 0,
   activeCount: 0,
   recentLogins: [],
@@ -19,19 +19,18 @@ function formatWhen(iso: string | null) {
 }
 
 export default async function SecurityPage() {
-  await requireRole("SUPER_ADMIN");
-  const data = await getSecuritySettings().catch(() => EMPTY);
+  await requireRole("SUPER_ADMIN", "HR_ADMIN");
+  const data = await getSecuritySettings().catch(orElse(EMPTY));
   const inactive = data.userCount - data.activeCount;
 
   return (
     <div className="page-container">
       <div>
         <h1 className="page-title">Security Overview</h1>
-        <p className="mt-0.5 text-muted">Account status and recent sign-in activity across the platform</p>
+        <p className="mt-0.5 text-muted">Account status and recent sign-in activity in your company</p>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Organizations" value={data.orgCount} />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard label="User accounts" value={data.userCount} />
         <StatCard label="Active accounts" value={data.activeCount} valueClassName="text-emerald-600" />
         <StatCard
@@ -58,7 +57,6 @@ export default async function SecurityPage() {
                 <tr>
                   <th className="th">User</th>
                   <th className="th">Role</th>
-                  <th className="th">Organization</th>
                   <th className="th">Last sign-in</th>
                 </tr>
               </thead>
@@ -67,7 +65,6 @@ export default async function SecurityPage() {
                   <tr key={login.email}>
                     <td className="td">{login.email}</td>
                     <td className="td">{login.role.replace("_", " ")}</td>
-                    <td className="td">{login.orgName}</td>
                     <td className="td">{formatWhen(login.lastLoginAt)}</td>
                   </tr>
                 ))}

@@ -31,8 +31,8 @@ const MONTH_NAMES = ["January","February","March","April","May","June","July","A
 export function PayrollPageClient({ payrollRuns, payslipRows, latestStats, isAdmin }: Props) {
   const router = useRouter();
   const now = new Date();
-  const [month, setMonth] = useState(now.getMonth() + 1);
-  const year = now.getFullYear();
+  const [{ month, year }, setPeriod] = useState({ month: now.getMonth() + 1, year: now.getFullYear() });
+  const isCurrentMonth = month === now.getMonth() + 1 && year === now.getFullYear();
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [isPending, startTransition] = useTransition();
   const { toast, setToast } = useToast();
@@ -41,15 +41,11 @@ export function PayrollPageClient({ payrollRuns, payslipRows, latestStats, isAdm
 
   function handleRunPayroll() {
     startTransition(async () => {
-      try {
-        await runPayroll(month, year);
-        setShowConfirmModal(false);
-        setToast(`Payroll processed for ${currentMonthLabel}`);
-        router.refresh();
-      } catch (e) {
-        setToast(e instanceof Error ? e.message : "Payroll processing failed");
-        setShowConfirmModal(false);
-      }
+      const result = await runPayroll(month, year);
+      setShowConfirmModal(false);
+      if (!result.ok) { setToast(result.error); return; }
+      setToast(`Payroll processed for ${currentMonthLabel}`);
+      router.refresh();
     });
   }
 
@@ -65,7 +61,8 @@ export function PayrollPageClient({ payrollRuns, payslipRows, latestStats, isAdm
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2 rounded-lg border border-gray-3 bg-white px-3 py-2 dark:border-dark-3 dark:bg-dark-2">
               <button
-                onClick={() => setMonth((m) => Math.max(1, m - 1))}
+                onClick={() => setPeriod((p) => (p.month === 1 ? { month: 12, year: p.year - 1 } : { ...p, month: p.month - 1 }))}
+                aria-label="Previous month"
                 className="text-dark-5 hover:text-dark dark:text-dark-6 dark:hover:text-white"
               >
                 <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -76,8 +73,10 @@ export function PayrollPageClient({ payrollRuns, payslipRows, latestStats, isAdm
                 {currentMonthLabel}
               </span>
               <button
-                onClick={() => setMonth((m) => Math.min(12, m + 1))}
-                className="text-dark-5 hover:text-dark dark:text-dark-6 dark:hover:text-white"
+                onClick={() => setPeriod((p) => (p.month === 12 ? { month: 1, year: p.year + 1 } : { ...p, month: p.month + 1 }))}
+                disabled={isCurrentMonth}
+                aria-label="Next month"
+                className="text-dark-5 hover:text-dark disabled:opacity-40 dark:text-dark-6 dark:hover:text-white"
               >
                 <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -131,7 +130,7 @@ export function PayrollPageClient({ payrollRuns, payslipRows, latestStats, isAdm
               Run {currentMonthLabel} Payroll?
             </h2>
             <p className="mb-6 text-center text-sm text-dark-5 dark:text-dark-6">
-              This will calculate and process payroll for all active employees. This action cannot be undone.
+              This will process payroll for everyone employed this month. Joiners and leavers are paid for the days they were employed, and approved unpaid leave is deducted. Absences are not. This action cannot be undone.
             </p>
             <div className="flex gap-3">
               <button

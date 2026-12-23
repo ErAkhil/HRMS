@@ -3,6 +3,7 @@ import { requireAuth } from "@/lib/session";
 import { getEmployee, getDepartments } from "@/lib/actions/employees";
 import { getEmployeeReviews } from "@/lib/actions/performance";
 import { ProfilePageClient } from "./_components/profile-page-client";
+import { orElse } from "@/lib/or-else";
 
 export const metadata = { title: "Employee Profile" };
 
@@ -17,14 +18,16 @@ export default async function EmployeeProfilePage({ searchParams }: Props) {
 
   const canManage = user.role === "HR_ADMIN" || user.role === "SUPER_ADMIN";
   const isSelf = user.employeeId === id;
+  const canSeeReviews = isSelf || user.role !== "EMPLOYEE";
 
   const [employee, departments, reviews] = await Promise.all([
     getEmployee(id),
     getDepartments(),
-    getEmployeeReviews(id).catch(() => []),
+    canSeeReviews ? getEmployeeReviews(id).catch(orElse([])) : [],
   ]);
 
   if (!employee) notFound();
+  const canManageLogin = canManage && !isSelf && (user.role === "SUPER_ADMIN" || employee.role !== "SUPER_ADMIN");
 
   return (
     <ProfilePageClient
@@ -32,7 +35,9 @@ export default async function EmployeeProfilePage({ searchParams }: Props) {
       departments={departments}
       reviews={reviews}
       canManage={canManage}
+      canManageLogin={canManageLogin}
       isSelf={isSelf}
+      canSeeReviews={canSeeReviews}
     />
   );
 }

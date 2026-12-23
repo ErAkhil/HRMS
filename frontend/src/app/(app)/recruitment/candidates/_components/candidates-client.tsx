@@ -5,10 +5,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
-import { addCandidate, updateCandidateStage } from "@/lib/actions/recruitment";
-import type { SerializedCandidate, SerializedJobPosting } from "@/lib/actions/recruitment";
+import { updateCandidateStage } from "@/lib/actions/recruitment";
+import type { CandidateFilters, CandidatePage, CandidateStage, SerializedJobPosting } from "@/lib/actions/recruitment";
+import { Pagination } from "@/components/ui/pagination";
+import { AddCandidateModal } from "./add-candidate-modal";
+import { CandidateFiltersBar } from "./candidate-filters";
+import { candidateListHref } from "./candidate-list-href";
+import { CANDIDATE_STAGES, stageLabel } from "./stages";
 
-const STAGE_BADGE: Record<string, string> = {
+const STAGE_BADGE: Record<CandidateStage, string> = {
   APPLIED:   "rounded-full bg-primary-50 px-2.5 py-0.5 text-xs font-medium text-primary-600 dark:bg-primary-900/20 dark:text-primary-300",
   SCREENING: "rounded-full bg-amber-light px-2.5 py-0.5 text-xs font-medium text-amber-dark",
   INTERVIEW: "rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-medium text-sky-dark dark:bg-sky-dark/10 dark:text-sky",
@@ -18,51 +23,25 @@ const STAGE_BADGE: Record<string, string> = {
 };
 
 interface Props {
-  candidates: SerializedCandidate[];
+  data: CandidatePage;
+  filters: CandidateFilters;
   jobs: SerializedJobPosting[];
   activeJob: SerializedJobPosting | null;
 }
 
-export function CandidatesClient({ candidates, jobs, activeJob }: Readonly<Props>) {
+export function CandidatesClient({ data, filters, jobs, activeJob }: Readonly<Props>) {
   const router = useRouter();
   const { toast, setToast } = useToast();
   const [showModal, setShowModal] = useState(false);
-  const [stageFilter, setStageFilter] = useState("All");
   const [isPending, startTransition] = useTransition();
 
-  const stages = ["All", "APPLIED", "SCREENING", "INTERVIEW", "OFFER", "HIRED", "REJECTED"];
-  const STAGE_VALUES = ["APPLIED", "SCREENING", "INTERVIEW", "OFFER", "HIRED", "REJECTED"] as const;
-  const filtered = stageFilter === "All" ? candidates : candidates.filter((c) => c.stage === stageFilter);
+  const allStages = Object.values(data.stageCounts).reduce((sum, n) => sum + n, 0);
 
-  function handleStageChange(candidateId: string, newStage: typeof STAGE_VALUES[number]) {
+  function handleStageChange(candidateId: string, newStage: CandidateStage) {
     startTransition(async () => {
-      try {
-        await updateCandidateStage(candidateId, newStage);
-        router.refresh();
-      } catch {
-        setToast("Failed to update stage");
-      }
-    });
-  }
-
-  function handleAdd(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const fd = new FormData(e.currentTarget);
-    startTransition(async () => {
-      try {
-        await addCandidate({
-          jobId: fd.get("jobId") as string,
-          name: fd.get("name") as string,
-          email: fd.get("email") as string,
-          phone: (fd.get("phone") as string) || undefined,
-          source: (fd.get("source") as string) || undefined,
-        });
-        setShowModal(false);
-        setToast("Candidate added successfully!");
-        router.refresh();
-      } catch (err) {
-        setToast(err instanceof Error ? err.message : "Failed to add candidate");
-      }
+      const result = await updateCandidateStage(candidateId, newStage);
+      if (!result.ok) setToast(result.error);
+      router.refresh();
     });
   }
 
@@ -77,7 +56,7 @@ export function CandidatesClient({ candidates, jobs, activeJob }: Readonly<Props
           </div>
           <h1 className="page-title">{activeJob ? `Candidates · ${activeJob.title}` : "All Candidates"}</h1>
           <p className="text-muted">
-            {candidates.length} candidate{candidates.length !== 1 ? "s" : ""} across all stages
+            {allStages} candidate{allStages !== 1 ? "s" : ""} across all stages{filters.search && ` matching “${filters.search}”`}
             {activeJob && (
               <>
                 {" · "}
@@ -94,24 +73,10 @@ export function CandidatesClient({ candidates, jobs, activeJob }: Readonly<Props
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {stages.map((s) => (
-          <button
-            key={s}
-            onClick={() => setStageFilter(s)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-              stageFilter === s
-                ? "bg-primary-600 text-white"
-                : "border border-gray-3 text-dark-5 hover:bg-gray-2 dark:border-dark-3 dark:text-dark-6"
-            }`}
-          >
-            {s === "All" ? "All" : s.charAt(0) + s.slice(1).toLowerCase()}
-          </button>
-        ))}
-      </div>
+      <CandidateFiltersBar filters={filters} stageCounts={data.stageCounts} />
 
       <div className="card overflow-hidden">
-        {filtered.length === 0 ? (
+        {data.items.length === 0 ? (
           <div className="p-8 text-center">
             <p className="text-sm text-dark-5 dark:text-dark-6">No candidates found.</p>
           </div>
@@ -128,7 +93,7 @@ export function CandidatesClient({ candidates, jobs, activeJob }: Readonly<Props
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((c) => (
+                {data.items.map((c) => (
                   <tr key={c.id} className="tr-body">
                     <td className="td">
                       <div>
@@ -140,13 +105,14 @@ export function CandidatesClient({ candidates, jobs, activeJob }: Readonly<Props
                     <td className="td text-muted">{c.source ?? "—"}</td>
                     <td className="td">
                       <select
+                        aria-label={`Stage of ${c.name}`}
                         value={c.stage}
-                        onChange={(e) => handleStageChange(c.id, e.target.value as typeof STAGE_VALUES[number])}
-                        className={`cursor-pointer border-0 bg-transparent p-0 text-xs font-medium focus:outline-none ${STAGE_BADGE[c.stage] ?? STAGE_BADGE.APPLIED}`}
+                        onChange={(e) => handleStageChange(c.id, e.target.value as CandidateStage)}
+                        className={`cursor-pointer border-0 bg-transparent p-0 text-xs font-medium focus:outline-none ${STAGE_BADGE[c.stage]}`}
                         disabled={isPending}
                       >
-                        {STAGE_VALUES.map((s) => (
-                          <option key={s} value={s}>{s.charAt(0) + s.slice(1).toLowerCase()}</option>
+                        {CANDIDATE_STAGES.map((s) => (
+                          <option key={s} value={s}>{stageLabel(s)}</option>
                         ))}
                       </select>
                     </td>
@@ -161,61 +127,10 @@ export function CandidatesClient({ candidates, jobs, activeJob }: Readonly<Props
         )}
       </div>
 
+      <Pagination page={data.page} pageSize={data.pageSize} total={data.total} hrefFor={(page) => candidateListHref({ ...filters, page })} />
+
       {showModal && (
-        <div className="modal-overlay">
-          <div className="modal-panel max-w-lg p-6">
-            <div className="mb-5 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-dark dark:text-white">Add Candidate</h2>
-              <button onClick={() => setShowModal(false)} className="flex size-8 items-center justify-center rounded-lg text-dark-5 hover:bg-gray-2 dark:text-dark-6 dark:hover:bg-dark-3">
-                <svg className="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-            <form onSubmit={handleAdd} className="space-y-4">
-              <div>
-                <label className="label-field">Position <span className="text-rose-500">*</span></label>
-                <select name="jobId" required defaultValue={activeJob?.isActive ? activeJob.id : ""} className="input-field">
-                  <option value="">Select a position</option>
-                  {jobs.filter((j) => j.isActive).map((j) => (
-                    <option key={j.id} value={j.id}>{j.title}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="label-field">Full Name <span className="text-rose-500">*</span></label>
-                  <input name="name" type="text" required placeholder="John Doe" className="input-field" />
-                </div>
-                <div>
-                  <label className="label-field">Email <span className="text-rose-500">*</span></label>
-                  <input name="email" type="email" required placeholder="john@example.com" className="input-field" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="label-field">Phone</label>
-                  <input name="phone" type="tel" placeholder="+1 234 567 8900" className="input-field" />
-                </div>
-                <div>
-                  <label className="label-field">Source</label>
-                  <select name="source" className="input-field">
-                    <option value="">Select source</option>
-                    {["LinkedIn", "Indeed", "Referral", "Direct", "Other"].map((s) => (
-                      <option key={s} value={s}>{s}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={() => setShowModal(false)} className="btn-secondary">Cancel</button>
-                <button type="submit" disabled={isPending} className="btn-primary disabled:opacity-60">
-                  {isPending ? "Adding…" : "Add Candidate"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <AddCandidateModal jobs={jobs} activeJob={activeJob} onClose={() => setShowModal(false)} onAdded={setToast} />
       )}
 
       <Toast message={toast} />

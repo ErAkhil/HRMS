@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { JobRunner } from '../jobs/job-runner.service';
 import { PlanService } from '../plan/plan.service';
 import type { ActivityQueryDto } from './dto/activity-query.dto';
 import { isDayKey } from '../leave/leave-dates';
@@ -21,7 +22,7 @@ export function describeRoute(method: string, path: string) {
 export class ActivityLogService {
   private readonly logger = new Logger(ActivityLogService.name);
 
-  constructor(private readonly prisma: PrismaService, private readonly plans: PlanService) {}
+  constructor(private readonly prisma: PrismaService, private readonly plans: PlanService, private readonly jobs: JobRunner) {}
 
   /** Never throws: a failed log write must not affect the request it describes. */
   async record(e: ActivityEntry) {
@@ -44,6 +45,10 @@ export class ActivityLogService {
   }
 
   @Cron('40 2 * * *')
+  async scheduledPrune() {
+    await this.jobs.run('activity-log-prune', 12 * 60, () => this.prune());
+  }
+
   async prune() {
     const cutoff = new Date(Date.now() - KEEP_DAYS * 86_400_000);
     const { count } = await this.prisma.activityLog.deleteMany({ where: { at: { lt: cutoff } } });

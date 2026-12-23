@@ -30,7 +30,7 @@ export class MailService {
   }
 
   get appUrl() {
-    return (this.config.get<string>('APP_URL') ?? 'http://localhost:3002').replace(/\/+$/, '');
+    return (this.config.get<string>('APP_URL') ?? 'http://localhost:3000').replace(/\/+$/, '');
   }
 
   /**

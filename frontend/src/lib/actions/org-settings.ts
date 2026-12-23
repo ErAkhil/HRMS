@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { requireAuth, requireRole } from "@/lib/session";
 import { api } from "@/lib/api-client";
@@ -38,6 +39,7 @@ export async function updateOrgSettings(data: z.infer<typeof settingsSchema>): P
     revalidatePath("/pages/settings");
     return { ok: true };
   } catch (err) {
+    unstable_rethrow(err);
     return { ok: false, error: err instanceof Error ? err.message : "Could not save settings" };
   }
 }

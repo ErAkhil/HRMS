@@ -41,3 +41,14 @@ export async function getAuditLogs(filters?: {
   const qs = params.toString();
   return api.get<SerializedAuditLog[]>(`/audit/logs${qs ? `?${qs}` : ""}`);
 }
+
+/** Counts every matching event; the list above stops at 500. */
+export async function countAuditLogs({ from, to, type }: { from: string; to: string; type?: string }): Promise<number> {
+  await requireRole("SUPER_ADMIN", "HR_ADMIN");
+  const params = new URLSearchParams();
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  if (type && type !== "All") params.set("type", type);
+  const { count } = await api.get<{ count: number }>(`/audit/logs/count?${params.toString()}`);
+  return count;
+}

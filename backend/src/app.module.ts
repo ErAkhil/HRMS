@@ -23,6 +23,7 @@ import { ReportsModule } from './reports/reports.module';
 import { CelebrationsModule } from './celebrations/celebrations.module';
 import { AdminModule } from './admin/admin.module';
 import { OrganizationsModule } from './organizations/organizations.module';
+import { InvitationsModule } from './invitations/invitations.module';
 import { DepartmentsModule } from './departments/departments.module';
 import { CollaborationModule } from './collaboration/collaboration.module';
 import { DmModule } from './dm/dm.module';
@@ -33,8 +34,17 @@ import { HealthModule } from './health/health.module';
 import { AiConversationsModule } from './ai-conversations/ai-conversations.module';
 import { MailModule } from './mail/mail.module';
 import { PlanModule } from './plan/plan.module';
+import { PlanTrialsModule } from './plan/plan-trials.module';
 import { SessionModule } from './auth/session.module';
+import { trackCaller } from './common/utils/caller-tracker';
+import { extractIp } from './common/utils/extract-ip';
+import { JobsModule } from './jobs/jobs.module';
+import { RedisModule } from './redis/redis.module';
+import { RedisService } from './redis/redis.service';
+import { RequestCounter } from './throttle/request-counter';
 import { ActivityModule } from './activity/activity.module';
+import { SetupModule } from './setup/setup.module';
+import { CareersModule } from './careers/careers.module';
 
 @Module({
   providers: [
@@ -46,17 +56,33 @@ import { ActivityModule } from './activity/activity.module';
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     ScheduleModule.forRoot(),
+    RedisModule,
+    JobsModule,
     MailModule,
     PlanModule,
+    PlanTrialsModule,
     ActivityModule,
     SessionModule,
-    ThrottlerModule.forRoot([
-      {
-        name: 'default',
-        ttl: 60_000,  // 1 minute window
-        limit: 120,   // 120 requests per minute per IP (general)
-      },
-    ]),
+    ThrottlerModule.forRootAsync({
+      inject: [RedisService],
+      useFactory: (redis: RedisService) => ({
+        storage: new RequestCounter(redis),
+        throttlers: [
+          {
+            name: 'default',
+            ttl: 60_000,  // 1 minute window
+            limit: 120,   // per signed-in session, or per account when signed out
+            getTracker: trackCaller,
+          },
+          {
+            name: 'ip',
+            ttl: 60_000,
+            limit: 3000,  // per address and route; a whole office can share one address
+            getTracker: extractIp,
+          },
+        ],
+      }),
+    }),
     PrismaModule,
     EventsModule,
     AuditModule,
@@ -77,6 +103,7 @@ import { ActivityModule } from './activity/activity.module';
     CelebrationsModule,
     AdminModule,
     OrganizationsModule,
+    InvitationsModule,
     DepartmentsModule,
     CollaborationModule,
     DmModule,
@@ -84,6 +111,8 @@ import { ActivityModule } from './activity/activity.module';
     ReimbursementsModule,
     AiContextModule,
     HealthModule,
+    SetupModule,
+    CareersModule,
       AiConversationsModule,
   ],
 })

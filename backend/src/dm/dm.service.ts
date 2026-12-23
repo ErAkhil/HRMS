@@ -1,6 +1,9 @@
 import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { messagePreview } from '../events/call-stamp';
 import { EventsGateway } from '../events/events.gateway';
+import { NEWEST_FIRST, olderThan } from '../collaboration/message-page.logic';
+import { conversationBetween, ownConversations } from './dm-access';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 type ReadReceipt = {
@@ -19,7 +22,7 @@ export class DmService {
 
   async listUsers(user: JwtPayload) {
     const employees = await this.prisma.employee.findMany({
-      where: { orgId: user.orgId, userId: { not: user.sub } },
+      where: { orgId: user.orgId, userId: { not: user.sub }, isActive: true, user: { isActive: true } },
       select: { userId: true, firstName: true, lastName: true, avatarUrl: true, title: true },
       orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
     });
@@ -33,15 +36,18 @@ export class DmService {
 
   async getOrCreateConversation(targetUserId: string, user: JwtPayload) {
     if (targetUserId === user.sub) throw new ForbiddenException('You cannot message yourself');
-    const target = await this.prisma.employee.findFirst({ where: { userId: targetUserId, orgId: user.orgId }, select: { id: true } });
+    const existing = await this.prisma.directConversation.findFirst({ where: conversationBetween(user.orgId, user.sub, targetUserId) });
+    if (existing) return existing;
+
+    const target = await this.prisma.employee.findFirst({
+      where: { userId: targetUserId, orgId: user.orgId, isActive: true, user: { isActive: true } },
+      select: { id: true },
+    });
     if (!target) throw new NotFoundException('User not found');
     const [u1, u2] = [user.sub, targetUserId].sort((a, b) => a.localeCompare(b));
-    const convo = await this.prisma.directConversation.upsert({
-      where: { user1Id_user2Id: { user1Id: u1, user2Id: u2 } },
-      create: { orgId: user.orgId, user1Id: u1, user2Id: u2 },
-      update: {},
-    });
-    return convo;
+    // Not an upsert: when both people open the chat at once, one of the two would get an error.
+    await this.prisma.directConversation.createMany({ data: [{ orgId: user.orgId, user1Id: u1, user2Id: u2 }], skipDuplicates: true });
+    return this.prisma.directConversation.findUniqueOrThrow({ where: { user1Id_user2Id: { user1Id: u1, user2Id: u2 } } });
   }
 
   async getConversations(user: JwtPayload) {
@@ -71,7 +77,7 @@ export class DmService {
     );
   }
 
-  async getMessages(conversationId: string, user: JwtPayload) {
+  async getMessages(conversationId: string, user: JwtPayload, before?: string) {
     const convo = await this.prisma.directConversation.findFirst({
       where: {
         id: conversationId,
@@ -81,11 +87,17 @@ export class DmService {
     });
     if (!convo) throw new NotFoundException('Conversation not found');
 
-    const messages = await this.prisma.directMessage.findMany({
-      where: { conversationId },
-      orderBy: { createdAt: 'asc' },
+    const cursor = before
+      ? await this.prisma.directMessage.findFirst({ where: { id: before, conversationId }, select: { id: true, createdAt: true } })
+      : null;
+    if (before && !cursor) throw new NotFoundException('Message not found in this conversation');
+
+    const newestFirst = await this.prisma.directMessage.findMany({
+      where: { conversationId, ...(cursor && olderThan(cursor)) },
+      orderBy: NEWEST_FIRST,
       take: 100,
     });
+    const messages = newestFirst.reverse();
 
     const senderIds = [...new Set(messages.map((m) => m.senderId))];
     const employees =
@@ -248,7 +260,7 @@ export class DmService {
       otherUserId,
       otherUserName: employee ? `${employee.firstName} ${employee.lastName}` : 'Unknown',
       otherUserAvatar: employee?.avatarUrl ?? null,
-      lastMessage: lastMessage?.content ?? null,
+      lastMessage: lastMessage ? messagePreview(lastMessage.content) : null,
       lastMessageAt: lastMessage?.createdAt.toISOString() ?? null,
       unreadCount: unreadCountMap.get(conversation.id) ?? 0,
     };
@@ -337,7 +349,7 @@ export class DmService {
       where: {
         id: callId,
         orgId: user.orgId,
-        conversationId: { not: null },
+        conversation: ownConversations(user),
       },
     });
     if (!call) throw new NotFoundException('Call not found');
@@ -366,6 +378,7 @@ export class DmService {
       where: {
         id: callId,
         orgId: user.orgId,
+        conversation: ownConversations(user),
       },
     });
     if (!call) throw new NotFoundException('Call not found');
@@ -383,8 +396,8 @@ export class DmService {
       },
     });
 
-    await this.prisma.callParticipant.update({
-      where: { callId_userId: { callId, userId: user.sub } },
+    await this.prisma.callParticipant.updateMany({
+      where: { callId, userId: user.sub },
       data: { leftAt: new Date() },
     });
 

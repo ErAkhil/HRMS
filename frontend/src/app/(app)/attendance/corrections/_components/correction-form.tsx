@@ -56,6 +56,7 @@ export function CorrectionForm({ onDone }: Readonly<{ onDone: (message: string) 
       <button type="submit" disabled={saving || !date || reason.trim().length < 5} className="btn-primary disabled:opacity-50">
         {saving ? "Sending…" : "Request"}
       </button>
+      <p className="w-full text-xs text-dark-5 dark:text-dark-6">For an overnight shift, choose the day it started. Times after midnight count as the next morning.</p>
       {error && <p role="alert" className="w-full text-sm text-rose-600">{error}</p>}
     </form>
   );

@@ -36,6 +36,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
         throw new ForbiddenException({ message: 'You must change your password first', code: 'PASSWORD_CHANGE_REQUIRED' });
       }
     }
-    return payload;
+    // The token's role is as old as the token; a role change has to apply to the very next request.
+    return { ...payload, role: state.role };
   }
 }

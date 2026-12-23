@@ -15,7 +15,11 @@ export class AuditController {
 
   @Get('logs')
   getLogs(@Query() dto: GetAuditLogsDto, @CurrentUser() user: JwtPayload) {
-    const orgId = user.role === 'SUPER_ADMIN' ? undefined : user.orgId;
-    return this.audit.getLogs(orgId, dto);
+    return this.audit.getLogs(user.orgId, dto);
+  }
+
+  @Get('logs/count')
+  countLogs(@Query() dto: GetAuditLogsDto, @CurrentUser() user: JwtPayload) {
+    return this.audit.countLogs(user.orgId, dto);
   }
 }

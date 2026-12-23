@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useSession } from "next-auth/react";
 import { changePassword, signOutOtherDevices } from "@/lib/actions/account";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
@@ -14,6 +15,7 @@ export function ChangePasswordCard() {
   const [saving, setSaving] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const { toast, setToast } = useToast();
+  const { update } = useSession();
 
   const canSubmit = current.length > 0 && isAcceptablePassword(next, confirm) && !saving;
 
@@ -31,6 +33,8 @@ export function ChangePasswordCard() {
     setCurrent("");
     setNext("");
     setConfirm("");
+    // The live connection still uses the token that was just revoked.
+    await update();
     setToast("Password updated. Other devices have been signed out.");
   }
 
@@ -38,6 +42,7 @@ export function ChangePasswordCard() {
     setSigningOut(true);
     const result = await signOutOtherDevices();
     setSigningOut(false);
+    if (result.ok) await update();
     setToast(result.ok ? "Signed out of all other devices" : result.error);
   }
 

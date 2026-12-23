@@ -1,10 +1,11 @@
 import { getLearningData } from "@/lib/actions/learning";
 import { CertificationsClient } from "./_components/certifications-client";
+import { orElse } from "@/lib/or-else";
 
 export const metadata = { title: "Certifications" };
 
 export default async function CertificationsPage() {
-  const { certifications } = await getLearningData().catch(() => ({
+  const { certifications } = await getLearningData().catch(orElse({
     certifications: [],
     enrollments: [],
     allCourses: [],

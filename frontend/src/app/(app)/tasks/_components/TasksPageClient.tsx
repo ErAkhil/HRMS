@@ -10,17 +10,18 @@ import { TasksQuickLinks } from "./tasks-quick-links";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { createTask } from "@/lib/actions/tasks";
-import type { SerializedTask, SerializedProject } from "@/lib/actions/tasks";
+import type { SerializedTask, SerializedProject, TeamWorkload } from "@/lib/actions/tasks";
 
-type TeamMember = { name: string; avatarUrl: string | null; tasks: number; done: number };
 
 interface TasksPageClientProps {
   tasks: SerializedTask[];
   projects: SerializedProject[];
-  teamWorkload: TeamMember[];
+  teamWorkload: TeamWorkload | null;
+  showWorkload: boolean;
+  canSeeProjects: boolean;
 }
 
-export function TasksPageClient({ tasks: initialTasks, projects, teamWorkload }: Readonly<TasksPageClientProps>) {
+export function TasksPageClient({ tasks: initialTasks, projects, teamWorkload, showWorkload, canSeeProjects }: Readonly<TasksPageClientProps>) {
   const router = useRouter();
   const [showNewTaskModal, setShowNewTaskModal] = useState(false);
   const [tasks, setTasks] = useState(initialTasks);
@@ -33,19 +34,16 @@ export function TasksPageClient({ tasks: initialTasks, projects, teamWorkload }:
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     startTransition(async () => {
-      try {
-        await createTask({
-          title: fd.get("title") as string,
-          description: (fd.get("description") as string) || undefined,
-          priority: (fd.get("priority") as "HIGH" | "MEDIUM" | "LOW") || "MEDIUM",
-          dueDate: (fd.get("dueDate") as string) || undefined,
-        });
-        setShowNewTaskModal(false);
-        setToast("Task created successfully!");
-        router.refresh();
-      } catch (err) {
-        setToast(err instanceof Error ? err.message : "Failed to create task");
-      }
+      const result = await createTask({
+        title: fd.get("title") as string,
+        description: (fd.get("description") as string) || undefined,
+        priority: (fd.get("priority") as "HIGH" | "MEDIUM" | "LOW") || "MEDIUM",
+        dueDate: (fd.get("dueDate") as string) || undefined,
+      });
+      if (!result.ok) { setToast(result.error); return; }
+      setShowNewTaskModal(false);
+      setToast("Task created successfully!");
+      router.refresh();
     });
   }
 
@@ -143,12 +141,12 @@ export function TasksPageClient({ tasks: initialTasks, projects, teamWorkload }:
           <p className="mt-0.5 text-sm text-dark-5 dark:text-dark-6">Track and manage your work</p>
         </div>
         <div className="flex items-center gap-2">
-          <Link
+          {canSeeProjects && <Link
             href="/tasks/projects"
             className="rounded-lg border border-gray-3 bg-white px-4 py-2 text-sm font-medium text-dark hover:bg-gray-2 dark:border-dark-3 dark:bg-dark-2 dark:text-white"
           >
             View Projects
-          </Link>
+          </Link>}
           <button
             onClick={() => setShowNewTaskModal(true)}
             className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700"
@@ -221,11 +219,13 @@ export function TasksPageClient({ tasks: initialTasks, projects, teamWorkload }:
 
       {/* Team Workload + Quick Links */}
       <div className="grid gap-4 md:grid-cols-12">
-        <div className="md:col-span-5">
-          <TasksTeamWorkload teamWorkload={teamWorkload} />
-        </div>
-        <div className="md:col-span-7">
-          <TasksQuickLinks />
+        {showWorkload && (
+          <div className="md:col-span-5">
+            <TasksTeamWorkload workload={teamWorkload} />
+          </div>
+        )}
+        <div className={showWorkload ? "md:col-span-7" : "md:col-span-12"}>
+          <TasksQuickLinks canSeeProjects={canSeeProjects} />
         </div>
       </div>
 
@@ -258,9 +258,9 @@ export function TasksPageClient({ tasks: initialTasks, projects, teamWorkload }:
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="task-priority" className="mb-1 block text-xs font-medium text-dark-5 dark:text-dark-6">Priority</label>
-                  <select id="task-priority" name="priority" className="input-field">
+                  <select id="task-priority" name="priority" defaultValue="MEDIUM" className="input-field">
                     <option value="HIGH">High</option>
-                    <option value="MEDIUM" defaultValue="MEDIUM">Medium</option>
+                    <option value="MEDIUM">Medium</option>
                     <option value="LOW">Low</option>
                   </select>
                 </div>

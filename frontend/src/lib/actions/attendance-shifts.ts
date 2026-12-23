@@ -4,6 +4,8 @@ import { api } from "@/lib/api-client";
 import { requireAuth, requireRole } from "@/lib/session";
 import { revalidatePath } from "next/cache";
 import type { ShiftType } from "@/types/domain";
+import type { ActionResult } from "./approval-routing";
+import { actionFailure } from "./utils";
 
 export type ShiftDay = {
   date: string;
@@ -45,18 +47,26 @@ export async function upsertShiftAssignment(data: {
   date: string;
   shiftType: ShiftType;
   notes?: string;
-}) {
+}): Promise<ActionResult> {
   await requireRole("SUPER_ADMIN", "HR_ADMIN", "MANAGER");
-  const result = await api.patch<{ success: boolean }>("/attendance/shifts/assignment", data);
+  try {
+    await api.patch<unknown>("/attendance/shifts/assignment", data);
+  } catch (err) {
+    return actionFailure(err, "Failed to update shift");
+  }
   revalidatePath("/attendance/scheduling");
-  return result;
+  return { ok: true };
 }
 
-export async function clearShiftAssignment(data: { employeeId: string; date: string }) {
+export async function clearShiftAssignment(data: { employeeId: string; date: string }): Promise<ActionResult> {
   await requireRole("SUPER_ADMIN", "HR_ADMIN", "MANAGER");
-  const result = await api.post<{ success: boolean; deleted: boolean }>("/attendance/shifts/assignment/clear", data);
+  try {
+    await api.post<unknown>("/attendance/shifts/assignment/clear", data);
+  } catch (err) {
+    return actionFailure(err, "Failed to clear shift");
+  }
   revalidatePath("/attendance/scheduling");
-  return result;
+  return { ok: true };
 }
 
 export async function bulkAssignShifts(data: {
@@ -64,19 +74,28 @@ export async function bulkAssignShifts(data: {
   dates: string[];
   shiftType: ShiftType;
   notes?: string;
-}) {
+}): Promise<{ ok: true; updated: number; skippedConflicts: number } | { ok: false; error: string }> {
   await requireRole("SUPER_ADMIN", "HR_ADMIN", "MANAGER");
-  const result = await api.post<{ success: boolean; updated: number; skippedConflicts: number }>("/attendance/shifts/bulk-assignment", data);
+  let result: { updated: number; skippedConflicts: number };
+  try {
+    result = await api.post<typeof result>("/attendance/shifts/bulk-assignment", data);
+  } catch (err) {
+    return actionFailure(err, "Bulk assignment failed");
+  }
   revalidatePath("/attendance/scheduling");
-  return result;
+  return { ok: true, updated: result.updated, skippedConflicts: result.skippedConflicts };
 }
 
-export async function copyPreviousWeekSchedule(startDate?: string) {
+export async function copyPreviousWeekSchedule(
+  startDate?: string,
+): Promise<{ ok: true; copied: number; skippedConflicts: number } | { ok: false; error: string }> {
   await requireRole("SUPER_ADMIN", "HR_ADMIN", "MANAGER");
-  const result = await api.post<{ success: boolean; copied: number; skippedConflicts: number }>(
-    "/attendance/shifts/copy-previous-week",
-    { startDate },
-  );
+  let result: { copied: number; skippedConflicts: number };
+  try {
+    result = await api.post<typeof result>("/attendance/shifts/copy-previous-week", { startDate });
+  } catch (err) {
+    return actionFailure(err, "Copy previous week failed");
+  }
   revalidatePath("/attendance/scheduling");
-  return result;
+  return { ok: true, copied: result.copied, skippedConflicts: result.skippedConflicts };
 }

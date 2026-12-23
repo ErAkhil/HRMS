@@ -13,7 +13,7 @@ export class ContactController {
 
   @Post()
   @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  @Throttle({ default: { ttl: 60_000, limit: 5 }, ip: { ttl: 60_000, limit: 20 } })
   async submit(@Body() dto: ContactInquiryDto) {
     const recipient = this.config.get<string>('SUPPORT_EMAIL')
       ?? this.config.get<string>('MAIL_FROM')

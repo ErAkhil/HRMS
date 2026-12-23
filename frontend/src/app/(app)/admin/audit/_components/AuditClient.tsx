@@ -5,8 +5,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import type { SerializedAuditLog } from "@/lib/actions/audit";
-
-const EVENT_TYPES = ["All", "employee", "leave", "payroll", "auth", "system"] as const;
+import type { EventType } from "./event-types";
 
 const severityColors: Record<string, string> = {
   Info: "badge-ai",
@@ -16,20 +15,29 @@ const severityColors: Record<string, string> = {
 };
 
 interface Props {
+  /** The newest events; the API returns at most 500. */
   logs: SerializedAuditLog[];
+  /** Every event matching the filters. */
+  total: number;
+  types: EventType[];
   from: string;
   to: string;
   type: string;
 }
 
-function AuditHeader({ logs, fromDate, toDate, onDateChange, onExport }: Readonly<{ logs: SerializedAuditLog[]; fromDate: string; toDate: string; onDateChange: (field: "from" | "to", value: string) => void; onExport: () => void }>) {
-  const eventSuffix = logs.length === 1 ? "" : "s";
+function AuditHeader({ shown, total, fromDate, toDate, onDateChange, onExport }: Readonly<{ shown: number; total: number; fromDate: string; toDate: string; onDateChange: (field: "from" | "to", value: string) => void; onExport: () => void }>) {
+  const eventSuffix = total === 1 ? "" : "s";
 
   return (
     <div className="page-header">
       <div>
         <h1 className="page-title">Audit Logs</h1>
-        <p className="mt-0.5 text-muted">Complete activity trail — {logs.length} event{eventSuffix} found</p>
+        <p className="mt-0.5 text-muted">Activity in your company — {total} event{eventSuffix} found</p>
+        {shown < total && (
+          <p className="mt-0.5 text-sm text-amber-700 dark:text-amber-300">
+            Showing and exporting only the newest {shown}. Choose shorter dates or one type to get the rest.
+          </p>
+        )}
       </div>
       <div className="flex items-center gap-2">
         <input type="date" value={fromDate} onChange={(e) => onDateChange("from", e.target.value)} className="input-field h-9" />
@@ -46,12 +54,12 @@ function AuditHeader({ logs, fromDate, toDate, onDateChange, onExport }: Readonl
   );
 }
 
-function EventTypeFilter({ activeFilter, onFilter }: Readonly<{ activeFilter: string; onFilter: (t: string) => void }>) {
+function EventTypeFilter({ types, activeFilter, onFilter }: Readonly<{ types: EventType[]; activeFilter: string; onFilter: (t: string) => void }>) {
   return (
     <div className="flex flex-wrap gap-2">
-      {EVENT_TYPES.map((t) => (
-        <button key={t} onClick={() => onFilter(t)} className={`rounded-lg px-4 py-2 text-sm font-medium capitalize transition-colors ${activeFilter === t ? "bg-primary-600 text-white" : "btn-secondary"}`}>
-          {t === "All" ? "All" : t}
+      {types.map((t) => (
+        <button key={t.value} onClick={() => onFilter(t.value)} className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${activeFilter === t.value ? "bg-primary-600 text-white" : "btn-secondary"}`}>
+          {t.label}
         </button>
       ))}
     </div>
@@ -104,13 +112,18 @@ function AuditTable({ logs }: Readonly<{ logs: SerializedAuditLog[] }>) {
   );
 }
 
-function buildCsvExport(logs: SerializedAuditLog[], fromDate: string, toDate: string) {
+/** Quoted, and with a leading ' where a spreadsheet would otherwise run the text as a formula. */
+function csvCell(value: string) {
+  return `"${(/^[=+\-@\t\r]/.test(value) ? `'${value}` : value).replaceAll('"', '""')}"`;
+}
+
+function buildCsvExport(logs: SerializedAuditLog[]) {
   const header = "Date,User,Action,Resource,Details,IP,Severity";
-  const rows = logs.map((l) => [new Date(l.createdAt).toISOString(), l.userEmail, l.action, l.resource, (l.details ?? "").replaceAll(",", ";"), l.ipAddress ?? "", l.severity].join(","));
+  const rows = logs.map((l) => [new Date(l.createdAt).toISOString(), l.userEmail, l.action, l.resource, l.details ?? "", l.ipAddress ?? "", l.severity].map(csvCell).join(","));
   return [header, ...rows].join("\n");
 }
 
-export function AuditClient({ logs, from, to, type }: Readonly<Props>) {
+export function AuditClient({ logs, total, types, from, to, type }: Readonly<Props>) {
   const router = useRouter();
   const pathname = usePathname();
   const [, startTransition] = useTransition();
@@ -137,7 +150,7 @@ export function AuditClient({ logs, from, to, type }: Readonly<Props>) {
   }
 
   function handleExport() {
-    const csv = buildCsvExport(logs, fromDate, toDate);
+    const csv = buildCsvExport(logs);
     const blob = new Blob([csv], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -145,13 +158,13 @@ export function AuditClient({ logs, from, to, type }: Readonly<Props>) {
     a.download = `audit-log-${fromDate}-to-${toDate}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    setToast("Audit log exported!");
+    setToast(logs.length < total ? `Exported the newest ${logs.length} of ${total} events` : `Exported ${logs.length} ${logs.length === 1 ? "event" : "events"}`);
   }
 
   return (
     <div className="page-container">
-      <AuditHeader logs={logs} fromDate={fromDate} toDate={toDate} onDateChange={handleDateChange} onExport={handleExport} />
-      <EventTypeFilter activeFilter={activeFilter} onFilter={(t) => {
+      <AuditHeader shown={logs.length} total={total} fromDate={fromDate} toDate={toDate} onDateChange={handleDateChange} onExport={handleExport} />
+      <EventTypeFilter types={types} activeFilter={activeFilter} onFilter={(t) => {
         setActiveFilter(t);
         applyFilters(fromDate, toDate, t);
       }} />

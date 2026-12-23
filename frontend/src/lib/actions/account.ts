@@ -1,5 +1,6 @@
 "use server";
 
+import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { requireAuth } from "@/lib/session";
 import { api } from "@/lib/api-client";
@@ -65,6 +66,7 @@ export async function changePassword(data: z.infer<typeof changePasswordSchema>)
   try {
     tokens = await api.post<Tokens>("/auth/change-password", parsed.data);
   } catch (err) {
+    unstable_rethrow(err);
     return { ok: false, error: err instanceof Error ? err.message : "Could not change the password" };
   }
   await adoptTokens(tokens);
@@ -77,6 +79,7 @@ export async function signOutOtherDevices(): Promise<AccountActionResult> {
   try {
     tokens = await api.post<Tokens>("/auth/logout-all");
   } catch (err) {
+    unstable_rethrow(err);
     return { ok: false, error: err instanceof Error ? err.message : "Could not sign out other devices" };
   }
   await adoptTokens(tokens);
@@ -87,7 +90,8 @@ export async function getUserPreferences(): Promise<UserPreferences> {
   await requireAuth();
   try {
     return await api.get<UserPreferences>("/auth/preferences");
-  } catch {
+  } catch (err) {
+    unstable_rethrow(err);
     return DEFAULT_PREFERENCES;
   }
 }
@@ -102,6 +106,7 @@ export async function updateUserPreferences(patch: {
     const preferences = await api.patch<UserPreferences>("/auth/preferences", patch);
     return { ok: true, preferences };
   } catch (err) {
+    unstable_rethrow(err);
     return { ok: false, error: err instanceof Error ? err.message : "Could not save preferences" };
   }
 }

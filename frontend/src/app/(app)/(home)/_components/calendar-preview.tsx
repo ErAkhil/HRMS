@@ -79,19 +79,15 @@ function EventsList({ events }: Readonly<{ events: Array<{ title: string; time: 
 
 export function CalendarPreview({ calendarData }: Readonly<Props>) {
   const weekDays = getCurrentWeekDays();
-  const todayStr = new Date().toDateString();
+  const now = new Date();
+  // Dates come as UTC midnight, so compare days, not instants.
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
-  const todayLeaves = calendarData.leaveEvents.filter((e) => {
-    const start = new Date(e.startDate);
-    const end = new Date(e.endDate);
-    const now = new Date();
-    return start <= now && now <= end && e.status === "APPROVED";
-  });
+  const todayLeaves = calendarData.leaveEvents.filter(
+    (e) => e.startDate.slice(0, 10) <= today && today <= e.endDate.slice(0, 10) && e.status === "APPROVED",
+  );
 
-  const todayTasks = calendarData.taskEvents.filter((e) => {
-    if (!e.dueDate) return false;
-    return new Date(e.dueDate).toDateString() === todayStr && e.status !== "DONE";
-  });
+  const todayTasks = calendarData.taskEvents.filter((e) => e.dueDate?.slice(0, 10) === today && e.status !== "DONE");
 
   const events = [
     ...todayLeaves.map((e) => ({

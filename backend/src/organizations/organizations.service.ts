@@ -4,15 +4,44 @@ import {
   NotFoundException,
   ForbiddenException,
 } from '@nestjs/common';
-import { hash } from 'bcryptjs';
+import type { Plan, Prisma } from '@prisma/client';
+import { hash } from '../common/utils/password-hash';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { MailService } from '../mail/mail.service';
+import { OWNER_ACCOUNT, OWNER_PROTECTED, refuseOwnerEmail } from '../auth/owner-account';
+import { SessionStateService } from '../auth/session-state.service';
+import { EventsGateway } from '../events/events.gateway';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { CreateOrgDto } from './dto/create-org.dto';
 import type { UpdatePlanDto } from './dto/update-plan.dto';
 import type { UpgradeRequestDto } from './dto/upgrade-request.dto';
+import { deleteCompany } from './company-data';
+import type { ListOrgsDto } from './dto/list-orgs.dto';
+import { adminState } from './admin-state.logic';
+import { ACTIVE_ADMIN, splitName } from './org-admin.service';
 import { PlanService } from '../plan/plan.service';
+import { generateTempPassword } from '../common/utils/temp-password';
+import { InvitationsService } from '../invitations/invitations.service';
+import { CompanyProvisioner } from './company-provisioner.service';
+import { TRIAL_STATUS } from '../plan/plan-trial.logic';
+
+const PAGE_SIZE = 25;
+const NEEDS_ADMIN = { users: { none: ACTIVE_ADMIN } } satisfies Prisma.OrganizationWhereInput;
+const COMPANY = {
+  id: true, name: true, slug: true, plan: true, createdAt: true,
+  _count: { select: { users: true, employees: true } },
+  // Whoever signed in last comes first, so one row is enough to know whether anybody ever did.
+  users: { where: ACTIVE_ADMIN, select: { role: true, lastLoginAt: true }, orderBy: { lastLoginAt: { sort: 'desc', nulls: 'last' } }, take: 1 },
+} satisfies Prisma.OrganizationSelect;
+
+function serializeCompany({ _count, users, createdAt, ...org }: Prisma.OrganizationGetPayload<{ select: typeof COMPANY }>) {
+  const admin = adminState(users);
+  return {
+    ...org, createdAt: createdAt.toISOString(), userCount: _count.users, employeeCount: _count.employees,
+    needsAdmin: admin === 'none', adminWaiting: admin === 'waiting',
+  };
+}
 
 @Injectable()
 export class OrganizationsService {
@@ -21,34 +50,46 @@ export class OrganizationsService {
     private readonly audit: AuditService,
     private readonly plans: PlanService,
     private readonly mail: MailService,
+    private readonly events: EventsGateway,
+    private readonly sessions: SessionStateService,
+    private readonly provisioner: CompanyProvisioner,
+    private readonly invitations: InvitationsService,
   ) {}
 
-  async getAll() {
-    const orgs = await this.prisma.organization.findMany({
-      include: {
-        _count: { select: { users: true, employees: true } },
-        subscription: { select: { status: true, currentPeriodEnd: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
+  /** Company details only. A super admin never gets another company's people from here. */
+  async list({ page = 1, search, plan, needsAdmin }: ListOrgsDto) {
+    const text = search?.trim();
+    const where: Prisma.OrganizationWhereInput = {
+      ...(plan && { plan }),
+      ...(needsAdmin && NEEDS_ADMIN),
+      ...(text && { OR: [{ name: { contains: text, mode: 'insensitive' } }, { slug: { contains: text, mode: 'insensitive' } }] }),
+    };
+    const [orgs, total, plans, needsAdminCount] = await Promise.all([
+      this.prisma.organization.findMany({
+        where,
+        select: COMPANY,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * PAGE_SIZE,
+        take: PAGE_SIZE,
+      }),
+      this.prisma.organization.count({ where }),
+      this.prisma.organization.groupBy({ by: ['plan'], _count: { _all: true } }),
+      this.prisma.organization.count({ where: NEEDS_ADMIN }),
+    ]);
+    const planCounts: Record<Plan, number> = { BASIC: 0, PRO: 0, PRO_PLUS: 0, PRO_MAX: 0 };
+    for (const row of plans) planCounts[row.plan] = row._count._all;
+    return { items: orgs.map(serializeCompany), total, page, pageSize: PAGE_SIZE, planCounts, needsAdminCount };
+  }
 
-    return orgs.map((o) => ({
-      id: o.id,
-      name: o.name,
-      slug: o.slug,
-      plan: o.plan,
-      logoUrl: o.logoUrl,
-      address: o.address,
-      createdAt: o.createdAt.toISOString(),
-      userCount: o._count.users,
-      employeeCount: o._count.employees,
-      subscriptionStatus: o.subscription?.status ?? null,
-      subscriptionEnds: o.subscription?.currentPeriodEnd.toISOString() ?? null,
-    }));
+  async getOne(id: string) {
+    const org = await this.prisma.organization.findUnique({ where: { id }, select: COMPANY });
+    if (!org) throw new NotFoundException('Organization not found');
+    return serializeCompany(org);
   }
 
   async create(dto: CreateOrgDto, user: JwtPayload, ipAddress: string) {
     const adminEmail = dto.adminEmail.trim().toLowerCase();
+    refuseOwnerEmail(adminEmail);
     const [slugExists, emailExists] = await Promise.all([
       this.prisma.organization.findUnique({ where: { slug: dto.slug } }),
       this.prisma.user.findUnique({ where: { email: adminEmail } }),
@@ -56,87 +97,61 @@ export class OrganizationsService {
     if (slugExists) throw new ConflictException('Slug already taken');
     if (emailExists) throw new ConflictException('Email already in use');
 
-    const passwordHash = await hash(dto.adminPassword, 12);
-    const nameParts = dto.adminName.trim().split(/\s+/);
-    const firstName = nameParts[0];
-    const lastName = nameParts.slice(1).join(' ') || 'Admin';
-
-    const newOrg = await this.prisma.organization.create({
-      data: { name: dto.name, slug: dto.slug, plan: dto.plan },
+    const { org: newOrg, user: admin } = await this.provisioner.provision({
+      name: dto.name,
+      slug: dto.slug,
+      plan: dto.plan,
+      // Nobody ever sees this password: the admin chooses their own from the emailed invitation.
+      admin: { email: adminEmail, ...splitName(dto.adminName), passwordHash: await hash(generateTempPassword(24), 12), mustChangePassword: true, title: 'HR Administrator' },
     });
-
-    let newUserId: string;
-    try {
-      const newUser = await this.prisma.user.create({
-        data: {
-          email: adminEmail,
-          passwordHash,
-          role: 'HR_ADMIN',
-          orgId: newOrg.id,
-        },
-      });
-      newUserId = newUser.id;
-    } catch {
-      await this.prisma.organization.delete({ where: { id: newOrg.id } }).catch(() => null);
-      throw new ConflictException('Failed to create admin user — email may already be in use');
-    }
-
-    try {
-      const empCount = await this.prisma.employee.count({ where: { orgId: newOrg.id } });
-      await this.prisma.employee.create({
-        data: {
-          userId: newUserId,
-          orgId: newOrg.id,
-          employeeCode: `EMP-${String(empCount + 1).padStart(4, '0')}`,
-          firstName,
-          lastName,
-          email: adminEmail,
-          title: 'HR Administrator',
-          startDate: new Date(),
-          salary: 0,
-        },
-      });
-    } catch {
-      // Non-fatal: admin can still log in; employee profile can be created later
-    }
+    const invited = (await this.invitations.inviteAdmins(newOrg.id, [admin.id], user)).sent === 1;
 
     await this.audit.log(user, {
       action: 'org.created',
       resource: `Organization ${newOrg.id}`,
-      details: `Created org "${dto.name}" with plan ${dto.plan}`,
+      details: `Created org "${dto.name}" with plan ${dto.plan}${invited ? ' and invited its admin' : '; the invitation to its admin could not be emailed'}`,
       ipAddress,
     });
 
-    return { id: newOrg.id, name: newOrg.name };
+    return { id: newOrg.id, name: newOrg.name, adminEmail, invited };
   }
 
   async updatePlan(dto: UpdatePlanDto, user: JwtPayload, ipAddress: string) {
     const org = await this.prisma.organization.findUnique({ where: { id: dto.orgId } });
     if (!org) throw new NotFoundException('Organization not found');
 
-    await this.prisma.organization.update({
-      where: { id: dto.orgId },
-      data: { plan: dto.plan },
-    });
+    // A plan chosen by a super admin ends any running trial, or the trial job would downgrade it when the trial ends.
+    // currentPeriodEnd can't be null, so it stays as a record of when the trial would have ended; nothing acts on it
+    // for an active subscription.
+    const [, trial] = await this.prisma.$transaction([
+      this.prisma.organization.update({ where: { id: dto.orgId }, data: { plan: dto.plan } }),
+      this.prisma.subscription.updateMany({ where: { orgId: dto.orgId, status: TRIAL_STATUS }, data: { status: 'active', plan: dto.plan } }),
+    ]);
     this.plans.invalidate(dto.orgId);
+    this.events.emitToOrg(dto.orgId, 'session:changed', {});
 
     await this.audit.log(user, {
       action: 'org.plan_changed',
       resource: `Organization ${dto.orgId}`,
-      details: `Plan changed from ${org.plan} to ${dto.plan}`,
+      details: `Plan changed from ${org.plan} to ${dto.plan}${trial.count ? '; trial ended and the plan kept' : ''}`,
       ipAddress,
     });
   }
 
-  async delete(orgId: string, user: JwtPayload) {
+  async delete(orgId: string, user: JwtPayload, ipAddress: string) {
     if (orgId === user.orgId) {
       throw new ForbiddenException('Cannot delete your own organization');
     }
+    if (await this.prisma.user.count({ where: { ...OWNER_ACCOUNT, orgId } })) throw new ForbiddenException(OWNER_PROTECTED);
 
     const org = await this.prisma.organization.findUnique({ where: { id: orgId } });
     if (!org) throw new NotFoundException('Organization not found');
 
-    await this.prisma.organization.delete({ where: { id: orgId } });
+    const people = await this.prisma.user.findMany({ where: { orgId }, select: { id: true } });
+    await this.prisma.$transaction((tx) => deleteCompany(tx, orgId), { timeout: 120_000 });
+    this.sessions.invalidate(...people.map((p) => p.id));
+    this.plans.invalidate(orgId);
+    await this.audit.log(user, { action: 'org.deleted', resource: `Organization ${orgId}`, details: `Deleted org "${org.name}"`, ipAddress });
   }
 
   async requestUpgrade(dto: UpgradeRequestDto, user: JwtPayload, ipAddress: string) {
@@ -157,10 +172,7 @@ export class OrganizationsService {
     ]);
     if (!org) throw new NotFoundException('Organization not found');
 
-    const recipients = [...admins.map((a) => a.email), org.hrEmail ?? ''].filter(Boolean);
-    await this.mail.send({
-      orgId: user.orgId,
-      to: recipients.length ? recipients : 'sales@monja.app',
+    const request = {
       event: 'org.upgrade_requested',
       content: {
         subject: `Plan upgrade request: ${org.name} → ${dto.plan}`,
@@ -169,7 +181,11 @@ export class OrganizationsService {
           ...(dto.note?.trim() ? [`Note: ${dto.note.trim()}`] : []),
         ],
       },
-    });
+    };
+    // One email each, outside the company's own log: its HR must not see the super admins' addresses.
+    const reviewers = admins.length ? admins.map((a) => a.email) : ['sales@monja.app'];
+    for (const to of reviewers) await this.mail.send({ ...request, orgId: null, to });
+    if (org.hrEmail) await this.mail.send({ ...request, orgId: user.orgId, to: org.hrEmail });
 
     await this.audit.log(user, {
       action: 'org.upgrade_requested',

@@ -8,6 +8,7 @@ import { Notification } from "./notification";
 import { ThemeToggleSwitch } from "./theme-toggle";
 import { UserInfo } from "./user-info";
 import { GlobalSearch } from "./global-search";
+import { TrialBanner } from "../trial-banner";
 
 const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
   "/": { title: "Dashboard", subtitle: "Overview" },
@@ -41,6 +42,7 @@ export function Header() {
   const meta = getPageMeta(pathname);
 
   return (
+    <>
     <header className="sticky top-0 z-30 flex h-16 items-center border-b border-gray-3 bg-white/95 backdrop-blur-sm dark:border-dark-3 dark:bg-dark-2/95">
       <div className="flex w-full items-center gap-3 px-4 md:px-6">
 
@@ -117,5 +119,7 @@ export function Header() {
         </div>
       </div>
     </header>
+    <TrialBanner />
+    </>
   );
 }

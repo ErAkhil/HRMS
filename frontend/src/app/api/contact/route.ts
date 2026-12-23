@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { refusalMessage } from "@/lib/api-refusal";
+import { clientAddressHeaders } from "@/lib/client-address";
 
 const contactSchema = z.object({
   firstName: z.string().trim().min(1).max(80),
@@ -24,13 +26,11 @@ export async function POST(req: NextRequest) {
   try {
     const res = await fetch(`${apiBase}/contact`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(await clientAddressHeaders()) },
       body: JSON.stringify(parsed.data),
     });
     if (!res.ok) {
-      const err = (await res.json().catch(() => null)) as { message?: string | string[] } | null;
-      const msg = Array.isArray(err?.message) ? err.message[0] : err?.message;
-      return NextResponse.json({ error: msg ?? "Could not send message" }, { status: res.status });
+      return NextResponse.json({ error: await refusalMessage(res, "Could not send message") }, { status: res.status });
     }
     return NextResponse.json({ ok: true });
   } catch {

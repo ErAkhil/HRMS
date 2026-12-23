@@ -51,7 +51,7 @@ export function ClockActions({ day, onMessage, compact = false }: Readonly<Props
     );
   }
   if (day.leave.fullDayOff) return <span className="badge badge-info">On leave today</span>;
-  if (record?.status === "ON_LEAVE" || record?.status === "ON_DUTY" || record?.status === "ABSENT") return null;
+  if (!clockedIn && (record?.status === "ON_LEAVE" || record?.status === "ON_DUTY")) return null;
 
   return (
     <div className="flex flex-wrap items-center gap-2">

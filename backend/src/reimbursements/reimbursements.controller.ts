@@ -3,20 +3,23 @@ import type { Request } from 'express';
 import { ReimbursementsService } from './reimbursements.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { MinPlan, PlanGuard } from '../plan/plan.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { ClaimsQueryDto } from './dto/claims-query.dto';
 import { SubmitClaimDto } from './dto/submit-claim.dto';
 import { extractIp } from '../common/utils/extract-ip';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Controller('reimbursements')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, PlanGuard)
+@MinPlan('PRO')
 export class ReimbursementsController {
   constructor(private reimbursements: ReimbursementsService) {}
 
   @Get()
-  getClaims(@Query('status') status: string | undefined, @CurrentUser() user: JwtPayload) {
-    return this.reimbursements.getClaims(status, user);
+  getClaims(@Query() query: ClaimsQueryDto, @CurrentUser() user: JwtPayload) {
+    return this.reimbursements.getClaims(query, user);
   }
 
   @Post()

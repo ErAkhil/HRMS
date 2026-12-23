@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
-import * as bcrypt from 'bcryptjs';
+import { compare, hash } from '../common/utils/password-hash';
 import { PrismaService } from '../prisma/prisma.service';
 import { MailService } from '../mail/mail.service';
 import { validatePasswordStrength } from '../common/utils/password-validator';
@@ -33,7 +33,7 @@ export class PasswordService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user?.isActive) throw new UnauthorizedException('Invalid credentials');
 
-    if (!(await bcrypt.compare(currentPassword, user.passwordHash))) {
+    if (!(await compare(currentPassword, user.passwordHash))) {
       throw new BadRequestException('Current password is incorrect');
     }
     if (currentPassword === newPassword) {
@@ -121,7 +121,7 @@ export class PasswordService {
     await this.prisma.user.update({
       where: { id: userId },
       data: {
-        passwordHash: await bcrypt.hash(password, 12),
+        passwordHash: await hash(password, 12),
         passwordChangedAt: new Date(),
         mustChangePassword: false,
         tokenVersion: { increment: 1 },

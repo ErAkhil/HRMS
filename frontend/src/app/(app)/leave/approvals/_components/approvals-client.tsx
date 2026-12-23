@@ -7,21 +7,25 @@ import { Toast } from "@/components/ui/toast";
 import { approveLeave, rejectLeave } from "@/lib/actions/leave";
 import Link from "next/link";
 import { leaveTypeLabel } from "@/lib/leave-format";
+import { Pagination } from "@/components/ui/pagination";
 import { ApprovalCard, type ApprovalRequest } from "./approval-card";
+import { ApprovalsFiltersForm } from "./approvals-filters";
+import { approvalsHref, type ApprovalFilters } from "./approvals-href";
 
+interface Props {
+  requests: ApprovalRequest[];
+  filters: ApprovalFilters;
+  page: { page: number; pageSize: number; total: number };
+  /** Every pending request in the queue, whatever the filters and page. */
+  pendingCount: number;
+}
 
-export function ApprovalsClient({ requests }: Readonly<{ requests: ApprovalRequest[] }>) {
+export function ApprovalsClient({ requests, filters, page, pendingCount }: Readonly<Props>) {
   const router = useRouter();
   const { toast, setToast } = useToast();
-  const [filter, setFilter] = useState("All");
   const [processing, setProcessing] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [actionedIds, setActionedIds] = useState<Record<string, "approved" | "rejected">>({});
-
-  const filtered = requests.filter((r) => {
-    if (filter === "All") return true;
-    return r.leaveType === filter.toUpperCase();
-  });
 
   async function decide(id: string, outcome: "approved" | "rejected") {
     setProcessing(id);
@@ -31,12 +35,12 @@ export function ApprovalsClient({ requests }: Readonly<{ requests: ApprovalReque
       setToast(result.error);
       return;
     }
-    setActionedIds((p) => ({ ...p, [id]: outcome }));
+    // Approved for one level only: the request stays open and the refresh shows who has it next.
+    if (result.message) setNotes((n) => ({ ...n, [id]: "" }));
+    else setActionedIds((p) => ({ ...p, [id]: outcome }));
     setToast(result.message ?? (outcome === "approved" ? "Leave approved successfully!" : "Leave rejected."));
     router.refresh();
   }
-
-  const pendingCount = requests.filter((r) => !actionedIds[r.id]).length;
 
   return (
     <div className="page-container">
@@ -60,33 +64,22 @@ export function ApprovalsClient({ requests }: Readonly<{ requests: ApprovalReque
         </div>
       </div>
 
-      {/* Filter tabs */}
-      <div className="flex flex-wrap items-center gap-1">
-        {["All", "Annual", "Sick", "Casual", "Restricted_Holiday"].map((cat) => (
-          <button
-            key={cat}
-            onClick={() => setFilter(cat)}
-            className={filter === cat ? "btn-primary" : "btn-secondary"}
-          >
-            {cat === "Restricted_Holiday" ? "Restricted Holiday" : cat}
-          </button>
-        ))}
-      </div>
+      <ApprovalsFiltersForm filters={filters} />
 
       {/* Cards */}
       <div className="space-y-4">
-        {filtered.length === 0 ? (
+        {requests.length === 0 ? (
           <div className="card p-12 text-center">
             <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-gray-2 dark:bg-dark-3">
               <svg className="h-6 w-6 text-dark-5 dark:text-dark-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
             </div>
-            <p className="text-body-medium">No pending requests</p>
-            <p className="text-muted mt-1">All leave requests have been actioned.</p>
+            <p className="text-body-medium">{filters.search || filters.leaveType ? "No pending requests match your filters" : "No pending requests"}</p>
+            <p className="text-muted mt-1">{filters.search || filters.leaveType ? "Clear the search or choose another leave type." : "All leave requests have been actioned."}</p>
           </div>
         ) : (
-          filtered.map((req) => {
+          requests.map((req) => {
             const actioned = actionedIds[req.id];
 
             if (actioned) {
@@ -121,6 +114,8 @@ export function ApprovalsClient({ requests }: Readonly<{ requests: ApprovalReque
           })
         )}
       </div>
+
+      <Pagination page={page.page} pageSize={page.pageSize} total={page.total} hrefFor={(n) => approvalsHref({ ...filters, page: n })} />
 
       <Toast message={toast} />
     </div>

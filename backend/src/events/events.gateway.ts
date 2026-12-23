@@ -4,68 +4,85 @@ import {
   SubscribeMessage,
   OnGatewayConnection,
   OnGatewayDisconnect,
+  OnGatewayInit,
   ConnectedSocket,
   MessageBody,
 } from '@nestjs/websockets';
+import { Logger } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
+import { acceptsToken, SessionStateService } from '../auth/session-state.service';
+import { PlanService } from '../plan/plan.service';
+import { endIfGone, socketCall, type SocketCall } from './call-drop';
+import { callerNameOf, channelCallAudience } from './call-people';
+import { callTypeOf, findConversation, writeCallStamp, type CallType } from './call-stamp';
+import { dropRevoked } from './drop-revoked';
+import { startSocketRecheck } from './socket-recheck';
+import { isId, SocketReach, type SignalTarget } from './socket-reach';
+import { verifySocketToken } from './socket-token';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
+
+type SocketSession = { user: JwtPayload; reach: SocketReach; call?: SocketCall; planCheck?: Promise<boolean> };
+
+const corsOrigins = () => (process.env.CORS_ORIGIN ?? 'http://localhost:3000').split(',').map(o => o.trim());
 
 @WebSocketGateway({
   cors: {
-    origin: (process.env.CORS_ORIGIN ?? 'http://localhost:3000').split(',').map(o => o.trim()),
+    // Read per request: this decorator runs at import, before ConfigModule has loaded .env.
+    origin: (_origin: string | undefined, done: (err: Error | null, origin?: string[]) => void) => done(null, corsOrigins()),
     credentials: true,
   },
 })
-export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
   server: Server;
+
+  private readonly logger = new Logger(EventsGateway.name);
+  private readonly connections = new WeakMap<Socket, Promise<SocketSession | null>>();
 
   constructor(
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
+    private readonly sessions: SessionStateService,
+    private readonly plans: PlanService,
   ) {}
 
-  handleConnection(client: Socket) {
-    const authToken =
-      typeof client.handshake.auth?.token === 'string' ? client.handshake.auth.token : undefined;
-    const authorizationHeader = client.handshake.headers.authorization;
-    const bearerToken =
-      typeof authorizationHeader === 'string' ? authorizationHeader.split(' ')[1] : undefined;
-    const token = authToken ?? bearerToken;
-
-    if (!token) {
-      client.disconnect();
-      return;
-    }
-
-    try {
-      const secret = this.config.get<string>('JWT_ACCESS_SECRET');
-      if (!secret) {
-        client.disconnect();
-        return;
-      }
-
-      const payload = this.jwt.verify<JwtPayload>(token, {
-        secret,
-      });
-      this.setSocketUser(client, payload);
-      void client.join(`org:${payload.orgId}`);
-      void client.join(`user:${payload.sub}`);
-    } catch {
-      client.disconnect();
-    }
+  afterInit() {
+    this.sessions.onInvalidate((userIds) => {
+      for (const id of userIds) void dropRevoked(this.server, this.sessions, this.logger, id);
+    });
+    startSocketRecheck(this.server, this.sessions, this.logger);
   }
 
-  handleDisconnect(client: Socket) {
-    const user = this.getSocketUser(client);
-    if (user) {
-      void client.leave(`org:${user.orgId}`);
-      void client.leave(`user:${user.sub}`);
-    }
+  /** Messages can arrive while the account is still being looked up, so handlers wait on the stored promise. */
+  handleConnection(client: Socket) {
+    const connection = this.authenticate(client).catch((err: unknown) => {
+      this.logger.warn(`Socket refused: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
+    });
+    this.connections.set(client, connection);
+    void connection.then((session) => {
+      if (!session) client.disconnect(true);
+    });
+  }
+
+  private async authenticate(client: Socket): Promise<SocketSession | null> {
+    const user = verifySocketToken(client, this.jwt, this.config);
+    if (!user || !acceptsToken(await this.sessions.get(user.sub), user.tv)) return null;
+
+    client.data = { sub: user.sub, tv: user.tv };
+    await client.join([`org:${user.orgId}`, `user:${user.sub}`]);
+    // A deactivation or password change during the lookup above found no socket in the user's room to disconnect.
+    if (!acceptsToken(await this.sessions.get(user.sub), user.tv)) return null;
+    return { user, reach: new SocketReach(this.prisma, user) };
+  }
+
+  async handleDisconnect(client: Socket) {
+    const session = await this.connections.get(client);
+    if (session?.call) endIfGone(this.server, this.prisma, this.logger, session.user, session.call);
   }
 
   @SubscribeMessage('ping')
@@ -80,66 +97,68 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { channelId: string },
   ) {
-    const user = this.getSocketUser(client);
-    if (!user) return;
-
-    const channel = await this.prisma.channel.findFirst({
-      where: { id: data.channelId, orgId: user.orgId },
-    });
-    if (channel) {
-      void client.join(`channel:${data.channelId}`);
-    }
+    const session = await this.chatSessionOf(client);
+    const room = await session?.reach.room({ channelId: data?.channelId });
+    if (room) await client.join(room);
   }
 
   @SubscribeMessage('channel:leave')
-  handleChannelLeave(
+  async handleChannelLeave(
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { channelId: string },
   ) {
-    void client.leave(`channel:${data.channelId}`);
+    // Wait for a join sent just before this one, or it would land after the leave.
+    const session = await this.chatSessionOf(client);
+    if (!isId(data?.channelId)) return;
+    await session?.reach.room({ channelId: data.channelId });
+    await client.leave(`channel:${data.channelId}`);
   }
 
   // ─── Call signaling ──────────────────────────────────────────────────────────
 
   @SubscribeMessage('call:invite')
-  handleCallInvite(
+  async handleCallInvite(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { calleeId?: string; channelId?: string; channelName?: string; conversationId?: string; type: 'audio' | 'video'; callerName: string },
+    @MessageBody() data: { calleeId?: string; channelId?: string; conversationId?: string; type: CallType },
   ) {
-    const caller = this.getSocketUser(client);
-    if (!caller) return;
+    const session = await this.chatSessionOf(client);
+    if (!session || !data) return;
+    const caller = session.user;
+    const type = callTypeOf(data.type);
 
     if (data.calleeId) {
-      this.server.to(`user:${data.calleeId}`).emit('call:invite', {
-        callerId: caller.sub,
-        callerName: data.callerName,
-        conversationId: data.conversationId,
-        type: data.type,
-      });
+      const room = await session.reach.room({ targetId: data.calleeId });
+      if (!room) return;
+      if (data.conversationId && !(await findConversation(this.prisma, data.conversationId, caller, data.calleeId))) return;
+      session.call = socketCall(data.calleeId, null);
+      const callerName = await callerNameOf(this.prisma, caller);
+      this.server.to(room).emit('call:invite', { callerId: caller.sub, callerName, type, conversationId: data.conversationId });
       return;
     }
 
-    if (data.channelId) {
-      client.broadcast.to(`org:${caller.orgId}`).emit('call:invite', {
-        callerId: caller.sub,
-        callerName: data.callerName,
-        channelId: data.channelId,
-        channelName: data.channelName ?? null,
-        type: data.type,
-      });
-    }
+    const audience = await channelCallAudience(this.prisma, caller, data.channelId);
+    if (!audience) return;
+    const { rooms, channelId, channelName } = audience;
+    session.call = socketCall(null, channelId);
+    const callerName = await callerNameOf(this.prisma, caller);
+    client.broadcast.to(rooms).emit('call:invite', { callerId: caller.sub, callerName, type, channelId, channelName });
   }
 
   @SubscribeMessage('call:accepted')
-  handleCallAccepted(
+  async handleCallAccepted(
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { callerId: string; conversationId?: string; channelId?: string },
   ) {
-    const user = this.getSocketUser(client);
-    if (!user) return;
+    const session = await this.chatSessionOf(client);
+    const room = await session?.reach.room({ targetId: data?.callerId });
+    if (!session || !room) return;
+    if (data.channelId && !(await session.reach.room({ channelId: data.channelId }))) return;
+    if (data.conversationId && !(await findConversation(this.prisma, data.conversationId, session.user, data.callerId))) return;
 
-    this.server.to(`user:${data.callerId}`).emit('call:accepted', {
-      calleeId: user.sub,
+    session.call = socketCall(data.callerId, data.channelId);
+    this.stopOwnRinging(client, session.user, data);
+    this.server.to(room).emit('call:accepted', {
+      calleeId: session.user.sub,
       conversationId: data.conversationId ?? null,
       channelId: data.channelId ?? null,
     });
@@ -148,124 +167,73 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage('call:rejected')
   async handleCallRejected(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { callerId: string; conversationId?: string; callType?: 'audio' | 'video' },
+    @MessageBody() data: { callerId: string; conversationId?: string; channelId?: string; callType?: CallType },
   ) {
-    const callee = this.getSocketUser(client);
-    if (!callee) return;
+    const session = await this.chatSessionOf(client);
+    const room = await session?.reach.room({ targetId: data?.callerId });
+    if (!session || !room) return;
+    if (data.channelId && !(await session.reach.room({ channelId: data.channelId }))) return;
+    if (data.conversationId && !(await findConversation(this.prisma, data.conversationId, session.user, data.callerId))) return;
 
-    this.server.to(`user:${data.callerId}`).emit('call:rejected', {
-      calleeId: callee.sub,
-    });
+    this.stopOwnRinging(client, session.user, data);
+    this.server.to(room).emit('call:rejected', { calleeId: session.user.sub, channelId: data.channelId ?? null });
     if (data.conversationId) {
-      await this.createCallStamp(
-        data.conversationId,
-        data.callerId,
-        data.callType ?? 'audio',
-        'missed',
-        0,
-        callee.orgId,
-      );
+      const { conversationId, callerId } = data;
+      await this.stampCall(session.user, { conversationId, otherId: callerId, senderId: callerId, callType: callTypeOf(data.callType), duration: 0 });
     }
+  }
+
+  /** The caller of a channel says who got the call, so it stops ringing for everyone else. */
+  @SubscribeMessage('call:answered')
+  async handleCallAnswered(@ConnectedSocket() client: Socket, @MessageBody() data: { channelId: string; calleeId: string }) {
+    if (!isId(data?.calleeId)) return;
+    const session = await this.connections.get(client);
+    if (session?.call) session.call = socketCall(data.calleeId, data.channelId);
+    await this.tellChannel(client, 'call:answered', data.channelId, { calleeId: data.calleeId });
   }
 
   @SubscribeMessage('call:offer')
   handleCallOffer(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { targetId?: string; channelId?: string; offer: RTCSessionDescriptionInit },
+    @MessageBody() data: SignalTarget & { offer: RTCSessionDescriptionInit },
   ) {
-    const user = this.getSocketUser(client);
-    if (!user) return;
-
-    const payload = {
-      offer: data.offer,
-      fromId: user.sub,
-    };
-
-    if (data.targetId) {
-      this.server.to(`user:${data.targetId}`).emit('call:offer', payload);
-    } else if (data.channelId) {
-      this.server.to(`channel:${data.channelId}`).emit('call:offer', {
-        ...payload,
-        channelId: data.channelId,
-      });
-    }
+    return this.relay(client, 'call:offer', data, { offer: data?.offer });
   }
 
   @SubscribeMessage('call:answer')
   handleCallAnswer(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { targetId?: string; channelId?: string; answer: RTCSessionDescriptionInit },
+    @MessageBody() data: SignalTarget & { answer: RTCSessionDescriptionInit },
   ) {
-    const user = this.getSocketUser(client);
-    if (!user) return;
-
-    const payload = {
-      answer: data.answer,
-      fromId: user.sub,
-    };
-
-    if (data.targetId) {
-      this.server.to(`user:${data.targetId}`).emit('call:answer', payload);
-    } else if (data.channelId) {
-      this.server.to(`channel:${data.channelId}`).emit('call:answer', {
-        ...payload,
-        channelId: data.channelId,
-      });
-    }
+    return this.relay(client, 'call:answer', data, { answer: data?.answer });
   }
 
   @SubscribeMessage('call:ice-candidate')
   handleIceCandidate(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { targetId?: string; channelId?: string; candidate: RTCIceCandidateInit },
+    @MessageBody() data: SignalTarget & { candidate: RTCIceCandidateInit },
   ) {
-    const user = this.getSocketUser(client);
-    if (!user) return;
-
-    const payload = {
-      candidate: data.candidate,
-      fromId: user.sub,
-    };
-
-    if (data.targetId) {
-      this.server.to(`user:${data.targetId}`).emit('call:ice-candidate', payload);
-    } else if (data.channelId) {
-      this.server.to(`channel:${data.channelId}`).emit('call:ice-candidate', {
-        ...payload,
-        channelId: data.channelId,
-      });
-    }
+    return this.relay(client, 'call:ice-candidate', data, { candidate: data?.candidate });
   }
 
   @SubscribeMessage('call:end')
   async handleCallEnd(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { targetId?: string; channelId?: string; conversationId?: string; callType?: 'audio' | 'video'; duration?: number },
+    @MessageBody() data: { targetId?: string; channelId?: string; conversationId?: string; callType?: CallType; duration?: number },
   ) {
-    const caller = this.getSocketUser(client);
-    if (!caller) return;
-
-    if (data.targetId) {
-      this.server.to(`user:${data.targetId}`).emit('call:end', {
-        fromId: caller.sub,
-      });
-      if (data.conversationId) {
-        const duration = data.duration ?? 0;
-        await this.createCallStamp(
-          data.conversationId,
-          caller.sub,
-          data.callType ?? 'audio',
-          duration > 0 ? 'ended' : 'missed',
-          duration,
-          caller.orgId,
-        );
-      }
-    } else if (data.channelId) {
-      this.server.to(`channel:${data.channelId}`).emit('call:end', {
-        fromId: caller.sub,
-        channelId: data.channelId,
-      });
+    const session = await this.connections.get(client);
+    if (session) session.call = undefined;
+    if (!data?.targetId) {
+      await this.tellChannel(client, 'call:end', data?.channelId);
+      return;
     }
+    const user = await this.relay(client, 'call:end', data, {});
+    if (!user || !data.conversationId) return;
+
+    const seconds = Math.floor(Number(data.duration ?? 0));
+    const duration = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+    const { conversationId, targetId } = data;
+    await this.stampCall(user, { conversationId, otherId: targetId, senderId: user.sub, callType: callTypeOf(data.callType), duration });
   }
 
   // ─── Emit helpers ────────────────────────────────────────────────────────────
@@ -280,72 +248,52 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   // ─── Private helpers ─────────────────────────────────────────────────────────
 
-  private async createCallStamp(
-    conversationId: string,
-    senderId: string,
-    callType: 'audio' | 'video',
-    status: 'ended' | 'missed',
-    duration: number,
-    orgId: string,
-  ) {
+  /**
+   * Chat and calls are sold with PRO_MAX, but the socket itself serves every plan, so the plan is checked per event.
+   * Messages arriving together share one check, or a candidate could overtake its offer.
+   */
+  private async chatSessionOf(client: Socket): Promise<SocketSession | null> {
+    const session = await this.connections.get(client);
+    if (!session) return null;
+    session.planCheck ??= this.plans.hasPlan(session.user.orgId, 'PRO_MAX').finally(() => { session.planCheck = undefined; });
+    return (await session.planCheck) ? session : null;
+  }
+
+  /** Every open tab rings, so the ones where the person did not answer or decline have to stop. */
+  private stopOwnRinging(client: Socket, user: JwtPayload, { callerId, channelId }: { callerId: string; channelId?: string }) {
+    client.broadcast.to(`user:${user.sub}`).emit('call:handled', { fromId: callerId, channelId: channelId ?? null });
+  }
+
+  /** Tells everyone the invite could have reached, whether they are on the call or it is still ringing. */
+  private async tellChannel(client: Socket, event: string, channelId: unknown, payload: Record<string, unknown> = {}) {
+    const session = await this.chatSessionOf(client);
+    const audience = session && (await channelCallAudience(this.prisma, session.user, channelId));
+    if (!audience) return;
+    client.broadcast.to(audience.rooms).emit(event, { ...payload, fromId: session.user.sub, channelId: audience.channelId });
+  }
+
+  /** Forwards a call signal to a colleague or a channel; returns the sender, or null when the target is out of reach. */
+  private async relay(client: Socket, event: string, target: SignalTarget, payload: Record<string, unknown>): Promise<JwtPayload | null> {
+    const session = await this.chatSessionOf(client);
+    const room = await session?.reach.room({ targetId: target?.targetId, channelId: target?.channelId });
+    if (!session || !room) return null;
+
+    this.server.to(room).emit(event, {
+      ...payload,
+      fromId: session.user.sub,
+      ...(room.startsWith('channel:') && { channelId: target.channelId }),
+    });
+    return session.user;
+  }
+
+  private async stampCall(user: JwtPayload, stamp: Parameters<typeof writeCallStamp>[2]) {
     try {
-      const convo = await this.prisma.directConversation.findFirst({
-        where: { id: conversationId, orgId },
-      });
-      if (!convo) return;
-      const otherId = convo.user1Id === senderId ? convo.user2Id : convo.user1Id;
-      if (!otherId) return;
-
-      const message = await this.prisma.directMessage.create({
-        data: {
-          conversationId,
-          senderId,
-          content: JSON.stringify({ __call__: true, callType, status, duration }),
-        },
-      });
-
-      const emp = await this.prisma.employee.findFirst({
-        where: { userId: senderId, orgId },
-        select: { firstName: true, lastName: true, avatarUrl: true },
-      });
-
-      const payload = {
-        id: message.id,
-        conversationId,
-        content: message.content,
-        senderId,
-        senderName: emp ? `${emp.firstName} ${emp.lastName}` : senderId,
-        senderAvatar: emp?.avatarUrl ?? null,
-        readAt: null,
-        createdAt: message.createdAt.toISOString(),
-      };
-
-      this.server.to(`user:${senderId}`).emit('dm:new', payload);
-      this.server.to(`user:${otherId}`).emit('dm:new', payload);
-    } catch {
-      // non-critical — call stamp failure should not crash the gateway
+      const message = await writeCallStamp(this.prisma, user, stamp);
+      if (!message) return;
+      this.emitToUser(user.sub, 'dm:new', message);
+      this.emitToUser(stamp.otherId, 'dm:new', message);
+    } catch (err) {
+      this.logger.warn(`Call not written to the chat: ${err instanceof Error ? err.message : String(err)}`);
     }
-  }
-
-  private getSocketUser(client: Socket): JwtPayload | undefined {
-    const data = client.data as Record<string, unknown>;
-    const candidate = data.user;
-    if (!this.isJwtPayload(candidate)) return undefined;
-    return candidate;
-  }
-
-  private setSocketUser(client: Socket, user: JwtPayload): void {
-    const data = client.data as Record<string, unknown>;
-    data.user = user;
-  }
-
-  private isJwtPayload(value: unknown): value is JwtPayload {
-    if (typeof value !== 'object' || value === null) return false;
-    const candidate = value as Partial<JwtPayload>;
-    return (
-      typeof candidate.sub === 'string' &&
-      typeof candidate.orgId === 'string' &&
-      typeof candidate.role === 'string'
-    );
   }
 }

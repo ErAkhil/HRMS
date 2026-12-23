@@ -9,7 +9,7 @@ const TYPE_DISPLAY: Record<string, string> = {
   PEER: "Peer Review",
 };
 
-export function ReviewsTab({ reviews }: Readonly<{ reviews: readonly SerializedReview[] }>) {
+export function ReviewsTab({ reviews, canSeeAll }: Readonly<{ reviews: readonly SerializedReview[]; canSeeAll: boolean }>) {
   if (reviews.length === 0) {
     return (
       <div className="card-p flex flex-col items-center justify-center py-12 text-center">
@@ -24,6 +24,9 @@ export function ReviewsTab({ reviews }: Readonly<{ reviews: readonly SerializedR
     .slice(0, 6)
     .reverse();
 
+  // Before completion, comments are the employee's own notes rather than feedback.
+  const latestFeedback = reviews.find((r) => r.status === "COMPLETED" && r.comments);
+
   const maxScore = Math.max(...scoreBars.map((r) => r.score ?? 0), 1);
 
   return (
@@ -32,9 +35,11 @@ export function ReviewsTab({ reviews }: Readonly<{ reviews: readonly SerializedR
         <div className="card-p">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="section-title">Review History</h2>
-            <Link href="/performance/reviews" className="text-xs font-medium text-primary-600 hover:underline dark:text-primary-400">
-              {"View all ->"}
-            </Link>
+            {canSeeAll && (
+              <Link href="/performance/reviews" className="text-xs font-medium text-primary-600 hover:underline dark:text-primary-400">
+                {"View all ->"}
+              </Link>
+            )}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[560px] text-sm">
@@ -94,12 +99,12 @@ export function ReviewsTab({ reviews }: Readonly<{ reviews: readonly SerializedR
           </div>
         )}
 
-        {reviews[0]?.comments && (
+        {latestFeedback && (
           <div className="card-p">
             <h2 className="mb-3 section-title">Latest Feedback</h2>
-            <p className="text-xs text-dark-5 dark:text-dark-6 italic">&ldquo;{reviews[0].comments}&rdquo;</p>
+            <p className="text-xs text-dark-5 dark:text-dark-6 whitespace-pre-line">{latestFeedback.comments}</p>
             <p className="mt-2 text-xs text-dark-5 dark:text-dark-6">
-              - {reviews[0].reviewer ? `${reviews[0].reviewer.firstName} ${reviews[0].reviewer.lastName}` : "Reviewer"}
+              - {latestFeedback.reviewer ? `${latestFeedback.reviewer.firstName} ${latestFeedback.reviewer.lastName}` : "Reviewer"}
             </p>
           </div>
         )}

@@ -1,150 +1,160 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-export const metadata: Metadata = { title: "Blog — Monja" };
+export const metadata: Metadata = { title: "Guides — Monja" };
 
-const POSTS = [
+type Guide = {
+  id: string;
+  category: string;
+  color: string;
+  title: string;
+  intro: string;
+  steps: string[];
+};
+
+const GUIDES: Guide[] = [
   {
-    slug: "ai-hr-india-2026",
-    category: "AI & HR",
-    categoryColor: "text-violet-400 bg-violet-500/10 border-violet-500/30",
-    title: "How AI is reshaping HR operations for Indian companies in 2026",
-    excerpt: "From payroll anomaly detection to attrition prediction, here's how leading HR teams are using AI to work smarter — not harder.",
-    author: "Priya Sharma",
-    initials: "PS",
-    authorColor: "from-violet-500 to-primary-600",
-    date: "May 8, 2026",
-    readTime: "6 min read",
+    id: "switch-from-spreadsheets",
+    category: "Getting started",
+    color: "text-primary-400 bg-primary-500/10 border-primary-500/30",
+    title: "Moving your HR off spreadsheets: what to prepare",
+    intro: "Most of the work in switching is gathering clean data. Have this ready and setup takes an afternoon, not a month.",
+    steps: [
+      "A list of everyone: full name, work email, job title, department and joining date.",
+      "Who reports to whom. This decides who approves leave and claims, so get it right first.",
+      "Each person's annual salary (CTC), if you'll run payroll in Monja.",
+      "Current leave balances for annual, sick and casual leave.",
+      "This year's company holidays and your working days.",
+      "One person who owns the rollout and answers questions in the first two weeks.",
+    ],
   },
   {
-    slug: "payroll-compliance-checklist",
-    category: "Payroll",
-    categoryColor: "text-emerald-400 bg-emerald-500/10 border-emerald-500/30",
-    title: "The ultimate payroll compliance checklist for Indian startups",
-    excerpt: "PF, ESI, TDS, professional tax — everything your finance and HR team needs to stay compliant in FY 2026-27.",
-    author: "Rahul Nair",
-    initials: "RN",
-    authorColor: "from-emerald-500 to-primary-600",
-    date: "April 29, 2026",
-    readTime: "8 min read",
+    id: "first-day-setup",
+    category: "Getting started",
+    color: "text-primary-400 bg-primary-500/10 border-primary-500/30",
+    title: "Setting up your company in Monja, step by step",
+    intro: "The order matters: structure first, people second, policies third.",
+    steps: [
+      "Register your company and fill in your company profile and time zone.",
+      "Create your departments.",
+      "Add your managers first, then the people who report to them, and set each person's manager.",
+      "Add your holidays for the year and check everyone's leave balances.",
+      "Share login details with your team and ask everyone to change their password on first sign-in.",
+      "Try one leave request end to end with a manager before announcing it company-wide.",
+    ],
   },
   {
-    slug: "remote-team-attendance",
+    id: "leave-approvals",
+    category: "Leave",
+    color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/30",
+    title: "How leave approvals work — and how to keep them fast",
+    intro: "Slow approvals are the most common complaint about any leave process. A few habits fix most of it.",
+    steps: [
+      "In Monja, a request goes to the employee's manager. HR admins can approve any request in the company.",
+      "Balances update when a request is approved, so employees always see what they have left.",
+      "Agree a response time — for example, two working days — and make it part of managers' routine.",
+      "Ask managers to name a stand-in before their own leave so requests don't wait.",
+      "Review pending requests weekly as HR and nudge the ones that are stuck.",
+    ],
+  },
+  {
+    id: "hybrid-attendance",
     category: "Attendance",
-    categoryColor: "text-amber-400 bg-amber-500/10 border-amber-500/30",
-    title: "Managing attendance for hybrid and remote teams: What actually works",
-    excerpt: "Clock-in apps, trust-based policies, shift management — a practical guide to attendance for modern distributed teams.",
-    author: "Ananya Kumar",
-    initials: "AK",
-    authorColor: "from-rose-500 to-violet-600",
-    date: "April 15, 2026",
-    readTime: "5 min read",
+    color: "text-amber-400 bg-amber-500/10 border-amber-500/30",
+    title: "Attendance for hybrid and remote teams: what actually works",
+    intro: "Good attendance tracking is about clarity, not surveillance.",
+    steps: [
+      "Write down the rule: when people are expected online, and what counts as a working day.",
+      "Use clock-in and clock-out in Monja, recorded in your company's own time zone.",
+      "Days with no clock-in show up as absent so HR can check them. Review them before they affect pay.",
+      "Let people request a correction when they forget to clock in, and have managers approve it.",
+      "Look at patterns monthly, not individual days.",
+    ],
   },
   {
-    slug: "performance-reviews-guide",
+    id: "fair-reviews",
     category: "Performance",
-    categoryColor: "text-rose-400 bg-rose-500/10 border-rose-500/30",
-    title: "Running your first 360° performance review: A manager's guide",
-    excerpt: "Step-by-step walkthrough of setting up a fair, bias-resistant 360° review cycle that employees actually find valuable.",
-    author: "Sneha Iyer",
-    initials: "SI",
-    authorColor: "from-amber-500 to-rose-600",
-    date: "April 3, 2026",
-    readTime: "7 min read",
+    color: "text-rose-400 bg-rose-500/10 border-rose-500/30",
+    title: "Running a fair performance review cycle",
+    intro: "Reviews feel fair when expectations were clear long before the review.",
+    steps: [
+      "Set goals at the start of the cycle and keep them visible to both the employee and the manager.",
+      "Collect input from more than one person — peers and the employee's own self-review.",
+      "Score against the goals that were agreed, not against what happened last month.",
+      "In Monja, managers see their direct reports' scores and company averages, and colleagues never see each other's scores.",
+      "End every review with two or three concrete goals for the next cycle.",
+    ],
   },
   {
-    slug: "onboarding-best-practices",
+    id: "onboarding-90-days",
     category: "Onboarding",
-    categoryColor: "text-sky-400 bg-sky-500/10 border-sky-500/30",
-    title: "The 30-60-90 day onboarding plan that reduces early attrition by 40%",
-    excerpt: "Data from 300+ Monja customers shows what separates high-retention onboarding programs from the ones that fail.",
-    author: "Vikram Das",
-    initials: "VD",
-    authorColor: "from-sky-500 to-primary-600",
-    date: "March 20, 2026",
-    readTime: "9 min read",
-  },
-  {
-    slug: "hrms-roi-calculator",
-    category: "HR Strategy",
-    categoryColor: "text-primary-400 bg-primary-500/10 border-primary-500/30",
-    title: "How to calculate the ROI of switching to a modern HRMS",
-    excerpt: "Spreadsheet vs. platform — a framework for calculating the true cost of manual HR processes and the payback period of switching.",
-    author: "Arjun Mehta",
-    initials: "AM",
-    authorColor: "from-primary-500 to-violet-600",
-    date: "March 10, 2026",
-    readTime: "6 min read",
+    color: "text-sky-400 bg-sky-500/10 border-sky-500/30",
+    title: "A simple first-90-days plan for new joiners",
+    intro: "The first weeks shape how long people stay. Structure helps more than enthusiasm.",
+    steps: [
+      "Before day one: account ready, laptop ready, manager has a first-week plan.",
+      "Week one: introductions, tools, and one small task they can finish.",
+      "Use the onboarding checklist in Monja so nothing is forgotten, and track it to completion.",
+      "Day 30: a check-in on how it's going — from both sides.",
+      "Day 90: agree goals for the next quarter and make them part of the review cycle.",
+    ],
   },
 ];
 
 export default function BlogPage() {
   return (
     <div className="min-h-screen bg-slate-950 text-white">
-      {/* Hero */}
-      <section className="relative pt-32 pb-16">
+      <section className="relative pt-32 pb-12">
         <div className="pointer-events-none absolute inset-0 -z-10">
           <div className="absolute left-1/2 top-0 h-[300px] w-[500px] -translate-x-1/2 rounded-full bg-primary-600/10 blur-3xl" />
         </div>
         <div className="mx-auto max-w-3xl px-6 text-center">
-          <h1 className="text-5xl font-extrabold tracking-tight">Monja Blog</h1>
+          <h1 className="text-5xl font-extrabold tracking-tight">Guides & playbooks</h1>
           <p className="mt-4 text-lg text-slate-400">
-            Insights on HR, payroll, people management, and building better workplaces.
+            Practical, short guides from the Monja team for running HR well — whether or not you use Monja.
           </p>
         </div>
       </section>
 
-      {/* Featured post */}
       <section className="pb-8">
-        <div className="mx-auto max-w-6xl px-6">
-          <div className="rounded-2xl border border-white/10 bg-slate-900 overflow-hidden">
-            <div className="p-8 sm:p-10">
-              <div className="mb-4 flex items-center gap-3">
-                <span className={`rounded-full border px-3 py-0.5 text-xs font-semibold ${POSTS[0].categoryColor}`}>{POSTS[0].category}</span>
-                <span className="text-xs text-slate-500">Featured</span>
-              </div>
-              <h2 className="text-2xl font-bold text-white sm:text-3xl mb-3">{POSTS[0].title}</h2>
-              <p className="text-slate-400 leading-relaxed mb-6">{POSTS[0].excerpt}</p>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className={`flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br ${POSTS[0].authorColor} text-xs font-bold text-white`}>
-                    {POSTS[0].initials}
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-white">{POSTS[0].author}</p>
-                    <p className="text-xs text-slate-500">{POSTS[0].date} · {POSTS[0].readTime}</p>
-                  </div>
-                </div>
-                <Link href={`/blog/${POSTS[0].slug}`} className="rounded-lg border border-white/20 px-4 py-2 text-sm font-medium text-white hover:bg-white/10 transition-colors">
-                  Read article →
-                </Link>
-              </div>
-            </div>
-          </div>
+        <div className="mx-auto max-w-4xl px-6">
+          <nav className="flex flex-wrap justify-center gap-2" aria-label="Guides">
+            {GUIDES.map((g) => (
+              <a key={g.id} href={`#${g.id}`} className="rounded-full border border-white/10 px-3 py-1 text-xs text-slate-300 hover:border-white/30 hover:text-white transition-colors">
+                {g.title.split(":")[0].split(" — ")[0]}
+              </a>
+            ))}
+          </nav>
         </div>
       </section>
 
-      {/* Post grid */}
-      <section className="py-8 pb-24">
-        <div className="mx-auto max-w-6xl px-6">
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {POSTS.slice(1).map((post) => (
-              <Link key={post.slug} href={`/blog/${post.slug}`} className="group rounded-xl border border-white/10 bg-slate-900 p-6 hover:border-white/20 transition-all hover:-translate-y-0.5">
-                <span className={`mb-4 inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${post.categoryColor}`}>{post.category}</span>
-                <h3 className="mb-2 font-semibold text-white leading-snug group-hover:text-primary-300 transition-colors">{post.title}</h3>
-                <p className="text-sm text-slate-400 leading-relaxed mb-5 line-clamp-3">{post.excerpt}</p>
-                <div className="flex items-center gap-2.5">
-                  <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${post.authorColor} text-xs font-bold text-white`}>
-                    {post.initials}
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium text-slate-300">{post.author}</p>
-                    <p className="text-xs text-slate-500">{post.date} · {post.readTime}</p>
-                  </div>
-                </div>
-              </Link>
-            ))}
-          </div>
+      <section className="py-8 pb-16">
+        <div className="mx-auto max-w-4xl space-y-6 px-6">
+          {GUIDES.map((g) => (
+            <article key={g.id} id={g.id} className="scroll-mt-28 rounded-2xl border border-white/10 bg-slate-900 p-6 sm:p-8">
+              <span className={`mb-4 inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${g.color}`}>{g.category}</span>
+              <h2 className="mb-2 text-xl font-bold text-white sm:text-2xl">{g.title}</h2>
+              <p className="mb-5 text-slate-400 leading-relaxed">{g.intro}</p>
+              <ol className="space-y-3">
+                {g.steps.map((step, i) => (
+                  <li key={step} className="flex gap-3 text-sm text-slate-300 leading-relaxed">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/5 text-xs font-semibold text-primary-300">{i + 1}</span>
+                    <span>{step}</span>
+                  </li>
+                ))}
+              </ol>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="pb-24">
+        <div className="mx-auto max-w-2xl px-6 text-center">
+          <h2 className="text-2xl font-bold text-white mb-3">Want help setting up?</h2>
+          <p className="text-slate-400 mb-6">Tell us how your company works today and we&rsquo;ll suggest the quickest way to get started.</p>
+          <Link href="/contact" className="inline-flex items-center gap-2 rounded-xl bg-primary-600 px-6 py-3 text-sm font-semibold text-white hover:bg-primary-700 transition-all hover:-translate-y-0.5">
+            Talk to us →
+          </Link>
         </div>
       </section>
     </div>

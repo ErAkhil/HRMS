@@ -1,7 +1,7 @@
 import { PageHeader } from "@/components/ui/page-header";
-import { getAuditLogs } from "@/lib/actions/audit";
+import { countAuditLogs } from "@/lib/actions/audit";
+import { monthToDate } from "@/lib/month-range";
 import {
-  getOrgUsers,
   getSecuritySettings,
   getWorkflows,
 } from "@/lib/actions/admin";
@@ -13,6 +13,7 @@ import { OrgAdminSettingsClient } from "./_components/org-admin-settings-client"
 import { SuperAdminSettingsClient } from "./_components/super-admin-settings-client";
 import { OrgPreferencesCard } from "./_components/org-preferences-card";
 import { LifecycleRemindersCard } from "./_components/lifecycle-reminders-card";
+import { orElse } from "@/lib/or-else";
 
 export const metadata = {
   title: "Settings | Monja HRMS",
@@ -24,52 +25,39 @@ function getTimeZones(): string[] {
   return zones.includes("UTC") ? zones : ["UTC", ...zones];
 }
 
-function getCurrentMonthDateRange() {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), 1);
-  const format = (date: Date) => date.toISOString().slice(0, 10);
-
-  return {
-    from: format(start),
-    to: format(now),
-  };
-}
-
 export default async function SuperAdminSettingsPage() {
   const user = await requireRole("SUPER_ADMIN", "HR_ADMIN");
 
-  const { from, to } = getCurrentMonthDateRange();
-  const reminders = hasPlanAccess(user.plan, "PRO_MAX") ? await getLifecycleReminders().catch(() => null) : null;
+  const { from, to } = monthToDate();
+  const reminders = hasPlanAccess(user.plan, "PRO_MAX") ? await getLifecycleReminders().catch(orElse(null)) : null;
 
   if (user.role === "SUPER_ADMIN") {
-    const [organizations, users, workflows, security, auditLogs, orgSettings] = await Promise.all([
+    const [organizations, workflows, security, auditEventsThisMonth, orgSettings] = await Promise.all([
       getOrganizations(),
-      getOrgUsers(),
       getWorkflows(),
       getSecuritySettings(),
-      getAuditLogs({ from, to, type: "All" }),
+      countAuditLogs({ from, to }),
       getOrgSettings(),
     ]);
 
     const enabledWorkflows = workflows.filter((workflow) => workflow.isEnabled).length;
-    const inactiveUsers = Math.max(users.length - security.activeCount, 0);
+    const inactiveUsers = Math.max(security.userCount - security.activeCount, 0);
 
     return (
       <div className="page-container">
         <PageHeader
           title="Super Admin Settings"
-          subtitle="Platform-level controls across all organizations and system governance"
-          badge={<span className="badge badge-error">Platform Scope</span>}
+          subtitle="Settings for your own company, and the list of companies using Monja"
         />
 
         <SuperAdminSettingsClient
           organizations={organizations}
-          totalUsers={users.length}
+          totalUsers={security.userCount}
           activeUsers={security.activeCount}
           inactiveUsers={inactiveUsers}
           totalWorkflows={workflows.length}
           enabledWorkflows={enabledWorkflows}
-          auditEventsThisMonth={auditLogs.length}
+          auditEventsThisMonth={auditEventsThisMonth}
           security={security}
         />
         <div className="mt-6">
@@ -80,16 +68,15 @@ export default async function SuperAdminSettingsPage() {
     );
   }
 
-  const [users, workflows, security, auditLogs, orgSettings] = await Promise.all([
-    getOrgUsers(),
+  const [workflows, security, auditEventsThisMonth, orgSettings] = await Promise.all([
     getWorkflows(),
     getSecuritySettings(),
-    getAuditLogs({ from, to, type: "All" }),
+    countAuditLogs({ from, to }),
     getOrgSettings(),
   ]);
 
   const enabledWorkflows = workflows.filter((workflow) => workflow.isEnabled).length;
-  const inactiveUsers = Math.max(users.length - security.activeCount, 0);
+  const inactiveUsers = Math.max(security.userCount - security.activeCount, 0);
 
   return (
     <div className="page-container">
@@ -100,12 +87,12 @@ export default async function SuperAdminSettingsPage() {
       />
 
       <OrgAdminSettingsClient
-        totalUsers={users.length}
+        totalUsers={security.userCount}
         activeUsers={security.activeCount}
         inactiveUsers={inactiveUsers}
         totalWorkflows={workflows.length}
         enabledWorkflows={enabledWorkflows}
-        auditEventsThisMonth={auditLogs.length}
+        auditEventsThisMonth={auditEventsThisMonth}
         security={security}
       />
       <div className="mt-6">

@@ -22,12 +22,13 @@ export class DelegationService {
     return todayIn(org?.timezone ?? 'Asia/Kolkata');
   }
 
-  /** Handovers in force today. Empty below PRO: delegation is a PRO feature. */
-  async active(orgId: string): Promise<Handover[]> {
+  /** Handovers in force today, optionally only those to one person. Empty below PRO: delegation is a PRO feature. */
+  async active(orgId: string, toUserId?: string): Promise<Handover[]> {
     if (!(await this.plans.hasPlan(orgId, 'PRO'))) return [];
     const today = toDate(await this.today(orgId));
     return this.prisma.delegation.findMany({
-      where: { orgId, cancelledAt: null, startDate: { lte: today }, endDate: { gte: today } },
+      where: { orgId, cancelledAt: null, startDate: { lte: today }, endDate: { gte: today }, ...(toUserId && { toUserId }) },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: { fromUserId: true, toUserId: true, createdBy: true },
     });
   }

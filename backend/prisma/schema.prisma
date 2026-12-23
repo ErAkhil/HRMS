@@ -195,30 +195,30 @@ model Organization {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users             User[]
-  emailLogs         EmailLog[]
-  holidays          Holiday[]
-  leavePolicies     LeavePolicy[]
+  users                     User[]
+  emailLogs                 EmailLog[]
+  holidays                  Holiday[]
+  leavePolicies             LeavePolicy[]
   // Self-service leave booking window, in days relative to today (org time zone).
-  leaveBackdateDays Int               @default(60)
-  leaveAheadDays    Int               @default(60)
+  leaveBackdateDays         Int                    @default(60)
+  leaveAheadDays            Int                    @default(60)
   /// Refuse clock-in/out when the browser gives no location.
-  attendanceRequireLocation Boolean   @default(false)
+  attendanceRequireLocation Boolean                @default(false)
   /// A clocked day shorter than this becomes HALF_DAY.
-  attendanceMinHours        Decimal   @default(4) @db.Decimal(3, 1)
+  attendanceMinHours        Decimal                @default(4) @db.Decimal(3, 1)
   /// Last day the day-end job finalized (absences, comp-offs); null until its first run.
-  attendanceLastRun         DateTime? @db.Date
-  compOffFullDayMinutes     Int       @default(480)
+  attendanceLastRun         DateTime?              @db.Date
+  compOffFullDayMinutes     Int                    @default(480)
   /// 0 turns half-day credits off.
-  compOffHalfDayMinutes     Int       @default(240)
+  compOffHalfDayMinutes     Int                    @default(240)
   /// 0 means credits never expire.
-  compOffValidDays          Int       @default(90)
+  compOffValidDays          Int                    @default(90)
   /// PRO MAX idle tracking: minutes without activity before we ask "where were you?"; 0 turns it off.
-  idleMinutes               Int       @default(0)
+  idleMinutes               Int                    @default(0)
   /// Away/break time in one day that raises a long-idle alert to the manager.
-  idleAlertMinutes          Int       @default(30)
+  idleAlertMinutes          Int                    @default(30)
   /// Remind HR and managers about onboarding/offboarding tasks by email.
-  lifecycleReminders        Boolean   @default(true)
+  lifecycleReminders        Boolean                @default(true)
   workSchedules             WorkSchedule[]
   approvalChains            ApprovalChain[]
   delegations               Delegation[]
@@ -226,15 +226,17 @@ model Organization {
   compOffs                  CompOff[]
   idlePeriods               IdlePeriod[]
   idleAlerts                IdleAlert[]
-  departments       Department[]
-  employees         Employee[]
-  payrollRuns       PayrollRun[]
-  workflows         Workflow[]
-  auditLogs         AuditLog[]
-  subscription      Subscription?
-  shiftAssignments  ShiftAssignment[]
-  officeLocations   OfficeLocation[]
+  departments               Department[]
+  employees                 Employee[]
+  payrollRuns               PayrollRun[]
+  workflows                 Workflow[]
+  auditLogs                 AuditLog[]
+  subscription              Subscription?
+  shiftAssignments          ShiftAssignment[]
+  officeLocations           OfficeLocation[]
+  invitations               Invitation[]
 
+  @@index([createdAt, id])
   @@map("organizations")
 }
 
@@ -296,7 +298,10 @@ model User {
   sessions       Session[]
   accounts       Account[]
   passwordResets PasswordResetToken[]
+  invitations    Invitation[]
 
+  @@index([orgId, role, isActive])
+  @@index([role])
   @@map("users")
 }
 
@@ -317,6 +322,7 @@ model Account {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([provider, providerAccountId])
+  @@index([userId])
   @@map("accounts")
 }
 
@@ -328,6 +334,7 @@ model Session {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([userId])
   @@map("sessions")
 }
 
@@ -356,47 +363,48 @@ model Department {
   employees Employee[]
 
   @@unique([name, orgId])
+  @@index([orgId, name])
   @@map("departments")
 }
 
 model Employee {
-  id             String    @id @default(cuid())
-  userId         String    @unique
-  orgId          String
-  employeeCode   String
-  firstName      String
-  lastName       String
-  email          String
-  phone          String?
-  avatarUrl      String?
-  title          String
-  departmentId   String?
-  managerId      String?
-  employmentType String    @default("Full-time")
-  workScheduleId String?
+  id              String    @id @default(cuid())
+  userId          String    @unique
+  orgId           String
+  employeeCode    String
+  firstName       String
+  lastName        String
+  email           String
+  phone           String?
+  avatarUrl       String?
+  title           String
+  departmentId    String?
+  managerId       String?
+  employmentType  String    @default("Full-time")
+  workScheduleId  String?
   /// HR can exempt someone from idle tracking.
-  idleExempt     Boolean   @default(false)
+  idleExempt      Boolean   @default(false)
   /// Null follows the org's default approval chain (or the plain manager/HR rule when there is none).
   approvalChainId String?
-  startDate      DateTime
-  endDate        DateTime?
-  exitReason     String?
-  salary         Decimal   @db.Decimal(12, 2)
-  isActive       Boolean   @default(true)
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  startDate       DateTime
+  endDate         DateTime?
+  exitReason      String?
+  salary          Decimal   @db.Decimal(12, 2)
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
-  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  department Department?  @relation(fields: [departmentId], references: [id])
-  workSchedule WorkSchedule? @relation(fields: [workScheduleId], references: [id], onDelete: SetNull)
-  approvalChain ApprovalChain? @relation(fields: [approvalChainId], references: [id], onDelete: SetNull)
+  user                  User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org                   Organization           @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  department            Department?            @relation(fields: [departmentId], references: [id])
+  workSchedule          WorkSchedule?          @relation(fields: [workScheduleId], references: [id], onDelete: SetNull)
+  approvalChain         ApprovalChain?         @relation(fields: [approvalChainId], references: [id], onDelete: SetNull)
   attendanceCorrections AttendanceCorrection[]
-  compOffs         CompOff[]
-  idlePeriods      IdlePeriod[]
-  idleAlerts       IdleAlert[]
-  manager    Employee?    @relation("Reports", fields: [managerId], references: [id])
-  reports    Employee[]   @relation("Reports")
+  compOffs              CompOff[]
+  idlePeriods           IdlePeriod[]
+  idleAlerts            IdleAlert[]
+  manager               Employee?              @relation("Reports", fields: [managerId], references: [id])
+  reports               Employee[]             @relation("Reports")
 
   attendance       AttendanceRecord[]
   shiftAssignments ShiftAssignment[]
@@ -412,12 +420,16 @@ model Employee {
   enrollments      CourseEnrollment[]
   certifications   EmployeeCertification[]
   onboardings      OnboardingRecord[]
+  exitChecklist    ExitChecklist?
   meetingSlots     MeetingParticipant[]
 
   @@unique([employeeCode, orgId])
   @@index([orgId, isActive])
-  @@index([orgId, departmentId])
-  @@index([orgId, managerId])
+  @@index([departmentId])
+  @@index([managerId])
+  @@index([workScheduleId])
+  @@index([approvalChainId])
+  @@index([isActive, endDate])
   @@map("employees")
 }
 
@@ -461,6 +473,7 @@ model AttendanceRecord {
 
   @@unique([employeeId, date])
   @@index([date])
+  @@index([employeeId, checkOut])
   @@map("attendance_records")
 }
 
@@ -480,7 +493,6 @@ model ShiftAssignment {
 
   @@unique([employeeId, date])
   @@index([orgId, date])
-  @@index([employeeId, date])
   @@map("shift_assignments")
 }
 
@@ -488,7 +500,7 @@ model WorkSchedule {
   id                String   @id @default(cuid())
   orgId             String
   name              String
-  /// "HH:MM", 24-hour, org time zone. Overnight shifts are not supported.
+  /// "HH:MM", 24-hour, org time zone. An end before the start is on the next day.
   startTime         String
   endTime           String
   breakMinutes      Int      @default(60)
@@ -771,6 +783,7 @@ model Payslip {
   payrollRun PayrollRun @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
 
   @@unique([employeeId, payrollRunId])
+  @@index([payrollRunId])
   @@map("payslips")
 }
 
@@ -790,6 +803,7 @@ model Claim {
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
+  @@index([employeeId, status])
   @@map("claims")
 }
 
@@ -832,8 +846,10 @@ model Task {
   createdBy Employee  @relation("CreatedTasks", fields: [createdById], references: [id])
 
   @@index([orgId, status])
-  @@index([orgId, assigneeId, status])
   @@index([orgId, dueDate])
+  @@index([assigneeId, status])
+  @@index([createdById])
+  @@index([projectId])
   @@map("tasks")
 }
 
@@ -909,6 +925,7 @@ model CourseEnrollment {
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@unique([courseId, employeeId])
+  @@index([employeeId])
   @@map("course_enrollments")
 }
 
@@ -924,6 +941,7 @@ model EmployeeCertification {
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
+  @@index([employeeId])
   @@map("employee_certifications")
 }
 
@@ -985,6 +1003,18 @@ model OnboardingRecord {
 
   @@index([employeeId, status])
   @@map("onboarding_records")
+}
+
+/// Created on the first tick; an employee being offboarded without a row has every exit task open.
+model ExitChecklist {
+  id         String   @id @default(cuid())
+  employeeId String   @unique
+  tasks      Json     @default("[]")
+  updatedAt  DateTime @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@map("exit_checklists")
 }
 
 // ─── Collaboration ────────────────────────────────────────────────────────────
@@ -1229,6 +1259,53 @@ model PasswordResetToken {
   @@map("password_reset_tokens")
 }
 
+/// A self-serve sign-up waiting for its emailed code. No company exists until the code is confirmed.
+model SignupRequest {
+  id        String   @id @default(cuid())
+  /// Lowercased.
+  email     String
+  /// HMAC of the emailed 6-digit code; the code itself is never stored.
+  codeHash  String
+  /// Company name, admin name, time zone and the bcrypt hash of the password (never the password).
+  payload   Json
+  attempts  Int      @default(0)
+  /// Codes emailed for this request, the first included.
+  sends     Int      @default(1)
+  expiresAt DateTime
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([email])
+  @@index([expiresAt])
+  @@map("signup_requests")
+}
+
+/// An emailed link that lets someone whose account HR created choose their own password.
+model Invitation {
+  id          String    @id @default(cuid())
+  orgId       String
+  /// The account being invited.
+  userId      String
+  /// SHA-256 of the emailed token; the token itself is never stored.
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime?
+  /// Invitations sent to this person so far, this one included.
+  sentCount   Int       @default(1)
+  lastSentAt  DateTime  @default(now())
+  /// No relation: the sender may be a super admin from another company, or leave later.
+  invitedById String?
+  createdAt   DateTime  @default(now())
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, createdAt])
+  @@index([userId])
+  @@map("invitations")
+}
+
 // ─── Email log ───────────────────────────────────────────────────────────────
 
 enum EmailStatus {
@@ -1324,4 +1401,41 @@ model IdleAlert {
   @@unique([employeeId, date, type])
   @@index([orgId, date])
   @@map("idle_alerts")
+}
+
+/// Which server is running a scheduled job, so several servers never run the same one (jobs/job-runner.service.ts).
+model JobLock {
+  name        String   @id
+  holder      String
+  startedAt   DateTime
+  lockedUntil DateTime
+
+  @@map("job_locks")
+}
+
+model TalentIntroduction {
+  id              String   @id @default(cuid())
+  name            String
+  /// Stored in lowercase.
+  email           String
+  phone           String?
+  /// ENGINEERING, DESIGN, PRODUCT, HR, SALES, CUSTOMER_SUCCESS, MARKETING, MANAGEMENT or OTHER.
+  area            String
+  roleTitle       String?
+  experienceYears Int?
+  location        String?
+  linkedinUrl     String?
+  portfolioUrl    String?
+  intro           String   @db.Text
+  /// NEW, REVIEWED, CONTACTED or ARCHIVED.
+  status          String   @default("NEW")
+  /// Internal note, never shown to the applicant.
+  note            String?  @db.Text
+  ip              String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([email])
+  @@map("talent_introductions")
 }

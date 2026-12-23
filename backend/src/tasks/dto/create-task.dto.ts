@@ -1,8 +1,13 @@
-import { IsString, IsOptional, IsEnum, IsDateString } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsNotEmpty, IsString, IsOptional, IsEnum, IsDateString } from 'class-validator';
 import { TaskPriority, TaskStatus } from '@prisma/client';
 
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+
 export class CreateTaskDto {
+  @Transform(trim)
   @IsString()
+  @IsNotEmpty()
   title: string;
 
   @IsOptional()

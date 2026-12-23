@@ -1,10 +1,40 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { paging } from '../common/utils/paging';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { OWNER_PROTECTED, isOwnerAccount, refuseOwnerEmail } from '../auth/owner-account';
 import { SessionStateService } from '../auth/session-state.service';
+import { EventsGateway } from '../events/events.gateway';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
+import type { ListUsersDto } from './dto/list-users.dto';
 import type { UpdateRoleDto } from './dto/update-role.dto';
 import type { CreateWorkflowDto } from './dto/create-workflow.dto';
+import type { ToggleActiveDto } from './dto/toggle-active.dto';
+import { reassignReports, reassignmentAudit, type Departing, type Reassignment } from '../employees/reassign-reports';
+import { clearDepartmentHeads } from '../employees/department-heads';
+import { lastDayOnDeactivation, reactivationClearsExit } from '../employees/leaving.logic';
+import { todayIn } from '../leave/leave-dates';
+import { seatWarning } from '../employees/seat-warning';
+import { SeatLimitService } from '../plan/seat-limit.service';
+import type { SeatState } from '../plan/seat-limits.logic';
+
+type Leaver = Departing & { exitReason: string | null; endDate: Date | null };
+type ActiveChange = { moved: Reassignment | null; seats: SeatState | null; clearedExit: string };
+
+function startOfTomorrow() {
+  const d = new Date();
+  d.setHours(24, 0, 0, 0);
+  return d;
+}
+
+/** Every word must appear in the name or email, so "Asha Rao" finds the person although names are two columns. */
+function matchesWords(search = ''): Prisma.UserWhereInput[] {
+  return search.split(/\s+/).filter(Boolean).map((word) => {
+    const contains = { contains: word, mode: 'insensitive' } as const;
+    return { OR: [{ email: contains }, { employee: { firstName: contains } }, { employee: { lastName: contains } }] };
+  });
+}
 
 @Injectable()
 export class AdminService {
@@ -12,77 +42,92 @@ export class AdminService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly sessions: SessionStateService,
+    private readonly events: EventsGateway,
+    private readonly seats: SeatLimitService,
   ) {}
 
-  async getOrgUsers(user: JwtPayload) {
-    const isSuperAdmin = user.role === 'SUPER_ADMIN';
-    const users = await this.prisma.user.findMany({
-      where: isSuperAdmin ? undefined : { orgId: user.orgId },
-      include: {
-        org: {
-          select: {
-            id: true,
-            name: true,
+  /** Every method here is limited to the caller's own company, for super admins too: they manage companies, not other companies' people. */
+  async getOrgUsers(user: JwtPayload, query: ListUsersDto) {
+    const { page, pageSize, window } = paging(query);
+    const where: Prisma.UserWhereInput = {
+      orgId: user.orgId,
+      ...(query.role && { role: query.role }),
+      AND: matchesWords(query.search),
+    };
+    const [users, total, userCount] = await Promise.all([
+      this.prisma.user.findMany({
+        where,
+        include: {
+          employee: {
+            select: {
+              id: true, firstName: true, lastName: true, avatarUrl: true, title: true, managerId: true,
+              department: { select: { name: true } },
+              // So the list can ask where someone's reports go before switching them off.
+              _count: { select: { reports: { where: { isActive: true } } } },
+            },
           },
         },
-        employee: {
-          select: {
-            firstName: true, lastName: true, avatarUrl: true, title: true,
-            department: { select: { name: true } },
-          },
-        },
-      },
-      orderBy: { createdAt: 'asc' },
-    });
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        ...window,
+      }),
+      this.prisma.user.count({ where }),
+      this.prisma.user.count({ where: { orgId: user.orgId } }),
+    ]);
 
-    return users.map((u) => ({
+    const items = users.map((u) => ({
       id: u.id,
       email: u.email,
       role: u.role,
       isActive: u.isActive,
+      isOwner: isOwnerAccount(u),
       createdAt: u.createdAt.toISOString(),
       lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
       name: u.employee
         ? `${u.employee.firstName} ${u.employee.lastName}`
         : u.email.split('@')[0],
-      orgId: u.org.id,
-      orgName: u.org.name,
       avatarUrl: u.employee?.avatarUrl ?? null,
       department: u.employee?.department?.name ?? '—',
       title: u.employee?.title ?? '—',
+      employeeId: u.employee?.id ?? null,
+      managerId: u.employee?.managerId ?? null,
+      activeReports: u.employee?._count.reports ?? 0,
     }));
+    return { items, total, page, pageSize, userCount };
   }
 
   async updateUserRole(dto: UpdateRoleDto, user: JwtPayload, ipAddress: string) {
     const target = await this.prisma.user.findUnique({
       where: { id: dto.userId },
-      select: { orgId: true, role: true },
+      select: { orgId: true, role: true, email: true },
     });
 
-    if (!target) {
+    if (target?.orgId !== user.orgId) {
       throw new NotFoundException('User not found');
     }
 
     const isRequesterSuperAdmin = user.role === 'SUPER_ADMIN';
 
-    if (!isRequesterSuperAdmin && target.orgId !== user.orgId) {
-      throw new NotFoundException('User not found');
-    }
+    if (isOwnerAccount(target)) throw new ForbiddenException(OWNER_PROTECTED);
     const isTargetSuperAdmin = target.role === 'SUPER_ADMIN';
     const isPromotingToSuperAdmin = dto.role === 'SUPER_ADMIN';
 
     if (!isRequesterSuperAdmin && (isTargetSuperAdmin || isPromotingToSuperAdmin)) {
       throw new ForbiddenException('Only platform super admins can manage SUPER_ADMIN role');
     }
+    if (isPromotingToSuperAdmin) refuseOwnerEmail(target.email);
 
     if (user.sub === dto.userId && user.role === 'SUPER_ADMIN' && dto.role !== 'SUPER_ADMIN') {
       throw new ForbiddenException('Super admins cannot remove their own SUPER_ADMIN access');
     }
+    // The only HR admin of a company could lock everyone out of it.
+    if (user.sub === dto.userId && dto.role !== target.role) throw new ForbiddenException('You cannot change your own role');
 
     await this.prisma.user.update({
       where: { id: dto.userId },
       data: { role: dto.role },
     });
+    this.sessions.invalidate(dto.userId);
+    this.events.emitToUser(dto.userId, 'session:changed', {});
 
     await this.audit.log(user, {
       action: 'user.role_changed',
@@ -92,63 +137,83 @@ export class AdminService {
     });
   }
 
-  async toggleUserActive(userId: string, user: JwtPayload, ipAddress: string) {
-    const target = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { orgId: true, isActive: true },
-    });
-
-    if (!target) {
-      throw new NotFoundException('User not found');
-    }
-
-    if (user.role !== 'SUPER_ADMIN' && target.orgId !== user.orgId) {
-      throw new NotFoundException('User not found');
-    }
-
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { isActive: !target.isActive },
-    });
-    this.sessions.invalidate(userId);
-
-    await this.audit.log(user, {
-      action: target.isActive ? 'user.deactivated' : 'user.activated',
-      resource: `User ${userId}`,
-      details: `User ${target.isActive ? 'deactivated' : 'activated'}`,
-      ipAddress,
-    });
-  }
-
-  async getWorkflows(user: JwtPayload) {
-    const isSuperAdmin = user.role === 'SUPER_ADMIN';
-    if (isSuperAdmin) {
-      const workflows = await this.prisma.workflow.findMany({
-        include: {
-          org: {
-            select: {
-              name: true,
-            },
-          },
+  /**
+   * Sets an account to the wanted state; when it already is, nothing happens.
+   * Deactivating someone who manages people also moves their active reports, in the same transaction: to
+   * `reassignTo`, to nobody with null, or by the default rule in reassignReports() when it is left out.
+   */
+  async toggleUserActive(userId: string, user: JwtPayload, ipAddress: string, dto: ToggleActiveDto) {
+    const { isActive } = dto;
+    const change = await this.prisma.$transaction(async (tx) => {
+      // Locks the account, so of two admins switching it at once the second sees what the first did.
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} AND "orgId" = ${user.orgId} FOR UPDATE`;
+      const target = await tx.user.findUnique({
+        where: { id: userId },
+        select: {
+          orgId: true, isActive: true, role: true, email: true,
+          employee: { select: { id: true, exitReason: true, endDate: true, firstName: true, lastName: true, managerId: true } },
         },
-        orderBy: { createdAt: 'desc' },
       });
 
-      return workflows.map((workflow) => ({
-        ...workflow,
-        orgName: workflow.org.name,
-      }));
-    }
+      if (target?.orgId !== user.orgId) throw new NotFoundException('User not found');
+      if (user.role !== 'SUPER_ADMIN' && target.role === 'SUPER_ADMIN') {
+        throw new ForbiddenException('Only a platform super admin can activate or deactivate a super admin');
+      }
+      if (!isActive && isOwnerAccount(target)) throw new ForbiddenException(OWNER_PROTECTED);
+      if (!isActive && userId === user.sub) throw new BadRequestException('You cannot deactivate your own account');
+      if (target.isActive === isActive) return null;
 
-    const workflows = await this.prisma.workflow.findMany({
-      where: { orgId: user.orgId },
-      orderBy: { createdAt: 'desc' },
+      const { employee } = target;
+      return isActive ? this.switchOn(tx, userId, employee, user.orgId) : this.switchOff(tx, userId, employee, user.orgId, dto.reassignTo);
     });
+    if (!change) return { isActive, reassigned: 0, newManagerId: null, seatWarning: null };
 
-    return workflows.map((workflow) => ({
-      ...workflow,
-      orgName: null,
-    }));
+    const { moved, seats, clearedExit } = change;
+    this.sessions.invalidate(userId);
+    if (moved) await this.audit.log(user, reassignmentAudit(moved, ipAddress));
+    await this.audit.log(user, {
+      action: isActive ? 'user.activated' : 'user.deactivated',
+      resource: `User ${userId}`,
+      details: `User ${isActive ? 'activated' : 'deactivated'}${clearedExit}`,
+      ipAddress,
+    });
+    return {
+      isActive,
+      reassigned: moved?.reports.length ?? 0,
+      newManagerId: moved ? (moved.manager?.id ?? null) : null,
+      seatWarning: seats ? seatWarning(seats) : null,
+    };
+  }
+
+  private async switchOn(tx: Prisma.TransactionClient, userId: string, employee: Leaver | null, orgId: string): Promise<ActiveChange> {
+    // Switching someone back on takes a seat again; only employees count towards the plan.
+    const seats = employee ? await this.seats.assertCanAdd(orgId, 1, tx) : null;
+    await tx.user.update({ where: { id: userId }, data: { isActive: true } });
+    if (!employee) return { moved: null, seats, clearedExit: '' };
+    // The nightly exit job deactivates anyone whose last day is before that date, so an exit it would act
+    // on tonight has to be cleared. Exits scheduled for later still stand.
+    const cancelsExit = reactivationClearsExit(employee, startOfTomorrow());
+    await tx.employee.update({ where: { id: employee.id }, data: { isActive: true, ...(cancelsExit && { exitReason: null, endDate: null }) } });
+    const clearedExit = cancelsExit
+      ? `; cleared exit (last day ${employee.endDate?.toISOString().slice(0, 10)}, reason: ${employee.exitReason ?? 'none'})`
+      : '';
+    return { moved: null, seats, clearedExit };
+  }
+
+  private async switchOff(tx: Prisma.TransactionClient, userId: string, employee: Leaver | null, orgId: string, reassignTo?: string | null): Promise<ActiveChange> {
+    const moved = employee ? await reassignReports(tx, orgId, employee, reassignTo) : null;
+    // The new token version keeps sessions from before ended if they are switched back on.
+    await tx.user.update({ where: { id: userId }, data: { isActive: false, tokenVersion: { increment: 1 } } });
+    if (employee) {
+      await clearDepartmentHeads(tx, orgId, [employee.id]);
+      const { timezone } = await tx.organization.findUniqueOrThrow({ where: { id: orgId }, select: { timezone: true } });
+      await tx.employee.update({ where: { id: employee.id }, data: { isActive: false, ...lastDayOnDeactivation(employee.endDate, todayIn(timezone)) } });
+    }
+    return { moved, seats: null, clearedExit: '' };
+  }
+
+  getWorkflows(user: JwtPayload) {
+    return this.prisma.workflow.findMany({ where: { orgId: user.orgId }, orderBy: { createdAt: 'desc' } });
   }
 
   async createWorkflow(dto: CreateWorkflowDto, user: JwtPayload) {
@@ -163,16 +228,12 @@ export class AdminService {
   }
 
   async toggleWorkflow(workflowId: string, user: JwtPayload) {
-    const wf = await this.prisma.workflow.findUnique({
-      where: { id: workflowId },
-      select: { orgId: true, isEnabled: true },
+    const wf = await this.prisma.workflow.findFirst({
+      where: { id: workflowId, orgId: user.orgId },
+      select: { isEnabled: true },
     });
 
     if (!wf) throw new NotFoundException('Workflow not found');
-
-    if (user.role !== 'SUPER_ADMIN' && wf.orgId !== user.orgId) {
-      throw new NotFoundException('Workflow not found');
-    }
 
     await this.prisma.workflow.update({
       where: { id: workflowId },
@@ -180,47 +241,24 @@ export class AdminService {
     });
   }
 
-  async getSecuritySettings(user: JwtPayload) {
-    const isSuperAdmin = user.role === 'SUPER_ADMIN';
-    const org = isSuperAdmin
-      ? { id: 'platform', name: 'Platform Overview', plan: 'MULTI_ORG' }
-      : await this.prisma.organization.findUnique({
-        where: { id: user.orgId },
-        select: { id: true, name: true, plan: true },
-      });
-
-    const [orgCount, userCount, activeCount, recentLogins] = await Promise.all([
-      isSuperAdmin ? this.prisma.organization.count() : Promise.resolve(1),
-      this.prisma.user.count({ where: isSuperAdmin ? undefined : { orgId: user.orgId } }),
-      this.prisma.user.count({ where: isSuperAdmin ? { isActive: true } : { orgId: user.orgId, isActive: true } }),
+  async getSecuritySettings({ orgId }: JwtPayload) {
+    const [org, userCount, activeCount, recentLogins] = await Promise.all([
+      this.prisma.organization.findUniqueOrThrow({ where: { id: orgId }, select: { id: true, name: true, plan: true } }),
+      this.prisma.user.count({ where: { orgId } }),
+      this.prisma.user.count({ where: { orgId, isActive: true } }),
       this.prisma.user.findMany({
-        where: isSuperAdmin ? { lastLoginAt: { not: null } } : { orgId: user.orgId, lastLoginAt: { not: null } },
+        where: { orgId, lastLoginAt: { not: null } },
         orderBy: { lastLoginAt: 'desc' },
         take: 5,
-        select: {
-          email: true,
-          lastLoginAt: true,
-          role: true,
-          org: {
-            select: {
-              name: true,
-            },
-          },
-        },
+        select: { email: true, role: true, lastLoginAt: true },
       }),
     ]);
 
     return {
       org,
-      orgCount,
       userCount,
       activeCount,
-      recentLogins: recentLogins.map((u) => ({
-        email: u.email,
-        role: u.role,
-        lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
-        orgName: u.org.name,
-      })),
+      recentLogins: recentLogins.map((u) => ({ ...u, lastLoginAt: u.lastLoginAt?.toISOString() ?? null })),
     };
   }
 }

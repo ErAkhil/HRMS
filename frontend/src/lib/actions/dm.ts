@@ -3,6 +3,7 @@
 import { requireAuth } from "@/lib/session";
 import { revalidatePath } from "next/cache";
 import { api } from "@/lib/api-client";
+import { actionFailure } from "./utils";
 
 export type DmConversation = {
   id: string;
@@ -52,18 +53,28 @@ export async function getOrCreateConversation(targetUserId: string): Promise<{ i
   return api.post<{ id: string }>("/dm/conversations", { targetUserId });
 }
 
-export async function getDmMessages(conversationId: string): Promise<DmMessage[]> {
+/** The newest messages, or with `before` the page of messages older than that one. */
+export async function getDmMessages(conversationId: string, before?: string): Promise<DmMessage[]> {
   await requireAuth();
-  return api.get<DmMessage[]>(`/dm/conversations/${conversationId}/messages`);
+  const query = before ? `?before=${encodeURIComponent(before)}` : "";
+  return api.get<DmMessage[]>(`/dm/conversations/${encodeURIComponent(conversationId)}/messages${query}`);
 }
 
-export async function sendDmMessage(conversationId: string, content: string): Promise<DmMessage> {
+export async function sendDmMessage(
+  conversationId: string,
+  content: string,
+): Promise<{ ok: true; message: DmMessage } | { ok: false; error: string }> {
   await requireAuth();
   const trimmed = content.trim();
-  if (!trimmed) throw new Error("Message cannot be empty");
-  const result = await api.post<DmMessage>("/dm/messages", { conversationId, content: trimmed });
+  if (!trimmed) return { ok: false, error: "Message cannot be empty" };
+  let message: DmMessage;
+  try {
+    message = await api.post<DmMessage>("/dm/messages", { conversationId, content: trimmed });
+  } catch (err) {
+    return actionFailure(err, "Failed to send");
+  }
   revalidatePath("/collaboration/messages");
-  return result;
+  return { ok: true, message };
 }
 
 export async function markDmRead(conversationId: string): Promise<void> {

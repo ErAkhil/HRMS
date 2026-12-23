@@ -1,16 +1,19 @@
-import { Controller, Get, Post, Patch, Param, Body, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Param, Body, Query, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { DmService } from './dm.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { MinPlan, PlanGuard } from '../plan/plan.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { CreateConversationDto } from './dto/create-conversation.dto';
+import { MessagePageQueryDto } from '../collaboration/dto/message-page-query.dto';
 import { SendDmDto } from './dto/send-dm.dto';
 import { InitiateDmCallDto } from './dto/initiate-dm-call.dto';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Controller('dm')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, PlanGuard)
+@MinPlan('PRO_MAX')
 export class DmController {
   private readonly dm: DmService;
   constructor(dm: DmService) { this.dm = dm; }
@@ -35,8 +38,8 @@ export class DmController {
 
   @Get('conversations/:id/messages')
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
-  getMessages(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
-    return this.dm.getMessages(id, user);
+  getMessages(@Param('id') id: string, @Query() query: MessagePageQueryDto, @CurrentUser() user: JwtPayload) {
+    return this.dm.getMessages(id, user, query.before);
   }
 
   @Post('messages')

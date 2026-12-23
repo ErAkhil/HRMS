@@ -4,6 +4,9 @@ import { requireAuth } from "@/lib/session";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { api } from "@/lib/api-client";
+import type { ActionResult } from "./approval-routing";
+import { actionFailure } from "./utils";
+import type { Page } from "@/lib/paging";
 
 export type MeetingEmployee = {
   id: string;
@@ -44,9 +47,25 @@ export async function getMeetingEmployees(): Promise<MeetingEmployee[]> {
   return api.get<MeetingEmployee[]>("/meetings/employees");
 }
 
-export async function getMeetings(): Promise<SerializedMeeting[]> {
+export type MeetingTab = "upcoming" | "live" | "past";
+export type MeetingCounts = Record<MeetingTab, number>;
+/** `total` is the count of the chosen tab; `counts` has every tab. */
+export type MeetingPage = Page<SerializedMeeting> & { counts: MeetingCounts };
+export type MeetingFilters = { when?: MeetingTab; page?: number; pageSize?: number };
+
+/** One page of the meetings this user may see: upcoming soonest first, past newest first. */
+export async function getMeetings(filters: MeetingFilters = {}): Promise<MeetingPage> {
   await requireAuth();
-  return api.get<SerializedMeeting[]>("/meetings");
+  const params = new URLSearchParams({ when: filters.when ?? "upcoming", page: String(filters.page ?? 1) });
+  if (filters.pageSize) params.set("pageSize", String(filters.pageSize));
+  return api.get<MeetingPage>(`/meetings?${params}`);
+}
+
+/** Today's meetings, in the company's time zone. */
+export async function countMeetingsToday(): Promise<number> {
+  await requireAuth();
+  const { count } = await api.get<{ count: number }>("/meetings/count");
+  return count;
 }
 
 export async function createMeeting(data: {
@@ -59,12 +78,17 @@ export async function createMeeting(data: {
   meetingUrl?: string;
   agenda?: string;
   participantIds: string[];
-}) {
+}): Promise<ActionResult> {
   await requireAuth();
 
   const parsed = createMeetingSchema.safeParse(data);
-  if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid data");
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid data" };
 
-  await api.post<unknown>("/meetings", parsed.data);
+  try {
+    await api.post<unknown>("/meetings", parsed.data);
+  } catch (err) {
+    return actionFailure(err, "Failed to schedule meeting");
+  }
   revalidatePath("/collaboration/meetings");
+  return { ok: true };
 }

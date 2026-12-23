@@ -24,7 +24,7 @@ type Props = {
 };
 
 const summary = (s: ScheduleFallback) =>
-  `${s.startTime}–${s.endTime} · ${s.breakMinutes} min break · late after ${s.lateGraceMinutes} min · early before ${s.earlyGraceMinutes} min`;
+  `${s.startTime}–${s.endTime}${s.endTime < s.startTime ? " (next day)" : ""} · ${s.breakMinutes} min break · late after ${s.lateGraceMinutes} min · early before ${s.earlyGraceMinutes} min`;
 
 export function SchedulesClient({ settings, fallback, schedules, employees, idle }: Readonly<Props>) {
   const router = useRouter();

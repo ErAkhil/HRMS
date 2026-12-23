@@ -7,7 +7,7 @@ export const metadata = { title: "Set your password" };
 export default async function ChangePasswordPage() {
   await requireAuth();
   return (
-    <AuthCardShell title="Set a new password" subtitle="You signed in with a temporary password. Choose your own to continue.">
+    <AuthCardShell title="Set a new password" subtitle="Your account still has a temporary password. Choose your own to continue.">
       <ForcedChangeForm />
     </AuthCardShell>
   );

@@ -1,21 +1,45 @@
 "use client";
 
-import { useState } from "react";
-import type { SerializedLeaveBalance, SerializedLeaveRequest } from "@/lib/actions/leave";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import type { LeaveRequestPage, SerializedLeaveBalance, SerializedLeaveRequest } from "@/lib/actions/leave";
 import type { LeaveCalendarEvent } from "@/lib/actions/reports";
 import type { Holiday, LeavePolicy } from "@/lib/actions/leave-settings";
 import Link from "next/link";
+import { Pagination } from "@/components/ui/pagination";
 import { LeaveBalanceCards } from "./LeaveBalanceCards";
 import { LeaveRequestsTable } from "./LeaveRequestsTable";
 import { ApplyLeaveModal } from "./ApplyLeaveModal";
+import { useToast } from "@/hooks/use-toast";
+import { Toast } from "@/components/ui/toast";
 import { LeaveViewModal } from "./LeaveViewModal";
 import { LeaveCalendarTab } from "./LeaveCalendarTab";
+import { leaveListHref, type LeaveTab } from "./leave-list-href";
 
-type Tab = "My Requests" | "Team Calendar" | "History";
+const TABS: { tab: LeaveTab; label: string }[] = [
+  { tab: "open", label: "My Requests" },
+  { tab: "calendar", label: "Team Calendar" },
+  { tab: "history", label: "History" },
+];
+
+const EMPTY = {
+  open: {
+    title: "No open requests",
+    text: "Pending and upcoming leave will appear here.",
+    icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2",
+  },
+  history: {
+    title: "No leave history yet",
+    text: "Approved and rejected leave requests will appear here.",
+    icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z",
+  },
+};
 
 interface LeavePageClientProps {
+  tab: LeaveTab;
   balances: SerializedLeaveBalance[];
-  requests: SerializedLeaveRequest[];
+  /** One page of the tab's requests: open ones on "open", the rest on "history". */
+  requests: LeaveRequestPage;
   calendarEvents: LeaveCalendarEvent[];
   calendarMonth: number;
   calendarYear: number;
@@ -24,20 +48,23 @@ interface LeavePageClientProps {
   today: string;
 }
 
-export function LeavePageClient({ balances, requests, calendarEvents, calendarMonth, calendarYear, policies, holidays, today }: Readonly<LeavePageClientProps>) {
-  const [activeTab, setActiveTab] = useState<Tab>("My Requests");
+export function LeavePageClient({ tab: activeTab, balances, requests, calendarEvents, calendarMonth, calendarYear, policies, holidays, today }: Readonly<LeavePageClientProps>) {
+  const router = useRouter();
+  const [isSwitching, startTransition] = useTransition();
+  const { toast, setToast } = useToast();
   const [showModal, setShowModal] = useState(false);
   const [viewRequest, setViewRequest] = useState<SerializedLeaveRequest | null>(null);
 
-  // Pending and upcoming approved leave stay actionable; everything else is history.
-  const isOpen = (r: SerializedLeaveRequest) => r.status === "PENDING" || (r.status === "APPROVED" && r.endDate >= today);
-  const pendingRequests = requests.filter(isOpen);
-  const historyRequests = requests.filter((r) => !isOpen(r));
-  const awaiting = requests.filter((r) => r.status === "PENDING").length;
+  const closeModal = (message?: string) => {
+    setShowModal(false);
+    if (message) setToast(message);
+  };
+
+  const showTab = (tab: LeaveTab) => startTransition(() => router.push(leaveListHref({ tab }), { scroll: false }));
+  const empty = activeTab === "calendar" ? null : EMPTY[activeTab];
 
   return (
     <div className="page-container">
-      {/* Header */}
       <div className="page-header">
         <div>
           <h1 className="page-title">My Leave</h1>
@@ -59,52 +86,32 @@ export function LeavePageClient({ balances, requests, calendarEvents, calendarMo
         </div>
       </div>
 
-      {/* Leave Balance Cards */}
       <LeaveBalanceCards balances={balances} />
 
-      {/* Tabs */}
-      <div className="card-p">
+      <div className="card-p" aria-busy={isSwitching}>
         <div className="flex items-center gap-1 border-b border-gray-3 dark:border-dark-3 -mx-5 px-5 mb-5">
-          {(["My Requests", "Team Calendar", "History"] as Tab[]).map((tab) => (
+          {TABS.map(({ tab, label }) => (
             <button
               key={tab}
-              onClick={() => setActiveTab(tab)}
+              onClick={() => showTab(tab)}
+              aria-current={activeTab === tab ? "page" : undefined}
               className={`pb-3 px-4 text-sm font-medium border-b-2 transition-colors ${
                 activeTab === tab
                   ? "border-primary-600 text-primary-600"
                   : "border-transparent text-dark-5 hover:text-dark dark:text-dark-6 dark:hover:text-white"
               }`}
             >
-              {tab}
-              {tab === "My Requests" && awaiting > 0 && (
+              {label}
+              {tab === "open" && requests.pending > 0 && (
                 <span className="ml-1.5 rounded-full bg-amber-light px-1.5 py-0.5 text-[10px] font-medium text-amber-dark dark:bg-amber-dark/20 dark:text-amber">
-                  {awaiting}
+                  {requests.pending}
                 </span>
               )}
             </button>
           ))}
         </div>
 
-        {activeTab === "My Requests" && (
-          pendingRequests.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center">
-              <div className="h-12 w-12 rounded-xl bg-gray-2 dark:bg-dark-3 flex items-center justify-center mb-3">
-                <svg className="h-6 w-6 text-dark-5 dark:text-dark-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-                </svg>
-              </div>
-              <p className="text-body-medium">No open requests</p>
-              <p className="text-muted mt-1">Pending and upcoming leave will appear here.</p>
-            </div>
-          ) : (
-            <LeaveRequestsTable
-              requests={pendingRequests}
-              onView={(req) => setViewRequest(req)}
-            />
-          )
-        )}
-
-        {activeTab === "Team Calendar" && (
+        {activeTab === "calendar" && (
           <LeaveCalendarTab
             initialEvents={calendarEvents}
             initialMonth={calendarMonth}
@@ -112,30 +119,33 @@ export function LeavePageClient({ balances, requests, calendarEvents, calendarMo
           />
         )}
 
-        {activeTab === "History" && (
-          historyRequests.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center">
-              <div className="h-12 w-12 rounded-xl bg-gray-2 dark:bg-dark-3 flex items-center justify-center mb-3">
-                <svg className="h-6 w-6 text-dark-5 dark:text-dark-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-              </div>
-              <p className="text-body-medium">No leave history yet</p>
-              <p className="text-muted mt-1">Approved and rejected leave requests will appear here.</p>
+        {empty && (requests.items.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-12 text-center">
+            <div className="h-12 w-12 rounded-xl bg-gray-2 dark:bg-dark-3 flex items-center justify-center mb-3">
+              <svg className="h-6 w-6 text-dark-5 dark:text-dark-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={empty.icon} />
+              </svg>
             </div>
-          ) : (
-            <LeaveRequestsTable
-              requests={historyRequests}
-              onView={(req) => setViewRequest(req)}
+            <p className="text-body-medium">{empty.title}</p>
+            <p className="text-muted mt-1">{empty.text}</p>
+          </div>
+        ) : (
+          <>
+            <LeaveRequestsTable requests={requests.items} onView={(req) => setViewRequest(req)} />
+            <Pagination
+              page={requests.page}
+              pageSize={requests.pageSize}
+              total={requests.total}
+              hrefFor={(page) => leaveListHref({ tab: activeTab, page })}
             />
-          )
-        )}
+          </>
+        ))}
       </div>
 
-      {/* Apply Leave Modal */}
-      {showModal && <ApplyLeaveModal onClose={() => setShowModal(false)} policies={policies} holidays={holidays} today={today} />}
+      {showModal && <ApplyLeaveModal onClose={closeModal} policies={policies} holidays={holidays} today={today} />}
 
-      {/* View / Cancel Modal */}
+      <Toast message={toast} />
+
       {viewRequest && (
         <LeaveViewModal
           request={viewRequest}

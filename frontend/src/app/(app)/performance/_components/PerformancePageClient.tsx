@@ -9,24 +9,29 @@ import { createGoal, scheduleReview } from "@/lib/actions/performance";
 import { ScoreCard } from "./score-card";
 import { GoalsList } from "./goals-list";
 import { ReviewsTab } from "./tabs/reviews-tab";
+import { ReviewsToScore } from "./reviews-to-score";
 import { TeamTab } from "./tabs/team-tab";
 import { AnalyticsTab } from "./tabs/analytics-tab";
 import { ScheduleReviewModal } from "./schedule-review-modal";
-import type { SerializedGoal, SerializedReview, TeamPerformanceSummary } from "@/lib/actions/performance";
+import { SetGoalModal } from "./set-goal-modal";
+import type { OrgReview, SerializedGoal, SerializedReview, TeamPerformanceSummary } from "@/lib/actions/performance";
 
 type Tab = "goals" | "reviews" | "team" | "analytics";
 
-const TABS: { id: Tab; label: string }[] = [
+const TABS: { id: Tab; label: string; teamOnly?: boolean }[] = [
   { id: "goals", label: "Goals" },
   { id: "reviews", label: "Reviews" },
-  { id: "team", label: "Team" },
-  { id: "analytics", label: "Analytics" },
+  { id: "team", label: "Team", teamOnly: true },
+  { id: "analytics", label: "Analytics", teamOnly: true },
 ];
 
 type PerformancePageClientProps = {
   goals: readonly SerializedGoal[];
   reviews: readonly SerializedReview[];
+  reviewsToScore: readonly OrgReview[];
   teamData: TeamPerformanceSummary | null;
+  canSeeTeam: boolean;
+  isManager: boolean;
 };
 
 function getGoalMetrics(goals: readonly SerializedGoal[]) {
@@ -42,11 +47,12 @@ function getLatestScore(reviews: readonly SerializedReview[]): number | null {
   return reviews.find((review) => review.score !== null)?.score ?? null;
 }
 
-export function PerformancePageClient({ goals: initialGoals, reviews, teamData }: Readonly<PerformancePageClientProps>) {
+export function PerformancePageClient({ goals: initialGoals, reviews, reviewsToScore, teamData, canSeeTeam, isManager }: Readonly<PerformancePageClientProps>) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<Tab>("goals");
   const [showReviewModal, setShowReviewModal] = useState(false);
   const [showGoalModal, setShowGoalModal] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [goals, setGoals] = useState(initialGoals);
   const [isPending, startTransition] = useTransition();
   const { toast, setToast } = useToast();
@@ -61,39 +67,34 @@ export function PerformancePageClient({ goals: initialGoals, reviews, teamData }
   function handleCreateGoal(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
+    setFormError(null);
     startTransition(async () => {
-      try {
-        await createGoal({
-          title: fd.get("title") as string,
-          description: (fd.get("description") as string) || undefined,
-          dueDate: (fd.get("dueDate") as string) || undefined,
-        });
-        setShowGoalModal(false);
-        setToast("Goal created successfully!");
-        router.refresh();
-      } catch (err) {
-        setToast(err instanceof Error ? err.message : "Failed to create goal");
-      }
+      const result = await createGoal({
+        title: fd.get("title") as string,
+        description: (fd.get("description") as string) || undefined,
+        dueDate: (fd.get("dueDate") as string) || undefined,
+      });
+      if (!result.ok) { setFormError(result.error); return; }
+      setShowGoalModal(false);
+      setToast("Goal created successfully!");
+      router.refresh();
     });
   }
 
   function handleScheduleReviewSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
-
+    setFormError(null);
     startTransition(async () => {
-      try {
-        await scheduleReview({
-          type: fd.get("type") as string,
-          period: fd.get("period") as string,
-          notes: (fd.get("notes") as string) || undefined,
-        });
-        setShowReviewModal(false);
-        setToast("Review scheduled successfully!");
-        router.refresh();
-      } catch (err) {
-        setToast(err instanceof Error ? err.message : "Failed to schedule review");
-      }
+      const result = await scheduleReview({
+        type: fd.get("type") as string,
+        period: fd.get("period") as string,
+        notes: (fd.get("notes") as string) || undefined,
+      });
+      if (!result.ok) { setFormError(result.error); return; }
+      setShowReviewModal(false);
+      setToast("Review scheduled successfully!");
+      router.refresh();
     });
   }
 
@@ -111,8 +112,8 @@ export function PerformancePageClient({ goals: initialGoals, reviews, teamData }
           <p className="mt-0.5 text-muted text-sm">Track goals, reviews, and team performance</p>
         </div>
         <div className="flex items-center gap-3">
-          <button onClick={() => setShowReviewModal(true)} className="btn-secondary">Schedule Review</button>
-          <button onClick={() => setShowGoalModal(true)} className="btn-primary">Set New Goal</button>
+          <button onClick={() => { setFormError(null); setShowReviewModal(true); }} className="btn-secondary">Schedule Review</button>
+          <button onClick={() => { setFormError(null); setShowGoalModal(true); }} className="btn-primary">Set New Goal</button>
         </div>
       </div>
 
@@ -153,7 +154,7 @@ export function PerformancePageClient({ goals: initialGoals, reviews, teamData }
       </div>
 
       <div className="border-b border-gray-3 dark:border-dark-3 flex gap-6">
-        {TABS.map((tab) => (
+        {TABS.filter((tab) => canSeeTeam || !tab.teamOnly).map((tab) => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
@@ -164,6 +165,9 @@ export function PerformancePageClient({ goals: initialGoals, reviews, teamData }
             }`}
           >
             {tab.label}
+            {tab.id === "reviews" && reviewsToScore.length > 0 && (
+              <span className="badge-warning ml-1.5">{reviewsToScore.length} to score</span>
+            )}
           </button>
         ))}
       </div>
@@ -174,12 +178,18 @@ export function PerformancePageClient({ goals: initialGoals, reviews, teamData }
           <GoalsList goals={goals} setToast={setToast} />
         </div>
       )}
-      {activeTab === "reviews" && <ReviewsTab reviews={reviews} />}
-      {activeTab === "team" && <TeamTab teamData={teamData} />}
-      {activeTab === "analytics" && <AnalyticsTab teamData={teamData} />}
+      {activeTab === "reviews" && (
+        <div>
+          <ReviewsToScore reviews={reviewsToScore} setToast={setToast} />
+          <ReviewsTab reviews={reviews} canSeeAll={canSeeTeam} />
+        </div>
+      )}
+      {activeTab === "team" && <TeamTab teamData={teamData} isManager={isManager} />}
+      {activeTab === "analytics" && <AnalyticsTab teamData={teamData} isManager={isManager} />}
 
       {showReviewModal && (
         <ScheduleReviewModal
+          error={formError}
           onClose={() => setShowReviewModal(false)}
           isPending={isPending}
           onSubmit={handleScheduleReviewSubmit}
@@ -187,38 +197,12 @@ export function PerformancePageClient({ goals: initialGoals, reviews, teamData }
       )}
 
       {showGoalModal && (
-        <div className="modal-overlay">
-          <div className="modal-panel max-w-lg p-6">
-            <div className="mb-5 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-dark dark:text-white">Set New Goal</h2>
-              <button onClick={() => setShowGoalModal(false)} className="flex size-8 items-center justify-center rounded-lg text-dark-5 hover:bg-gray-2 dark:text-dark-6 dark:hover:bg-dark-3">
-                <svg className="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-            <form onSubmit={handleCreateGoal} className="space-y-4">
-              <div>
-                <label htmlFor="goal-title" className="label-field">Goal Title <span className="text-rose-500">*</span></label>
-                <input id="goal-title" name="title" type="text" required placeholder="Enter goal title" className="input-field" />
-              </div>
-              <div>
-                <label htmlFor="goal-due-date" className="label-field">Target Date</label>
-                <input id="goal-due-date" name="dueDate" type="date" className="input-field" />
-              </div>
-              <div>
-                <label htmlFor="goal-description" className="label-field">Description</label>
-                <textarea id="goal-description" name="description" rows={2} placeholder="Describe the goal..." className="input-field resize-none" />
-              </div>
-              <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={() => setShowGoalModal(false)} className="btn-secondary">Cancel</button>
-                <button type="submit" disabled={isPending} className="btn-primary disabled:opacity-60">
-                  {isPending ? "Creating…" : "Create Goal"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <SetGoalModal
+          error={formError}
+          isPending={isPending}
+          onClose={() => setShowGoalModal(false)}
+          onSubmit={handleCreateGoal}
+        />
       )}
 
       <Toast message={toast} />

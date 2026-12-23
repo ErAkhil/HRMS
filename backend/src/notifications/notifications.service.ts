@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { approvableBy } from '../leave/leave-scope';
+import type { Prisma } from '@prisma/client';
+import { LeaveApprovalsService } from '../leave/leave-approvals.service';
+import { toDate, todayIn } from '../leave/leave-dates';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
@@ -15,12 +17,18 @@ export interface NotificationItem {
 
 @Injectable()
 export class NotificationsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private approvals: LeaveApprovalsService) {}
+
+  /** Admins may decide any request; everyone else those waiting on them, by chain or handover too. */
+  private async waitingFor(user: JwtPayload): Promise<Prisma.LeaveRequestWhereInput> {
+    if (user.role === 'HR_ADMIN' || user.role === 'SUPER_ADMIN') return {};
+    return { OR: await this.approvals.decidableBy(user, await this.approvals.handoversTo(user)) };
+  }
 
   async getNotifications(user: JwtPayload): Promise<NotificationItem[]> {
     const notifications: NotificationItem[] = [];
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const { timezone } = await this.prisma.organization.findUniqueOrThrow({ where: { id: user.orgId }, select: { timezone: true } });
+    const today = toDate(todayIn(timezone));
 
     const isManager =
       user.role === 'SUPER_ADMIN' ||
@@ -31,7 +39,7 @@ export class NotificationsService {
       await Promise.all([
         isManager
           ? this.prisma.leaveRequest.findMany({
-              where: { ...(approvableBy(user) ?? { id: '__none__' }), status: 'PENDING' },
+              where: { employee: { orgId: user.orgId }, status: 'PENDING', ...(await this.waitingFor(user)) },
               include: { employee: { select: { firstName: true, lastName: true } } },
               orderBy: { createdAt: 'desc' },
               take: 5,
@@ -108,7 +116,8 @@ export class NotificationsService {
         description: `${review.type} — ${review.period}`,
         time: this.relativeTime(review.createdAt),
         read: false,
-        href: '/performance/reviews',
+        // The reviews page is for managers and HR; anyone asked to score one does it on their own performance page.
+        href: user.role === 'EMPLOYEE' ? '/performance' : '/performance/reviews',
       });
     }
 

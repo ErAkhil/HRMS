@@ -18,7 +18,7 @@ export class DashboardController {
   }
 
   @Get('leadership')
-  @Roles('SUPER_ADMIN', 'HR_ADMIN', 'MANAGER')
+  @Roles('SUPER_ADMIN', 'HR_ADMIN')
   getLeadershipData(@CurrentUser() user: JwtPayload) {
     return this.dashboard.getLeadershipData(user);
   }

@@ -1,24 +1,28 @@
 import Link from "next/link";
-import { getLeaveRequests } from "@/lib/actions/leave";
+import { countLeaveAwaitingApproval } from "@/lib/actions/leave";
 import { getOrgReviews } from "@/lib/actions/performance";
+import { orElse } from "@/lib/or-else";
+import { requireAuth } from "@/lib/session";
 
 export async function EmployeesActionItems() {
+  const { role } = await requireAuth();
   const [pendingLeave, pendingReviews] = await Promise.all([
-    getLeaveRequests("PENDING", "approvals").catch(() => []),
-    getOrgReviews().catch(() => []),
+    countLeaveAwaitingApproval().catch(orElse(0)),
+    // Others are not allowed to list reviews and would be redirected away from this page.
+    role === "EMPLOYEE" ? [] : getOrgReviews().catch(orElse([])),
   ]);
 
   const pendingReviewCount = pendingReviews.filter((r) => r.status === "PENDING").length;
 
   const items = [
-    ...(pendingLeave.length > 0
+    ...(pendingLeave > 0
       ? [{
           icon: (
             <svg className="h-5 w-5 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
             </svg>
           ),
-          description: `${pendingLeave.length} leave request${pendingLeave.length !== 1 ? "s" : ""} awaiting approval`,
+          description: `${pendingLeave} leave request${pendingLeave !== 1 ? "s" : ""} awaiting approval`,
           badge: "Pending",
           badgeClass: "bg-amber-light text-amber-dark dark:bg-amber-dark/20 dark:text-amber",
           action: "Review",
@@ -46,7 +50,7 @@ export async function EmployeesActionItems() {
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-base font-semibold text-dark dark:text-white">HR Action Items</h2>
         <span className="rounded-full bg-rose-light px-2.5 py-0.5 text-xs font-medium text-rose-dark dark:bg-rose-dark/20 dark:text-rose">
-          {pendingLeave.length + pendingReviewCount} pending
+          {pendingLeave + pendingReviewCount} pending
         </span>
       </div>
       <div className="space-y-3">

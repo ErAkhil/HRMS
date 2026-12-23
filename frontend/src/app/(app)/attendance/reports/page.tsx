@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { getDeptAttendanceReport } from "@/lib/actions/attendance";
 import { hasPlanAccess, requireAuth } from "@/lib/session";
 import { PayrollExport } from "./_components/payroll-export";
+import { orElse } from "@/lib/or-else";
 
 export const metadata: Metadata = { title: "Attendance Reports" };
 
@@ -21,7 +22,7 @@ export default async function AttendanceReportsPage() {
   const user = await requireAuth();
   const canExport = (user.role === "HR_ADMIN" || user.role === "SUPER_ADMIN") && hasPlanAccess(user.plan, "PRO_PLUS");
   const now = new Date();
-  const rows = await getDeptAttendanceReport(now.getMonth() + 1, now.getFullYear()).catch(() => []);
+  const rows = await getDeptAttendanceReport(now.getMonth() + 1, now.getFullYear()).catch(orElse([]));
 
   const avgPresent = rows.length > 0
     ? Math.round(rows.reduce((s, r) => s + r.presentPct, 0) / rows.length * 10) / 10

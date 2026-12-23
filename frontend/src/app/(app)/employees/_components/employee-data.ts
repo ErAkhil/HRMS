@@ -1,7 +1,5 @@
 import type { SerializedEmployee } from "@/lib/actions/employees";
 
-export type EmployeeWithDept = SerializedEmployee;
-
 export interface EmployeeDisplay {
   id: string;
   name: string;
@@ -11,7 +9,7 @@ export interface EmployeeDisplay {
   avatar: string | null;
 }
 
-export function toEmployeeDisplay(e: EmployeeWithDept): EmployeeDisplay {
+export function toEmployeeDisplay(e: SerializedEmployee): EmployeeDisplay {
   return {
     id: e.id,
     name: `${e.firstName} ${e.lastName}`,

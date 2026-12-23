@@ -51,19 +51,16 @@ export function ProjectsPageClient({ projects }: Readonly<Props>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     startTransition(async () => {
-      try {
-        await createProject({
-          name: fd.get("name") as string,
-          description: (fd.get("description") as string) || undefined,
-          startDate: (fd.get("startDate") as string) || undefined,
-          dueDate: (fd.get("dueDate") as string) || undefined,
-        });
-        setShowModal(false);
-        setToast("Project created successfully!");
-        router.refresh();
-      } catch (err) {
-        setToast(err instanceof Error ? err.message : "Failed to create project");
-      }
+      const result = await createProject({
+        name: fd.get("name") as string,
+        description: (fd.get("description") as string) || undefined,
+        startDate: (fd.get("startDate") as string) || undefined,
+        dueDate: (fd.get("dueDate") as string) || undefined,
+      });
+      if (!result.ok) { setToast(result.error); return; }
+      setShowModal(false);
+      setToast("Project created successfully!");
+      router.refresh();
     });
   }
 

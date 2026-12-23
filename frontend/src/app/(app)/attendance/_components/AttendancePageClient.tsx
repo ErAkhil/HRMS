@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { AttendanceRecord, AttendanceStats, MyAttendanceDay } from "@/lib/actions/attendance";
@@ -14,7 +14,6 @@ import { AttendanceHeatmap } from "./AttendanceHeatmap";
 import { ClockActions, PunctualityFlags } from "@/components/attendance/clock-actions";
 import type { IdleDay } from "@/lib/actions/idle";
 import { IdleTodayCard } from "./IdleTodayCard";
-import { applyAttendanceStatusChange, attendanceStatusToBucket, type AttendanceStatusChangePayload } from "@/lib/attendance-live";
 
 interface Props {
   records: AttendanceRecord[];
@@ -26,31 +25,15 @@ interface Props {
   idle?: IdleDay | null;
 }
 
-export function AttendancePageClient({ records, myDay, stats: initialStats, heatmap, month, year, idle }: Readonly<Props>) {
+export function AttendancePageClient({ records, myDay, stats, heatmap, month, year, idle }: Readonly<Props>) {
   const router = useRouter();
   const { toast, setToast } = useToast();
-  const [stats, setStats] = useState<AttendanceStats>(initialStats);
+  const refresh = useCallback(() => router.refresh(), [router]);
 
-  const onCheckIn = useCallback((data: unknown) => {
-    const payload = (data ?? {}) as { status?: string };
-    const incomingStatus = payload.status && attendanceStatusToBucket[payload.status] ? payload.status : "PRESENT";
-    setStats((prev) => applyAttendanceStatusChange(prev, null, incomingStatus));
-    router.refresh();
-  }, [router]);
-
-  const onCheckOut = useCallback((_data: unknown) => {
-    router.refresh();
-  }, [router]);
-
-  const onStatusChanged = useCallback((data: unknown) => {
-    const payload = (data ?? {}) as AttendanceStatusChangePayload;
-    setStats((prev) => applyAttendanceStatusChange(prev, payload.previousStatus, payload.status));
-  }, []);
-
+  // A check-in also sends "attendance:status-changed", so listening to both would refresh twice.
   useSocket({
-    "attendance:checkin": onCheckIn,
-    "attendance:checkout": onCheckOut,
-    "attendance:status-changed": onStatusChanged,
+    "attendance:checkout": refresh,
+    "attendance:status-changed": refresh,
   });
 
   return (

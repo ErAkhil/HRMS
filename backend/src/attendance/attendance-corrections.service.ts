@@ -9,7 +9,8 @@ import { AttendanceNotifier } from './attendance-notifier.service';
 import { manageableEmployees } from './attendance-scope';
 import { DelegationService } from '../leave/delegation.service';
 import { checkInStatus, checkOutStatus, earlyBy, expectedDay, lateBy, overBreakBy, workedMinutes } from './attendance-status.logic';
-import { formatHHMM, minutesOfDay, parseHHMM, zonedInstant } from './attendance-time';
+import { formatHHMM, minutesFrom, minutesOfDay, parseHHMM, zonedInstant } from './attendance-time';
+import { correctionSpan } from './shift-day.logic';
 import type { CreateCorrectionDto } from './dto/correction.dto';
 
 const MAX_DAYS_BACK = 31;
@@ -93,24 +94,33 @@ export class AttendanceCorrectionsService {
     const inMin = parseHHMM(dto.checkIn);
     const outMin = parseHHMM(dto.checkOut);
     if (inMin === null || outMin === null) throw new BadRequestException('Times must be HH:MM');
-    if (outMin <= inMin) throw new BadRequestException('Clock-out must be after clock-in');
-    if (dto.breakMinutes >= outMin - inMin) throw new BadRequestException('The break must be shorter than the time between clock-in and clock-out');
-    const checkIn = zonedInstant(dto.date, inMin, ctx.timezone);
-    const checkOut = zonedInstant(dto.date, outMin, ctx.timezone);
+    const span = correctionSpan(await this.context.scheduleFor(employeeId, user.orgId), inMin, outMin);
+    if ('problem' in span) throw new BadRequestException(span.problem);
+    if (dto.breakMinutes >= span.end - span.start) throw new BadRequestException('The break must be shorter than the time between clock-in and clock-out');
+    const checkIn = zonedInstant(dto.date, span.start, ctx.timezone);
+    const checkOut = zonedInstant(dto.date, span.end, ctx.timezone);
     if (checkOut > new Date()) throw new BadRequestException("Clock-out can't be in the future");
 
-    const [employee, pending, record] = await Promise.all([
+    const date = toDate(dto.date);
+    const [employee, record, leave] = await Promise.all([
       this.prisma.employee.findUniqueOrThrow({ where: { id: employeeId }, select: { startDate: true } }),
-      this.prisma.attendanceCorrection.count({ where: { employeeId, date: toDate(dto.date), status: 'PENDING' } }),
-      this.prisma.attendanceRecord.findUnique({ where: { employeeId_date: { employeeId, date: toDate(dto.date) } }, select: { checkIn: true, checkOut: true } }),
+      this.prisma.attendanceRecord.findUnique({ where: { employeeId_date: { employeeId, date } }, select: { checkIn: true, checkOut: true } }),
+      this.context.approvedLeaveOn(employeeId, dto.date),
     ]);
     if (dto.date < toKey(employee.startDate)) throw new BadRequestException('That day is before your start date');
-    if (pending) throw new ConflictException('You already have a pending correction for this day');
+    if (leave.fullDayOff) throw new ConflictException('You are on approved leave that day. Cancel the leave first if you worked.');
     if (record?.checkIn && !record.checkOut) throw new ConflictException('Clock out first, then request a correction');
 
-    const created = await this.prisma.attendanceCorrection.create({
-      data: { orgId: user.orgId, employeeId, date: toDate(dto.date), checkIn, checkOut, breakMinutes: dto.breakMinutes, reason: dto.reason.trim() },
-      include: { employee: EMPLOYEE },
+    const created = await this.prisma.$transaction(async (tx) => {
+      // Two requests sent at once would both find nothing pending.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`correction:${employeeId}:${dto.date}`}))`;
+      if (await tx.attendanceCorrection.count({ where: { employeeId, date, status: 'PENDING' } })) {
+        throw new ConflictException('You already have a pending correction for this day');
+      }
+      return tx.attendanceCorrection.create({
+        data: { orgId: user.orgId, employeeId, date, checkIn, checkOut, breakMinutes: dto.breakMinutes, reason: dto.reason.trim() },
+        include: { employee: EMPLOYEE },
+      });
     });
     const out = this.view(created, ctx.timezone);
     void this.notifier.correctionRequested({ employeeId, date: out.date, checkIn: out.checkIn, checkOut: out.checkOut, reason: out.reason });
@@ -141,16 +151,24 @@ export class AttendanceCorrectionsService {
       if (record?.checkIn && !record.checkOut) throw new ConflictException('The employee is still clocked in that day');
     }
 
-    const { count } = await this.prisma.attendanceCorrection.updateMany({
-      where: { id, status: 'PENDING' },
-      data: { status: approve ? 'APPROVED' : 'REJECTED', decidedBy: user.sub, decidedAt: new Date(), decisionNote: note?.trim() || null },
-    });
-    if (!count) throw new ConflictException('This correction has already been decided');
+    const corrected = approve ? await this.correctedDay(ctx, c.employeeId, day, c.checkIn, c.checkOut, c.breakMinutes) : null;
 
-    if (approve) {
-      await this.apply(ctx, c.employeeId, day, c.checkIn, c.checkOut, c.breakMinutes);
-      await this.compOffs.syncDay(ctx, c.employeeId, day);
-    }
+    // An approval that fails half way must stay pending, or nobody could approve it again.
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.attendanceCorrection.updateMany({
+        where: { id, status: 'PENDING' },
+        data: { status: approve ? 'APPROVED' : 'REJECTED', decidedBy: user.sub, decidedAt: new Date(), decisionNote: note?.trim() || null },
+      });
+      if (!count) throw new ConflictException('This correction has already been decided');
+      if (!corrected) return;
+      await tx.idlePeriod.deleteMany({ where: { employeeId: c.employeeId, date: c.date } });
+      await tx.attendanceRecord.upsert({
+        where: { employeeId_date: { employeeId: c.employeeId, date: c.date } },
+        create: { employeeId: c.employeeId, date: c.date, ...corrected },
+        update: corrected,
+      });
+      await this.compOffs.syncDay(ctx, c.employeeId, day, tx);
+    });
 
     const decider = user.employeeId
       ? await this.prisma.employee.findUnique({ where: { id: user.employeeId }, select: { firstName: true, lastName: true } })
@@ -164,15 +182,17 @@ export class AttendanceCorrectionsService {
     return { success: true };
   }
 
-  private async apply(ctx: Awaited<ReturnType<AttendanceContextService['forOrg']>>, employeeId: string, day: string, checkIn: Date, checkOut: Date, breakMinutes: number) {
+  /** What the attendance record holds once the correction is approved. */
+  private async correctedDay(ctx: Awaited<ReturnType<AttendanceContextService['forOrg']>>, employeeId: string, day: string, checkIn: Date, checkOut: Date, breakMinutes: number) {
     const [schedule, leave, working] = await Promise.all([
       this.context.scheduleFor(employeeId, ctx.orgId),
       this.context.approvedLeaveOn(employeeId, day),
       this.context.isWorkingDay(ctx, day),
     ]);
+    if (leave.fullDayOff) throw new ConflictException('This day is approved leave. Reject the correction, or have the leave cancelled first.');
     const expected = expectedDay(schedule, leave.halfOff);
-    const late = working ? lateBy(minutesOfDay(checkIn, ctx.timezone), expected, schedule.lateGraceMinutes) : 0;
-    const early = working ? earlyBy(minutesOfDay(checkOut, ctx.timezone), expected, schedule.earlyGraceMinutes, false) : 0;
+    const late = working ? lateBy(minutesFrom(day, checkIn, ctx.timezone), expected, schedule.lateGraceMinutes) : 0;
+    const early = working ? earlyBy(minutesFrom(day, checkOut, ctx.timezone), expected, schedule.earlyGraceMinutes, false) : 0;
     const overBreak = working ? overBreakBy(breakMinutes, expected) : 0;
     const worked = workedMinutes(checkIn, checkOut, breakMinutes);
     const status = checkOutStatus({
@@ -181,7 +201,7 @@ export class AttendanceCorrectionsService {
       minHours: ctx.minHours,
       halfDayLeave: leave.halfOff !== null,
     });
-    const data = {
+    return {
       checkIn, checkOut, breakMinutes, breakStartedAt: null, status,
       hoursWorked: Math.round((worked / 60) * 100) / 100,
       lateMinutes: late || null, earlyMinutes: early || null, overBreakMinutes: overBreak || null,
@@ -189,13 +209,5 @@ export class AttendanceCorrectionsService {
       // The approved times and break replace the whole day, so idle answered against the old times no longer applies.
       idleMinutes: 0,
     };
-    await this.prisma.$transaction([
-      this.prisma.idlePeriod.deleteMany({ where: { employeeId, date: toDate(day) } }),
-      this.prisma.attendanceRecord.upsert({
-        where: { employeeId_date: { employeeId, date: toDate(day) } },
-        create: { employeeId, date: toDate(day), ...data },
-        update: data,
-      }),
-    ]);
   }
 }

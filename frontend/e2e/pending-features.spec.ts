@@ -68,7 +68,12 @@ test.describe("contact inquiry and upgrade support link", () => {
     await page.locator('input[name="email"]').fill("e2e.contact@example.com");
     await page.locator('input[name="company"]').fill("E2E Org");
     await page.locator('textarea[name="message"]').fill("E2E verification inquiry from Playwright test.");
+    const answer = page.waitForResponse((r) => r.url().endsWith("/api/contact") && r.request().method() === "POST");
     await page.getByRole("button", { name: /send message/i }).click();
+    // The page alone is no proof: a redirect to the sign-in page once counted as sent.
+    const res = await answer;
+    expect(res.status()).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
     await expect(page.getByRole("heading", { name: /message sent!/i })).toBeVisible({ timeout: 15_000 });
     expect(problems).toEqual([]);
   });

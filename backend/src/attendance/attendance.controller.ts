@@ -85,7 +85,7 @@ export class AttendanceController {
   @Patch('status')
   @Roles('HR_ADMIN', 'SUPER_ADMIN', 'MANAGER')
   updateStatus(@Body() dto: UpdateAttendanceStatusDto, @CurrentUser() user: JwtPayload) {
-    return this.attendance.updateStatus(dto.employeeId, dto.date, dto.status, user.orgId);
+    return this.attendance.updateStatus(dto.employeeId, dto.date, dto.status, user);
   }
 
   /** Runs the day-end job for this org now: closes forgotten sessions and settles past days. */

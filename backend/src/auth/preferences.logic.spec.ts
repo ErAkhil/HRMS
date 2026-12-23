@@ -1,4 +1,4 @@
-import { DEFAULT_PREFERENCES, resolvePreferences } from './preferences.logic';
+import { DEFAULT_PREFERENCES, preferencesToStore, resolvePreferences } from './preferences.logic';
 
 describe('preferences.logic', () => {
   it('returns defaults when stored preferences are null or malformed', () => {
@@ -33,5 +33,12 @@ describe('preferences.logic', () => {
         allowHrAnalytics: true,
       },
     });
+  });
+
+  it('keeps keys that other features store in the same column', () => {
+    const stored = { setupDismissed: true, emailDigest: 'weekly' };
+    const next = resolvePreferences(stored, { emailDigest: 'none' });
+    expect(preferencesToStore(stored, next)).toEqual({ ...DEFAULT_PREFERENCES, emailDigest: 'none', setupDismissed: true });
+    expect(preferencesToStore(null, next)).toEqual(next);
   });
 });

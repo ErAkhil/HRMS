@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { requireRole } from "@/lib/session";
 import { api } from "@/lib/api-client";
 import { toActionError } from "./utils";
@@ -36,6 +37,7 @@ export async function sendTestEmail(): Promise<TestEmailResult> {
     revalidatePath("/admin/emails");
     return { ok: true };
   } catch (err) {
+    unstable_rethrow(err);
     return { ok: false, error: err instanceof Error ? err.message : "Could not send the test email" };
   }
 }

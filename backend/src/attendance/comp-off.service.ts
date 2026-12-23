@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { addDays, toDate, toKey, type DayKey } from '../leave/leave-dates';
@@ -16,13 +17,13 @@ export class CompOffService {
   ) {}
 
   /** Re-derives one person's credit for one day from their attendance. Revoked credits stay revoked. */
-  async syncDay(ctx: AttendanceOrgContext, employeeId: string, day: DayKey) {
+  async syncDay(ctx: AttendanceOrgContext, employeeId: string, day: DayKey, db: Prisma.TransactionClient = this.prisma) {
     if (!ctx.advanced) return;
     const date = toDate(day);
     const [existing, record, working] = await Promise.all([
-      this.prisma.compOff.findUnique({ where: { employeeId_date: { employeeId, date } } }),
-      this.prisma.attendanceRecord.findUnique({ where: { employeeId_date: { employeeId, date } }, select: { checkOut: true, hoursWorked: true, autoClockedOut: true } }),
-      this.context.isWorkingDay(ctx, day),
+      db.compOff.findUnique({ where: { employeeId_date: { employeeId, date } } }),
+      db.attendanceRecord.findUnique({ where: { employeeId_date: { employeeId, date } }, select: { checkOut: true, hoursWorked: true, autoClockedOut: true } }),
+      this.context.isWorkingDay(ctx, day, db),
     ]);
     if (existing?.revoked) return;
 
@@ -30,11 +31,11 @@ export class CompOffService {
     const worked = record?.checkOut && !record.autoClockedOut ? Math.round(Number(record.hoursWorked ?? 0) * 60) : 0;
     const days = working ? 0 : compOffDaysFor(worked, ctx.compOff.fullDayMinutes, ctx.compOff.halfDayMinutes);
     if (!days) {
-      if (existing) await this.prisma.compOff.delete({ where: { id: existing.id } });
+      if (existing) await db.compOff.delete({ where: { id: existing.id } });
       return;
     }
     const expiresOn = ctx.compOff.validDays > 0 ? toDate(addDays(day, ctx.compOff.validDays)) : null;
-    await this.prisma.compOff.upsert({
+    await db.compOff.upsert({
       where: { employeeId_date: { employeeId, date } },
       create: { orgId: ctx.orgId, employeeId, date, days, workedMinutes: worked, expiresOn },
       update: { days, workedMinutes: worked, expiresOn },

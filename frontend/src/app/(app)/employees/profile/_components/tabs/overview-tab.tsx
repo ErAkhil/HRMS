@@ -13,7 +13,7 @@ const LEAVE_BAR_COLORS: Record<string, string> = {
 
 interface Props {
   employee: EmployeeProfile;
-  onGoToPerformance: () => void;
+  onGoToPerformance?: () => void;
   onGoToLeave: () => void;
 }
 
@@ -77,9 +77,11 @@ export function OverviewTab({ employee, onGoToPerformance, onGoToLeave }: Readon
                   </div>
                 ))}
               </div>
-              <button onClick={onGoToPerformance} className="mt-3 text-xs font-medium text-primary-600 hover:underline dark:text-primary-400">
-                View Performance &rarr;
-              </button>
+              {onGoToPerformance && (
+                <button onClick={onGoToPerformance} className="mt-3 text-xs font-medium text-primary-600 hover:underline dark:text-primary-400">
+                  View Performance &rarr;
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -116,7 +118,7 @@ export function OverviewTab({ employee, onGoToPerformance, onGoToLeave }: Readon
             <dl className="space-y-2 text-sm">
               {employee.salary != null && (
                 <div className="flex justify-between">
-                  <dt className="text-dark-5 dark:text-dark-6">Salary</dt>
+                  <dt className="text-dark-5 dark:text-dark-6">Annual salary</dt>
                   <dd className="font-semibold text-dark dark:text-white">₹{employee.salary.toLocaleString("en-IN")}</dd>
                 </div>
               )}

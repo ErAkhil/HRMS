@@ -13,7 +13,7 @@ If you do not agree to these Terms, do not use the Service.`,
     title: "2. Description of service",
     content: `Monja is a cloud-based Human Resource Management System (HRMS) that provides tools for employee management, payroll processing, attendance tracking, leave management, performance reviews, team collaboration, and AI-powered workforce insights.
 
-The Service is available on subscription plans (Basic, Pro, Pro Max) with features varying by plan. We reserve the right to modify, suspend, or discontinue any part of the Service at any time with reasonable notice.`,
+The Service is available on four plans (Basic, Pro, Pro+ and Pro Max) with features varying by plan, as listed on our pricing page. We reserve the right to modify, suspend, or discontinue any part of the Service at any time with reasonable notice.`,
   },
   {
     title: "3. Account registration",
@@ -28,13 +28,12 @@ Each organization account (workspace) is separate. You may not share credentials
   },
   {
     title: "4. Subscription and payment",
-    content: `Paid plans (Pro and Pro Max) are billed monthly or annually in advance. By subscribing:
+    content: `The Basic plan is free. Paid plans (Pro, Pro+ and Pro Max) are set up with our team by email until online billing is available; we will confirm the price and billing period in writing before you are charged.
 
-- You authorize us to charge your payment method on a recurring basis
 - All fees are exclusive of applicable taxes (including GST)
-- Fees are non-refundable except as required by law or as stated in our refund policy
-- You may cancel your subscription at any time; cancellation takes effect at the end of the current billing period
-- We reserve the right to change pricing with 30 days' notice
+- Fees are non-refundable except as required by law or as agreed in writing
+- You may cancel a paid plan at any time; it ends at the end of the period you have paid for
+- We will give 30 days' notice of any price change
 
 Failure to pay may result in suspension or termination of your account.`,
   },
@@ -82,7 +81,7 @@ We may terminate or suspend your account immediately if you breach these Terms o
   },
   {
     title: "10. Governing law",
-    content: `These Terms are governed by the laws of India, without regard to conflict of law principles. Any disputes shall be subject to the exclusive jurisdiction of courts in Bangalore, Karnataka, India.
+    content: `These Terms are governed by the laws of India, without regard to conflict of law principles. Any disputes shall be subject to the exclusive jurisdiction of the competent courts in India.
 
 For disputes valued at less than ₹10 lakhs, the parties agree to attempt resolution through mediation before pursuing litigation.`,
   },
@@ -96,8 +95,7 @@ For disputes valued at less than ₹10 lakhs, the parties agree to attempt resol
 
 Monja Technologies
 Legal Team
-Email: legal@monja.app
-Bangalore, Karnataka, India`,
+Email: legal@monja.app`,
   },
 ];
 
@@ -110,7 +108,7 @@ export default function TermsPage() {
           <p className="text-sm font-semibold uppercase tracking-wider text-primary-400 mb-3">Legal</p>
           <h1 className="text-4xl font-extrabold tracking-tight mb-4">Terms of Service</h1>
           <p className="text-slate-400">
-            Last updated: <span className="text-slate-300">May 1, 2026</span>
+            Last updated: <span className="text-slate-300">December 2026</span>
           </p>
           <p className="mt-4 text-slate-400 leading-relaxed">
             Please read these Terms of Service carefully before using Monja. They form a binding agreement between you and Monja Technologies.

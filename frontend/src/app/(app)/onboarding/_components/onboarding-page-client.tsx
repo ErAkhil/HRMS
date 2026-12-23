@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import Link from "next/link";
-import { createOnboarding, type OnboardingRecord } from "@/lib/actions/onboarding";
+import { createOnboarding, type ActiveEmployee, type OnboardingRecord } from "@/lib/actions/onboarding";
+import { NewOnboardingModal } from "./new-onboarding-modal";
 import { OnboardingChecklistModal } from "./onboarding-checklist-modal";
 
 type Stats = {
@@ -39,12 +40,25 @@ function getProgressColor(pct: number) {
   return "bg-rose-500";
 }
 
-export function OnboardingPageClient({ records: initialRecords, stats }: Readonly<{ records: OnboardingRecord[]; stats: Stats }>) {
+interface Props {
+  records: OnboardingRecord[];
+  stats: Stats;
+  availableEmployees: ActiveEmployee[];
+}
+
+function dueText(days: number) {
+  if (days < 0) return `${-days}d overdue`;
+  return days === 0 ? "Due today" : `${days}d remaining`;
+}
+
+export function OnboardingPageClient({ records: initialRecords, stats, availableEmployees }: Readonly<Props>) {
   const [records, setRecords] = useState(initialRecords);
   const [showModal, setShowModal] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [activeRecordId, setActiveRecordId] = useState<string | null>(null);
   const { toast, setToast } = useToast();
   const router = useRouter();
+  const [isPending, startTransition] = useTransition();
 
   useEffect(() => {
     setRecords(initialRecords);
@@ -68,27 +82,29 @@ export function OnboardingPageClient({ records: initialRecords, stats }: Readonl
     router.refresh();
   }
 
-  const [form, setForm] = useState({
-    employeeId: "",
-    startDate: "",
-    dueDate: "",
-  });
+  function openForm() {
+    setFormError(null);
+    setShowModal(true);
+  }
 
-  async function handleSubmit(e: React.FormEvent) {
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    try {
-      await createOnboarding({
-        employeeId: form.employeeId,
-        startDate: form.startDate,
-        dueDate: form.dueDate || undefined,
+    const fd = new FormData(e.currentTarget);
+    setFormError(null);
+    startTransition(async () => {
+      const result = await createOnboarding({
+        employeeId: fd.get("employeeId") as string,
+        startDate: fd.get("startDate") as string,
+        dueDate: (fd.get("dueDate") as string) || undefined,
       });
+      if (!result.ok) {
+        setFormError(result.error);
+        return;
+      }
       setShowModal(false);
-      setForm({ employeeId: "", startDate: "", dueDate: "" });
       setToast("Onboarding started successfully!");
       router.refresh();
-    } catch (err) {
-      setToast(err instanceof Error ? err.message : "Failed to start onboarding.");
-    }
+    });
   }
 
   return (
@@ -109,7 +125,7 @@ export function OnboardingPageClient({ records: initialRecords, stats }: Readonl
             Offboarding
           </Link>
           <button
-            onClick={() => setShowModal(true)}
+            onClick={openForm}
             className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 flex items-center gap-2"
           >
             <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -173,7 +189,7 @@ export function OnboardingPageClient({ records: initialRecords, stats }: Readonl
         <div className="rounded-xl bg-white p-10 shadow-card dark:bg-dark-2 text-center">
           <p className="text-dark-5 dark:text-dark-6 mb-3">No active onboardings.</p>
           <button
-            onClick={() => setShowModal(true)}
+            onClick={openForm}
             className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700"
           >
             Start First Onboarding
@@ -218,7 +234,7 @@ export function OnboardingPageClient({ records: initialRecords, stats }: Readonl
                 <span>Started {ob.startDate}</span>
                 {ob.daysRemaining !== null && (
                   <span className={ob.daysRemaining <= 3 ? "text-rose-dark font-semibold" : "text-amber-dark"}>
-                    {ob.daysRemaining === 0 ? "Due today" : `${ob.daysRemaining}d remaining`}
+                    {dueText(ob.daysRemaining)}
                   </span>
                 )}
               </div>
@@ -243,80 +259,14 @@ export function OnboardingPageClient({ records: initialRecords, stats }: Readonl
         </div>
       )}
 
-      {/* New Onboarding Modal */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-modal dark:bg-dark-2">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-dark dark:text-white">Start New Onboarding</h2>
-              <button
-                onClick={() => setShowModal(false)}
-                className="flex size-8 items-center justify-center rounded-lg text-dark-5 hover:bg-gray-2 dark:text-dark-6 dark:hover:bg-dark-3"
-              >
-                <svg className="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label htmlFor="employee-id" className="block text-xs font-medium text-dark-5 dark:text-dark-6 mb-1">
-                  Employee ID <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  id="employee-id"
-                  type="text"
-                  required
-                  placeholder="Employee ID from the system"
-                  value={form.employeeId}
-                  onChange={(e) => setForm((p) => ({ ...p, employeeId: e.target.value }))}
-                  className="w-full rounded-lg border border-gray-3 bg-white px-3 py-2 text-sm text-dark outline-none focus:border-primary-600 dark:border-dark-3 dark:bg-dark-3 dark:text-white"
-                />
-                <p className="mt-1 text-xs text-dark-5 dark:text-dark-6">Find employee IDs on the Employees page.</p>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="start-date" className="block text-xs font-medium text-dark-5 dark:text-dark-6 mb-1">
-                    Start Date <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    id="start-date"
-                    type="date"
-                    required
-                    value={form.startDate}
-                    onChange={(e) => setForm((p) => ({ ...p, startDate: e.target.value }))}
-                    className="w-full rounded-lg border border-gray-3 bg-white px-3 py-2 text-sm text-dark outline-none focus:border-primary-600 dark:border-dark-3 dark:bg-dark-3 dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="due-date" className="block text-xs font-medium text-dark-5 dark:text-dark-6 mb-1">Due Date</label>
-                  <input
-                    id="due-date"
-                    type="date"
-                    value={form.dueDate}
-                    onChange={(e) => setForm((p) => ({ ...p, dueDate: e.target.value }))}
-                    className="w-full rounded-lg border border-gray-3 bg-white px-3 py-2 text-sm text-dark outline-none focus:border-primary-600 dark:border-dark-3 dark:bg-dark-3 dark:text-white"
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowModal(false)}
-                  className="rounded-lg border border-gray-3 px-4 py-2 text-sm font-medium text-dark hover:bg-gray-2 dark:border-dark-3 dark:text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700"
-                >
-                  Start Onboarding
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <NewOnboardingModal
+          employees={availableEmployees}
+          error={formError}
+          onClose={() => setShowModal(false)}
+          onSubmit={handleSubmit}
+          isPending={isPending}
+        />
       )}
 
       {activeRecord && (

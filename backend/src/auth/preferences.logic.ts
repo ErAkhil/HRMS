@@ -89,3 +89,8 @@ export function resolvePreferences(
     privacy: patch?.privacy ? mergePrivacy(basePrivacy, patch.privacy) : basePrivacy,
   };
 }
+
+/** What to store after a change: other features keep their own keys in the same column (e.g. setupDismissed). */
+export function preferencesToStore(stored: unknown, next: UserPreferences): Record<string, unknown> {
+  return { ...asRecord(stored), ...next };
+}

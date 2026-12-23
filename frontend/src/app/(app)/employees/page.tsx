@@ -1,48 +1,67 @@
 import Link from "next/link";
-import { getEmployees, getDepartments } from "@/lib/actions/employees";
+import { redirect, unstable_rethrow } from "next/navigation";
+import { getDepartments, getEmployeeOverview, getEmployees, type EmployeeFilters } from "@/lib/actions/employees";
+import { lastPageOf, pageParam } from "@/lib/paging";
+import { requireAuth } from "@/lib/session";
 import { EmployeeDirectory } from "./_components/employee-directory";
+import { employeeListHref } from "./_components/employee-list-href";
 import { EmployeesKpiRow } from "./_components/employees-kpi-row";
 import { EmployeesDeptBreakdown } from "./_components/employees-dept-breakdown";
 import { EmployeesRecentJoiners } from "./_components/employees-recent-joiners";
 import { EmployeesActionItems } from "./_components/employees-action-items";
 import { DEPT_COLORS, deptBadgeColor, employmentTypes } from "./_data/employees-data";
 
-export default async function EmployeesPage() {
-  let employees: Awaited<ReturnType<typeof getEmployees>> = [];
-  let departments: Awaited<ReturnType<typeof getDepartments>> = [];
+const RECENT_JOINERS = 6;
 
-  try {
-    [employees, departments] = await Promise.all([getEmployees(), getDepartments()]);
-  } catch {
-    // Return empty arrays on error — page still renders
-  }
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-  const totalEmployees = employees.length;
-  const activeEmployees = employees.filter((e) => e.isActive).length;
+const one = (v: string | string[] | undefined) => (typeof v === "string" ? v.trim() : "");
 
-  const newJoiners = [...employees]
-    .sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime())
-    .slice(0, 6);
+async function load(sp: Awaited<SearchParams>) {
+  const departments = await getDepartments();
+  const filters: EmployeeFilters = {
+    page: pageParam(sp.page),
+    search: one(sp.search).slice(0, 100) || undefined,
+    departmentId: departments.find((d) => d.id === sp.dept || d.name === sp.dept)?.id,
+    sort: sp.sort === "newest" ? "newest" : undefined,
+  };
+  const [employees, overview, newest] = await Promise.all([
+    getEmployees(filters),
+    getEmployeeOverview(),
+    getEmployees({ sort: "newest", pageSize: RECENT_JOINERS }),
+  ]);
+  return { departments, filters, employees, overview, newJoiners: newest.items };
+}
 
-  const deptMap = new Map<string, number>();
-  for (const emp of employees) {
-    const name = emp.department?.name ?? "Other";
-    deptMap.set(name, (deptMap.get(name) ?? 0) + 1);
-  }
-  const deptBreakdown = Array.from(deptMap.entries())
-    .map(([name, count], i) => ({ name, count, color: DEPT_COLORS[i % DEPT_COLORS.length] }))
-    .sort((a, b) => b.count - a.count);
+const NOTHING: Awaited<ReturnType<typeof load>> = {
+  departments: [],
+  filters: {},
+  employees: { items: [], total: 0, page: 1, pageSize: 25 },
+  overview: { total: 0, departments: [], employmentTypes: [] },
+  newJoiners: [],
+};
 
-  const etMap = new Map<string, number>();
-  for (const emp of employees) {
-    const t = emp.employmentType ?? "Full-time";
-    etMap.set(t, (etMap.get(t) ?? 0) + 1);
-  }
-  const etBreakdown = employmentTypes.map((et) => ({
-    ...et,
-    count: etMap.get(et.label) ?? 0,
-    pct: totalEmployees > 0 ? Math.round(((etMap.get(et.label) ?? 0) / totalEmployees) * 100) : 0,
+export default async function EmployeesPage({ searchParams }: Readonly<{ searchParams: SearchParams }>) {
+  const user = await requireAuth();
+  const { departments, filters, employees, overview, newJoiners } = await load(await searchParams).catch((err: unknown) => {
+    unstable_rethrow(err);
+    // Return empty lists on error — page still renders
+    return NOTHING;
+  });
+
+  const lastPage = lastPageOf(employees);
+  if (employees.page > lastPage) redirect(employeeListHref({ ...filters, page: lastPage }));
+
+  const totalEmployees = overview.total;
+  const deptBreakdown = overview.departments.map(({ name, count }, i) => ({
+    name: name ?? "Other",
+    count,
+    color: DEPT_COLORS[i % DEPT_COLORS.length],
   }));
+  const etBreakdown = employmentTypes.map((et) => {
+    const count = overview.employmentTypes.find((t) => t.name === et.label)?.count ?? 0;
+    return { ...et, count, pct: totalEmployees > 0 ? Math.round((count / totalEmployees) * 100) : 0 };
+  });
 
   return (
     <div className="space-y-6 p-4 md:p-6">
@@ -60,7 +79,7 @@ export default async function EmployeesPage() {
 
       <EmployeesKpiRow
         totalEmployees={totalEmployees}
-        activeEmployees={activeEmployees}
+        activeEmployees={totalEmployees}
         deptCount={deptBreakdown.length}
       />
 
@@ -82,7 +101,7 @@ export default async function EmployeesPage() {
             <p className="mt-0.5 text-sm text-dark-5 dark:text-dark-6">Search, filter, and manage your full workforce</p>
           </div>
         </div>
-        <EmployeeDirectory employees={employees} departments={departments} totalCount={totalEmployees} />
+        <EmployeeDirectory data={employees} filters={filters} departments={departments} totalCount={totalEmployees} canImport={user.role === "HR_ADMIN" || user.role === "SUPER_ADMIN"} />
       </div>
     </div>
   );

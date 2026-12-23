@@ -1,14 +1,15 @@
 import { auth } from "@/auth";
 import { getPayrollRuns, getLatestRunPayslips } from "@/lib/actions/payroll";
 import { PayrollPageClient } from "./_components/PayrollPageClient";
+import { orElse } from "@/lib/or-else";
 
 export default async function PayrollPage() {
   const session = await auth();
   const isAdmin = ["SUPER_ADMIN", "HR_ADMIN"].includes(session?.user?.role ?? "");
 
   const [payrollRuns, payslipRows] = await Promise.all([
-    isAdmin ? getPayrollRuns().catch(() => []) : Promise.resolve([]),
-    isAdmin ? getLatestRunPayslips().catch(() => []) : Promise.resolve([]),
+    isAdmin ? getPayrollRuns().catch(orElse([])) : Promise.resolve([]),
+    isAdmin ? getLatestRunPayslips().catch(orElse([])) : Promise.resolve([]),
   ]);
 
   const latest = payrollRuns[0];

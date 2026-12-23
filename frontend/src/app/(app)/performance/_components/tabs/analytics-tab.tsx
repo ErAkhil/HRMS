@@ -3,9 +3,11 @@ import type { TeamPerformanceSummary } from "@/lib/actions/performance";
 
 interface Props {
   teamData: TeamPerformanceSummary | null;
+  /** Managers get company-wide averages but names and scores only for their direct reports. */
+  isManager: boolean;
 }
 
-export function AnalyticsTab({ teamData }: Readonly<Props>) {
+export function AnalyticsTab({ teamData, isManager }: Readonly<Props>) {
   if (!teamData) {
     return (
       <div className="card-p py-10 text-center">
@@ -16,11 +18,14 @@ export function AnalyticsTab({ teamData }: Readonly<Props>) {
 
   const maxDistCount = Math.max(...teamData.distribution.map((d) => d.count), 1);
 
+  const scoredCount = teamData.distribution.reduce((sum, d) => sum + d.count, 0);
+  const goalsLabel = isManager ? "Team Goals On Track" : "On-Track Goals";
+
   const metrics = [
-    { label: "Team Avg Score", value: teamData.avgScore > 0 ? String(teamData.avgScore) : "—", sub: `${teamData.topPerformers.length} scored`, color: "text-primary-600" },
-    { label: "On-Track Goals", value: `${teamData.onTrackGoals}/${teamData.totalGoals}`, sub: teamData.totalGoals > 0 ? `${Math.round((teamData.onTrackGoals / teamData.totalGoals) * 100)}% on track` : "No goals yet", color: "text-emerald-600" },
+    { label: isManager ? "Company Avg Score" : "Team Avg Score", value: teamData.avgScore > 0 ? String(teamData.avgScore) : "—", sub: isManager ? "whole company" : `${scoredCount} scored`, color: "text-primary-600" },
+    { label: goalsLabel, value: `${teamData.onTrackGoals}/${teamData.openGoals}`, sub: teamData.openGoals > 0 ? `${Math.round((teamData.onTrackGoals / teamData.openGoals) * 100)}% of open goals` : "No open goals", color: "text-emerald-600" },
     { label: "Reviews Done", value: String(teamData.completedReviews), sub: `of ${teamData.totalReviews} total`, color: "text-violet-600" },
-    { label: "Need Attention", value: String(teamData.attentionEmployees.length), sub: "score < 75", color: "text-amber-600" },
+    { label: "Need Attention", value: String(teamData.attentionCount), sub: isManager ? "in your team, score < 75" : "score < 75", color: "text-amber-600" },
   ];
 
   return (
@@ -43,7 +48,7 @@ export function AnalyticsTab({ teamData }: Readonly<Props>) {
       <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
         <div className="md:col-span-6">
           <div className="card-p">
-            <h3 className="mb-4 section-title">Score Distribution</h3>
+            <h3 className="mb-4 section-title">{isManager ? "Company Score Distribution" : "Score Distribution"}</h3>
             {teamData.distribution.every((d) => d.count === 0) ? (
               <p className="text-sm text-dark-5 dark:text-dark-6">No completed reviews to display.</p>
             ) : (
@@ -70,10 +75,10 @@ export function AnalyticsTab({ teamData }: Readonly<Props>) {
 
         <div className="md:col-span-6">
           <div className="card-p">
-            <h3 className="mb-4 section-title">Employees Needing Attention</h3>
+            <h3 className="mb-4 section-title">{isManager ? "Your Team Needing Attention" : "Employees Needing Attention"}</h3>
             <p className="mb-3 text-muted">Below 75 performance score</p>
             {teamData.attentionEmployees.length === 0 ? (
-              <p className="text-sm text-emerald-600 dark:text-emerald font-medium">All employees are performing well!</p>
+              <p className="text-sm text-emerald-600 dark:text-emerald font-medium">{isManager ? "All your direct reports are performing well!" : "All employees are performing well!"}</p>
             ) : (
               <div className="space-y-4">
                 {teamData.attentionEmployees.map((emp) => (

@@ -38,7 +38,7 @@ export default function RegisterUserPage() {
               <div>
                 <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">How employee access works</p>
                 <p className="mt-1 text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
-                  Your HR administrator needs to add you as an employee in Monja first. Once added, you&apos;ll receive login credentials via email. You can then sign in directly.
+                  Your HR administrator needs to add you as an employee in Monja first. They will create your account and share your login details with you. You can then sign in directly.
                 </p>
               </div>
             </div>

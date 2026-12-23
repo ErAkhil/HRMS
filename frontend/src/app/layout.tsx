@@ -9,6 +9,7 @@ import type { Metadata } from "next";
 import NextTopLoader from "nextjs-toploader";
 import type { PropsWithChildren } from "react";
 import { Providers } from "./providers";
+import { FormValidation } from "@/components/ui/form-validation";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -41,6 +42,7 @@ export default function RootLayout({ children }: PropsWithChildren) {
       <body suppressHydrationWarning>
         <Providers>
           <NextTopLoader color="#4F46E5" showSpinner={false} height={2} />
+          <FormValidation />
           {children}
         </Providers>
       </body>

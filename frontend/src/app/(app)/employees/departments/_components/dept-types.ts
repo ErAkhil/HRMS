@@ -1,20 +1,11 @@
-export type Employee = {
-  id: string;
-  firstName: string;
-  lastName: string;
-  title: string;
-  avatarUrl: string | null;
-  department: { name: string } | null;
-};
-
 export type FormState = {
   name: string;
   description: string;
   color: string;
-  headId: string;
+  head: { id: string; name: string } | null;
 };
 
-export const BLANK_FORM: FormState = { name: "", description: "", color: "#6366F1", headId: "" };
+export const BLANK_FORM: FormState = { name: "", description: "", color: "#6366F1", head: null };
 
 export const COLOR_SWATCHES = [
   { hex: "#6366F1", label: "Indigo" },

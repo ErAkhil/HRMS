@@ -1,4 +1,5 @@
 import { getAnalyticsData } from "@/lib/actions/reports";
+import { orElse } from "@/lib/or-else";
 
 export const metadata = { title: "Advanced Analytics" };
 
@@ -98,7 +99,7 @@ function DepartmentStatsCard({ deptStats }: Readonly<{ deptStats: DepartmentStat
 }
 
 export default async function AdvancedAnalyticsPage() {
-  const { hireAttrition, deptStats } = await getAnalyticsData().catch(() => EMPTY_ANALYTICS);
+  const { hireAttrition, deptStats } = await getAnalyticsData().catch(orElse(EMPTY_ANALYTICS));
 
   return (
     <div className="space-y-5">

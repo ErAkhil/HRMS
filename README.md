@@ -1,105 +1,389 @@
-# NextAdmin - Next.js Admin Dashboard Template and Components
+# Monja HRMS
 
-**NextAdmin** is a Free, open-source Next.js admin dashboard toolkit featuring 200+ UI components and templates that come with pre-built elements, components, pages, high-quality design, integrations, and much more to help you create powerful admin dashboards with ease.
+Multi-company HR system: employees, attendance, leave, payroll, performance, recruitment, onboarding and offboarding, chat, meetings, claims and learning.
 
+| Part | Folder | Built with | Port |
+|---|---|---|---|
+| Web app | `frontend/` | Next.js 16, NextAuth v5, Tailwind CSS | 3000 |
+| API and live events | `backend/` | NestJS 11, Prisma 7, Socket.IO | 3001 (`/api/v1`) |
+| Database | `docker-compose.dev.yml` | PostgreSQL 17 | 5433 |
 
-[![nextjs admin template](https://cdn.pimjo.com/nextadmin-2.png)](https://nextadmin.co/)
+The web app never talks to the database. Its server actions call the API, which checks sign-in, role, plan and company on every request.
 
+## Run it locally
 
-**NextAdmin** provides you with a diverse set of dashboard UI components, elements, examples and pages necessary for creating top-notch admin panels or dashboards with **powerful** features and integrations. Whether you are working on a complex web application or a basic website, **NextAdmin** has got you covered.
+You need Node.js 20.9 or later and Docker.
 
-### [✨ Visit Website](https://nextadmin.co/)
-### [🚀 Live Demo](https://demo.nextadmin.co/)
-### [📖 Docs](https://docs.nextadmin.co/)
+1. Copy `backend/.env.example` to `backend/.env` and `frontend/.env.example` to `frontend/.env`, then fill them in. For the local database, set both `DATABASE_URL` and `DIRECT_URL` to `postgresql://postgres:postgres@localhost:5433/hrms`.
+2. Start the database:
+   ```bash
+   docker compose -f docker-compose.dev.yml up -d
+   ```
+3. Start the API:
+   ```bash
+   cd backend
+   npm ci
+   npx prisma generate
+   npx prisma db push
+   npm run start:dev
+   ```
+4. In another terminal, start the web app:
+   ```bash
+   cd frontend
+   npm ci
+   npm run dev
+   ```
 
-By leveraging the latest features of **Next.js 14** and key functionalities like **server-side rendering (SSR)**, **static site generation (SSG)**, and seamless **API route integration**, **NextAdmin** ensures optimal performance. With the added benefits of **React 18 advancements** and **TypeScript** reliability, **NextAdmin** is the ultimate choice to kickstart your **Next.js** project efficiently.
+`npm run dev` compiles each page the first time you open it, so it feels slow. To judge real speed, use `npm run build` and then `npm start`.
 
-## Installation
+API docs are at http://localhost:3001/api/docs outside production.
 
-1. Download/fork/clone the repo and Once you're in the correct directory, it's time to install all the necessary dependencies. You can do this by typing the following command:
+### Demo data
 
+```bash
+cd backend
+npm run prisma:seed
 ```
-npm install
+
+**Warning:** seeding deletes everything in the database first. Check which database `backend/.env` points to before you run it.
+
+All demo passwords are `password123`.
+
+| Email | Role | Company |
+|---|---|---|
+| `admin@monja.com` | Super admin | Monja Technologies |
+| `james.williams@monja.com` | Manager | Monja Technologies |
+| `sarah.mitchell@monja.com` | Employee | Monja Technologies |
+| `admin@meridian.com` | HR admin | Meridian Health Systems |
+| `admin@apex.com` | HR admin | Apex Financial Group |
+
+Databases seeded before the rename use `@unikove.com` instead of `@monja.com`.
+
+**Five-company data.** `backend/prisma/seed-companies.ts` empties a database and loads five PRO_MAX companies with 10 people each: an admin, an HR admin, two managers, and three employees under each manager. It refuses to run unless `CONFIRM_WIPE` names the database:
+
+```bash
+cd backend
+CONFIRM_WIPE=hrms DATABASE_URL=<url> npx tsx prisma/seed-companies.ts
 ```
-If you're using **Yarn** as your package manager, the command will be:
 
+| Email | Role | Company |
+|---|---|---|
+| `akhil@monja.com` | Super admin (owner) | Monja Technologies |
+| `jyotika@infosys.com` | HR admin | Infosys |
+| `neha.kapoor@unikove.com` | HR admin | Unikove Technologies |
+
+Netsmartz LLP and IBM follow the same pattern. Everyone else's email is `first.last@<company domain>`.
+
+### AI assistant keys
+
+Put at least one key in `frontend/.env`, then restart the web app: `GEMINI_API_KEY`, `GROQ_API_KEY` or `ANTHROPIC_API_KEY`. If one provider fails, the assistant tries the next. `AI_PROVIDER` chooses which goes first. The company also needs the Pro Max plan.
+
+The assistant can submit a leave request when someone asks for one. It asks for missing dates first, and the request goes through the normal approval.
+
+## Updating an existing install
+
+Stop both servers first, because Windows locks files that are in use. Then:
+
+```bash
+cd backend
+npm ci
+npx prisma generate
+npx prisma db push
+npm run build
+cd ../frontend
+npm ci
 ```
-yarn install
+
+`prisma db push` adds two tables:
+
+| Table | Without it |
+|---|---|
+| `exit_checklists` | Offboarding pages and lifecycle reminders fail |
+| `job_locks` | Scheduled jobs (attendance day end, reminders, expired exits, activity log pruning) never run |
+
+Then put the same `INTERNAL_API_KEY` in `backend/.env` and `frontend/.env` (generate one with `openssl rand -base64 32`). Without it, sign-in limits count every visitor as one. See [Sign-in limits](#sign-in-limits).
+
+A hosted database such as Supabase needs the same `prisma db push`. Only run it there with the owner's approval.
+
+## Running on several servers
+
+One API server needs nothing new. To run several side by side, give them all the same Redis.
+
+| Setting | File | What it does |
+|---|---|---|
+| `REDIS_URL` | `backend/.env` | Shared Redis. Empty means one server |
+| `RUN_JOBS` | `backend/.env` | `false` on API servers when a separate worker runs the scheduled jobs. Default `true` |
+| `DATABASE_POOL_SIZE` | `backend/.env` | Database connections per API process. Default 20 |
+| `TRUST_PROXY` | `backend/.env` | Number of proxies in front of the API: 0 without one, 1 behind nginx |
+| `INTERNAL_API_KEY` | both `.env` files | Lets the web app pass on each visitor's address. Must be the same in both |
+| `API_REPLICAS` | Docker Compose | Number of API containers. Default 2 |
+| `API_INSTANCES` | PM2 | Number of API processes. Default 1 |
+
+**What Redis carries:** rate-limit counts, sign-outs and deactivations, plan changes, and chat and call events, so two people on different servers can still message and call each other.
+
+**Without Redis**, or while it is down, everything still works on one server. With several servers and no Redis:
+
+- Rate limits count on each server separately, so they are looser.
+- A sign-out or deactivation takes up to 30 seconds to stop requests on the other servers, and up to a minute to close their open live connections. A plan change takes up to a minute.
+- Chat and calls only reach people connected to the same server.
+
+`GET /api/v1/health` answers 503 when the database is unreachable, so a load balancer stops sending people there. When Redis is down it still answers, with `"status": "degraded"`. If Redis hangs instead of stopping, commands give up after half a second and limits are counted on each server for five seconds before trying again.
+
+**Scheduled jobs** run on one server at a time: each server's timer fires, but only the one that takes the job's row in `job_locks` does the work. If that server dies mid-job, its claim on the job runs out after two minutes and another server takes the next turn. Docker Compose and PM2 run a separate worker (`worker`, `unikove-worker`) with `RUN_JOBS=true` and set `RUN_JOBS=false` on the API servers. The worker gets no visitors.
+
+**nginx** finds the API containers when it starts. Restart nginx after changing `API_REPLICAS`.
+
+**No sticky sessions needed.** The browser connects for live events over WebSockets only, never long polling, so any API server can take any connection.
+
+**Database connections:** every API process and the worker opens up to `DATABASE_POOL_SIZE` connections. All of them together must stay under the database's limit. For example, 2 API containers and the worker at 20 each use up to 60. PostgreSQL allows 100 by default; hosted databases often allow fewer.
+
+## Deploying with Docker
+
+`docker-compose.yml` runs nginx, the web app, the API (`API_REPLICAS` copies), the worker and Redis. It has no database: use a hosted one or PostgreSQL on the server. Local development doesn't use this file.
+
+**1. Settings.** Copy `deploy.env.example` to `.env` in the project root and fill it in. Compose stops with a message if a required one is missing.
+
+| Setting | What it does |
+|---|---|
+| `DOMAIN` | Public host name, such as `hr.example.com`. Sets nginx, the certificate path, CORS, sign-in, email links and the browser's live-events address |
+| `DATABASE_URL` | The database as seen from a container. Never `localhost` or `127.0.0.1`. For PostgreSQL on the same server, use `host.docker.internal` and let it accept connections from the Docker network |
+| `DIRECT_URL` | Only if schema changes need another address (Supabase's direct port 5432). Default `DATABASE_URL` |
+| `API_REPLICAS` | Number of API containers. Default 2 |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Optional push key. Built into the web image |
+
+Fill in `backend/.env` and `frontend/.env` for the secrets (JWT, `INTERNAL_API_KEY`, `AUTH_SECRET`, SMTP, AI keys). Compose replaces their database, Redis and localhost addresses, so leave those as they are. `DOMAIN` and the push key are built into the web image: run `docker compose build web` after changing either.
+
+**2. Build and apply the database schema.** The schema is never applied by itself. Run this on the first deploy, and whenever an update changes `backend/prisma/schema.prisma`, before starting the new API:
+
+```bash
+docker compose build
+docker compose --profile tools run --rm migrate          # npx prisma db push
 ```
 
-2. Okay, you're almost there. Now all you need to do is start the development server. If you're using **npm**, the command is:
+It stops instead of deleting data. If it reports data loss, stop and decide by hand. Run it on a hosted database only with the owner's approval.
 
+**3. Certificate, first time only.** nginx won't start with HTTPS until the certificate exists, so start it on plain HTTP first. Point the domain's DNS at the server, then:
+
+```bash
+NGINX_SITE=acme-only.conf docker compose up -d           # everything, nginx on HTTP only
+docker run --rm -v /etc/letsencrypt:/etc/letsencrypt -v /var/www/certbot:/var/www/certbot \
+  certbot/certbot certonly --webroot -w /var/www/certbot -d hr.example.com --email you@example.com --agree-tos
+docker compose up -d --force-recreate nginx              # now with HTTPS (nginx/unikove.conf)
 ```
-npm run dev
+
+To renew, run the same `docker run` with `renew` in place of everything after `certbot/certbot` from cron (for example weekly), then `docker compose exec nginx nginx -s reload`. Behind Cloudflare or another proxy that handles HTTPS, change the certificate lines in `nginx/unikove.conf` instead.
+
+**4. Updates.**
+
+```bash
+git pull
+docker compose build
+docker compose --profile tools run --rm migrate          # only if the schema changed
+docker compose up -d
 ```
-And if you're using **Yarn**, it's:
 
+**5. Scaling.** Set `API_REPLICAS`, run `docker compose up -d`, then `docker compose restart nginx` so nginx finds the new containers. Keep the database connection limit in mind (see above).
+
+**PM2 instead of Docker:** put `DOMAIN=` in the root `.env` too, install `nginx/upstreams.local.conf` as `conf.d/upstreams.conf`, and fill in the domain with `envsubst` as described at the top of `nginx/unikove.conf` (start with `nginx/acme-only.conf` until the certificate exists). Then run `./scripts/deploy.sh schema` (first time and after schema changes) and `./scripts/deploy.sh`. Logs go to `logs/` in the project root.
+
+## Who can do what
+
+| Action | Employee | Manager | HR admin | Super admin |
+|---|---|---|---|---|
+| See other companies | No | No | No | Yes |
+| See and manage users and roles | No | No | Own company | Own company |
+| Create, delete or change the plan of a company | No | No | No | Every company |
+| Create or deactivate a super admin | No | No | No | Yes |
+| Offboard someone | No | Direct reports, except HR and super admins | Own company, except super admins | Own company |
+| Read review scores and comments on a profile | Own | Own, direct reports, and reviews they wrote | Own company | Own company |
+| See team performance and analytics | No | Company averages, plus names, scores and goals of direct reports only | Own company | Own company |
+| Change someone's attendance status | No | Direct reports, never their own | Own company | Own company |
+| See and approve claims | Own, can't approve | Own and direct reports | Own company | Own company |
+| See where someone clocked in | Own | Own and direct reports | Own company | Own company |
+| Set someone's manager | No | No | Own company | Own company |
+| Run payroll | No | No | Yes | Yes |
+| See tasks on the board and lists | Own (assigned or created) | Own and direct reports' | Own company | Own company |
+| See team workload | No | Direct reports | Own company | Own company |
+| Create projects | No | Yes | Yes | Yes |
+| Post, edit and close jobs | No | No | Own company | Own company |
+| Score a review | If assigned as reviewer | If assigned as reviewer | Own company | Own company |
+| Start onboarding, tick its tasks | No | Direct reports | Own company | Own company |
+| Tick exit tasks | No | Direct reports, except HR and super admins | Own company, except super admins | Own company |
+| See why a colleague is on leave | No, only "On leave" | Direct reports | Own company | Own company |
+
+Nobody can offboard or deactivate themselves, score their own review, or approve their own claim. People without a manager are reviewed by another HR admin, or a super admin if there is none.
+
+Starting onboarding again for someone who already finished it creates a new checklist and keeps the old one.
+
+**The owner account** is the super admin that signs in as `akhil@monja.com` (`admin@monja.com` or `admin@unikove.com` in older databases). Nobody can deactivate, demote or offboard it, reset its password, or delete its company. Only the owner can edit its profile. The rule is in `backend/src/auth/owner-account.ts`. It covers the app and API, not someone with direct database access.
+
+**Each company's data is its own.** Users, roles, logins, workflows and audit logs show only the viewer's own company, for super admins too, and the API refuses changes to anyone else's.
+
+**Super admins manage companies, not their people.** Organizations shows each company's name, plan, user count and created date, 25 to a page with search and filters. A super admin can create a company, change its plan or delete it. A company with no active HR admin is marked "Needs admin", and a super admin can assign one: a new person gets a one-time password, and someone already in that company is promoted. If the company has HR admins but none of them ever signed in, a super admin can send the invitation again or name someone else. That switches off the admins who never signed in, cancels their invitations and moves their reports. Once an active admin has signed in, the API refuses both.
+
+Deleting a company removes everything it owns, with no way back. Every super admin can do this to every company except the owner's, so give a customer's own admin the HR admin role instead.
+
+**Deactivating someone**, resetting their password or signing out everywhere ends their sessions and live chat connection straight away. Deactivating also records today, in the company's time zone, as their last working day, unless one is already set, and they can no longer head a department. Reactivating someone whose last working day is today or earlier cancels their exit; a later scheduled exit stays. Nobody can change their own role.
+
+**Private channels** are visible only to their creator and members. Any member can add a colleague.
+
+**Search** shows only what the person could open. Employees find their own tasks, leave, goals and meetings, and colleagues by name. Managers also find leave they may approve and their direct reports' goals. Jobs and candidates are for HR.
+
+**Calls** ring on every page and in every open tab; answering or declining in one stops the others. An unanswered call stops after 45 seconds. If one side loses the connection for more than about 6 seconds, the call ends for both.
+
+### Plans
+
+The API refuses features outside the company's plan. The limits match the sidebar menu.
+
+| Plan | Adds |
+|---|---|
+| Basic | Employees, attendance, leave, calendars |
+| Pro | Payroll, claims, tasks, performance |
+| Pro Plus | Recruitment, learning, reports, payroll and performance analytics |
+| Pro Max | Onboarding and offboarding, channels, direct messages, meetings, AI assistant |
+
+### Sign-in limits
+
+Each account can try to sign in 10 times a minute. One person reaching the limit doesn't block anyone else. Other requests are limited to 120 a minute per session.
+
+Limits by address use the visitor's real address. Every API call comes from the web server, so the web server passes the visitor's address in `x-client-ip` and proves it is the web server with `x-internal-key` (`INTERNAL_API_KEY`). The API ignores `x-client-ip` without the right key, and never trusts `x-forwarded-for`. Without the key, every visitor counts as the web server's address: 200 sign-ins a minute for everyone together.
+
+Set `TRUST_PROXY` to the number of proxies in front of the API (1 behind nginx), so calls that don't come through the web app are counted by the right address too.
+
+## Bringing a company on board
+
+**Sign-up needs a verified email.** `/register/company` asks for the company and admin details, then emails a 6-digit code. The code lasts 15 minutes; five wrong tries end the request, and a resend replaces the old code. `signup/start` also returns a random token that `signup/verify` and `signup/resend` need, so only the browser that started a sign-up can finish it. Every answer, also to a wrong code, is the same whether or not the address is free, and an address that already has an account gets a "sign in instead" email, so nobody can find out who has an account. `POST /auth/register-org` is gone (410).
+
+**New companies start with a 14-day Pro Max trial** (a `trialing` subscription). Three days before the end, its HR admins get a reminder. When it ends, an hourly job moves the company to Basic and emails them; nothing is deleted. A super admin who sets a plan during the trial ends the trial, and that plan stays. HR and super admins see the days left in a banner and on the upgrade page.
+
+**Every new company gets the same start**, whether it signs up or a super admin creates it: a General department, a #general channel, the admin's employee record, the chosen time zone and Monday to Friday work days. A super admin who creates a company doesn't type a password: the admin gets an emailed invitation.
+
+**Get started checklist.** HR and super admins see a checklist on the dashboard until it is done or dismissed: company profile, at least two departments, three employees, managers set, a leave policy saved, this year's holidays, and a teammate signed in. Every plan has it.
+
+**Managers.** HR and super admins set "Reports to" when adding or editing someone, or for up to 200 people at once (`PATCH /employees/manager`). The manager must be an active person in the same company, nobody can report to themselves, and changes that would make a loop are refused. Every change is in the audit log. Someone picked as a manager can approve leave and claims only if their role is Manager, HR admin or super admin; the picker warns when they are an Employee.
+
+**When a manager leaves**, from their profile, from Users & Roles, or by offboarding (including the nightly job for exits whose last day has passed), their active reports move in the same transaction. The profile and Users & Roles dialogs ask who they should report to. Otherwise the reports move to the leaver's own manager if that person is active in the same company, or are left without a manager. Every move is in the audit log.
+
+**Invitations.** In Users & Roles, HR sends an invitation to anyone who has never signed in, one at a time or "Invite everyone not yet signed in". The link works once and lasts 7 days, and resending replaces it. The person sets their own password and lands on the dashboard. Every plan has invitations. An invitation whose email could not be sent is reported as failed and its link is closed, so it can be sent again. Until SMTP is set up, emails are not sent: only their subject goes to the Email Log, and the API console prints the text.
+
+**CSV import.** `/employees/import` adds up to 2,000 new people (5 MB) at once for HR and super admins. Download the template, pick the file, and fix every error the preview lists; the import is all or nothing and never changes people who already exist. Columns: firstName and email (required), lastName, role (Employee, Manager or HR admin), title, department (missing ones are created), managerEmail (someone in the file or already in the company), joinDate (YYYY-MM-DD), annualSalary, phone. Imported people sign in through an invitation. A super admin may import into another company only while it has no active admin, and that is logged.
+
+**Seat limits** are soft. Basic includes 10 active employees, Pro 100, Pro Plus 500, Pro Max unlimited. From 80% HR sees a warning; past the limit, adding is still allowed up to 10% more (at least 2), and after that new people are refused with a link to Upgrade. Nobody already in the company loses access, also after a downgrade.
+
+## Careers introductions
+
+There are no open roles, so `/careers/introduce` lets anyone introduce themselves. They get a thank-you email, the team gets the details at `CAREERS_INBOX` (if set), and super admins review them under Talent introductions: status, private note, or delete permanently (the audit log keeps only a masked name and email). Limits: 3 a day per email and 5 an hour per address; a repeat from the same email within 30 days is not stored again.
+
+## How attendance works
+
+- Someone marked absent can still clock in. Their status becomes present or late.
+- A work schedule that ends before it starts is an overnight shift, up to 16 hours. All of it counts on the day it starts.
+- Clocking out of an overnight shift works until 4 hours after it ends. After that it closes automatically at the scheduled end time.
+- Day shifts left open close automatically at 11:59 PM.
+- The morning, evening and night roster is only a plan. Clocking in follows the person's work schedule.
+- After one approved half day of leave, the person still clocks in for the other half. Two approved halves are a full day of leave. While a half is waiting for approval, the day stays blank.
+- A correction can't be requested or approved for a day of approved leave. An approved one replaces the whole day.
+- Changing the work days counts current and future leave again; leave that is over keeps its count. Adding or removing a holiday recounts the leave that covers that day.
+- "Today" on dashboards, tasks, meetings and the roster is the company's day. A manager's dashboard covers direct reports only.
+- A task is overdue from the day after its due date.
+- Team Workload on the tasks page lists the 8 people with the most tasks and says how many more have tasks and how many have none.
+- Task counts on dashboards (pending, done, overdue) cover the person's own tasks; HR and super admins see the whole company. Pending means not done. An account with no employee record, other than HR, sees zeros.
+
+## How payroll works
+
+Salaries are stored as **annual gross**. The calculation is in `backend/src/payroll/payroll.logic.ts`.
+
+- Gross pay for a full month is one twelfth of the annual salary.
+- Gross is split into basic, HRA (40% of basic) and allowances (10% of basic).
+- Joiners and leavers are paid for the working days they were employed. Working days follow the company's work week and holidays.
+- Approved unpaid leave appears under "Other deductions".
+- Tax is 10% of gross after unpaid leave. PF is 12% of basic after unpaid leave.
+- Someone deactivated without a planned exit is paid up to that day. People deactivated before 23 December 2026 may have no last day, and a run leaves them out: check them first.
+- Payroll runs once per month and can't be run for a month that hasn't started in the company's time zone. A failed run saves nothing.
+
+Example: 180,000 a year gives 15,000 gross and 12,300 net for a full month.
+
+**Limits to know about:**
+
+- Tax and PF are flat rates, not real tax rules.
+- Absences are not deducted. The monthly attendance export lists them.
+- Unpaid leave approved after a run isn't picked up, and a run can't be redone.
+- Runs processed before December 2026 treated the annual salary as monthly pay, so their amounts are far too high.
+
+## Long lists
+
+Every long list loads one page at a time: 25 rows by default, at most 100 (`pageSize`). Search and filters run in the database. The web pages keep the page and filters in the address, go back to page 1 when a filter changes, and move to the last page when the page asked for is past the end. Totals and counts come from the whole list, never from the page shown.
+
+| Endpoint | Filters | Also returns |
+|---|---|---|
+| `GET /employees` | `search`, `departmentId`, `sort` (`name`, `newest`) | Totals from `GET /employees/overview` |
+| `GET /leave/requests` | `scope` (`mine`, `approvals`), `status`, `view` (`open`, `history`), `leaveType`, `search` | `pending`; totals from `GET /leave/summary` |
+| `GET /reimbursements` | `status`, `category`, `search` | `summary`: pending and approved counts and amounts, and the total |
+| `GET /recruitment/candidates` | `jobId`, `stage`, `search` | `stageCounts`; the pipeline from `GET /recruitment/board` |
+| `GET /meetings` | `when` (`upcoming`, `live`, `past`) | `counts`; `GET /meetings/count?from=&to=` |
+| `GET /admin/users` | `role`, `search` | `userCount` |
+| `GET /organizations` (super admins) | `search`, `plan`, `needsAdmin` | `planCounts`, `needsAdminCount`. Always 25 a page |
+
+Each answers `{ items, total, page, pageSize }` plus the extras above. Channel and direct messages load the newest first, and older ones on request.
+
+## Checks
+
+```bash
+cd backend && npm run lint && npm run typecheck && npm test
+cd frontend && npm run lint && npm run typecheck && npm run build
 ```
-yarn dev
+
+To run the app and all browser tests on a throwaway copy of the local database, without touching your data or dev servers:
+
+```bash
+bash scripts/test-copy.sh up --web
+bash scripts/test-copy.sh e2e
+bash scripts/test-copy.sh down
 ```
 
-And voila! You're now ready to start developing. **Happy coding**!
+The copy runs the packages installed in `backend/node_modules`, so run `npm ci` there after an update.
 
-## Highlighted Features
-**200+ Next.js Dashboard Ul Components and Templates** - includes a variety of prebuilt **Ul elements, components, pages, and examples** crafted with a high-quality design.
-Additionally, features seamless **essential integrations and extensive functionalities**.
+The paging tests are `paging-employees.spec.ts`, `paging-leave-claims.spec.ts`, `paging-claims.spec.ts` and `paging-recruitment-meetings.spec.ts` in `frontend/e2e/`. `test-copy.sh e2e` runs them with the rest. To try the API on another set of packages, point `API_NODE_MODULES` at their `node_modules` folder.
 
-- A library of over **200** professional dashboard UI components and elements.
-- Five distinctive dashboard variations, catering to diverse use-cases.
-- A comprehensive set of essential dashboard and admin pages.
-- More than **45** **Next.js** files, ready for use.
-- Styling facilitated by **Tailwind CSS** files.
-- A design that resonates premium quality and high aesthetics.
-- A handy UI kit with assets.
-- Over ten web apps complete with examples.
-- Support for both **dark mode** and **light mode**.
-- Essential integrations including - Authentication (**NextAuth**), Database (**Postgres** with **Prisma**), and Search (**Algolia**).
-- Detailed and user-friendly documentation.
-- Customizable plugins and add-ons.
-- **TypeScript** compatibility.
-- Plus, much more!
+Browser tests are described in [frontend/e2e/README.md](frontend/e2e/README.md).
 
-All these features and more make **NextAdmin** a robust, well-rounded solution for all your dashboard development needs.
+## Backups
 
-## Update Logs
+```bash
+bash scripts/backup-db.sh [--verify] [postgres-url]
+```
 
-### Version 1.2.3 - [Mar 16, 2026]
-- Update Next.js to ^16.1.6 and configure image qualities
+- Dumps the database (pg_dump custom format) to `backups/<db>-<UTC time>.dump` and keeps the newest 14 (`BACKUP_DIR`, `BACKUP_KEEP`).
+- The URL is the argument, else `DIRECT_URL`, else `DATABASE_URL`. Use a direct connection, not a pooler. It only reads the source, in read-only sessions.
+- pg_dump runs locally if installed, else in a `postgres:<server major>-alpine` container, or inside `BACKUP_CONTAINER` if set. For Supabase set `BACKUP_SCHEMAS=public`.
+- `--verify` restores the dump into a throwaway container (removed afterwards) and fails unless it restores cleanly, has the same number of tables, and has matching row counts for organizations, users, employees, leave requests and audit logs.
+- Run it with `--verify` at least daily, and copy `backups/` off the server.
+- Restore: `createdb <new>`, then `pg_restore --no-owner --no-acl -d <new> <file>.dump`.
 
-### Version 1.2.2 - [December 01, 2025]
-- Updated to Next.js 16
-- Updated dependencies.
+## Daily activity simulator
 
-### Version 1.2.1 - [Mar 20, 2025]
-- Fix Peer dependency issues and NextConfig warning.
-- Updated apexcharts and react-apexhcarts to the latest version.
+`scripts/simulator/` makes the 50 demo people clock in, take leave, claim expenses and approve requests in real time through the API, then reports which scenarios passed or failed. It only runs against a local API and database, and only when you start it: `SIM_CONFIRM=local node scripts/simulator/run.mjs`. See [its README](scripts/simulator/README.md).
 
-### Version 1.2.0 - Major Upgrade and UI Improvements - [Jan 27, 2025]
+## Known issues
 
-- Upgraded to Next.js v15 and updated dependencies
-- API integration with loading skeleton for tables and charts.
-- Improved code structure for better readability.
-- Rebuilt components like dropdown, sidebar, and all ui-elements using accessibility practices.
-- Using search-params to store dropdown selection and refetch data.
-- Semantic markups, better separation of concerns and more.
+- Channel calls connect two people only. The first person to accept takes the call.
+- Calls between different networks may fail, because there is no TURN relay server.
+- Managers can read every meeting in the company, not only their own.
+- There is no online billing yet. A company that wants a paid plan writes to sales, and a super admin sets the plan.
+- The Email Log stores only subjects, so invitation links and sign-up codes can be read only in the API console while SMTP is off.
+- The careers form has no file upload; people share a LinkedIn or portfolio link instead.
+- Approving or rejecting a claim and its audit log entry are saved separately. If the audit entry fails, the decision still stands.
+- Departments, the org chart and the meeting participant picker still load the whole list. That is fine at about 50 people per company.
+- The pending count on the leave approvals list includes requests the viewer can see but not decide, such as ones waiting on another approver.
+- Managers can offboard their direct reports through the API, but the menu shows the Offboarding page only to HR and super admins.
+- Creating a channel with a name that a private channel already uses says the name is taken, which reveals that it exists.
+- If a company has only one HR or super admin and they have no manager, nobody can score their review.
+- A call covers the whole page, so moving to another page during one needs the keyboard or the browser's back button.
+- Roster shifts saved before 23 December 2026 on a server set to Indian time are stored one day early.
+- The audit page shows and exports the newest 500 events and says so when there are more. Choose shorter dates to get the rest.
+- `npm audit --omit=dev` in `backend/` still lists 4 warnings. They come from Prisma's command-line tools and need Prisma 8, which is not a stable release yet.
 
-### Version 1.1.0
-- Updated Dependencies
-- Removed Unused Integrations
-- Optimized App
+## More
 
-### Version 1.0
-- Initial Release - [May 13, 2024]
-# HRMS
-
-## Engineering Standards
-
-- See `ENGINEERING_STANDARDS.md` for architecture, quality, testing, database, security, and CI/CD standards.
-- CI quality gates run for backend and frontend on each push/PR.
-
-## Optimization Workflow
-
-1. Add/verify DB indexes in `backend/prisma/schema.prisma`.
-2. Prefer grouped queries over per-record queries (avoid N+1).
-3. Debounce and cache high-frequency UI calls such as global search.
-4. Run lint, typecheck, and build locally before opening PRs.
+- [CLAUDE.md](CLAUDE.md): working guide and coding standards
+- [ENGINEERING_STANDARDS.md](ENGINEERING_STANDARDS.md): architecture, testing and security standards

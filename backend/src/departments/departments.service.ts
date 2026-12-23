@@ -10,6 +10,7 @@ import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { CreateDepartmentDto, UpdateDepartmentDto } from './dto/create-department.dto';
 
 const DEFAULT_COLOR = '#6366F1';
+const SAMPLE_SIZE = 4;
 
 @Injectable()
 export class DepartmentsService {
@@ -25,10 +26,12 @@ export class DepartmentsService {
         employees: {
           where: { isActive: true },
           select: { id: true, avatarUrl: true, firstName: true, lastName: true },
-          orderBy: { firstName: 'asc' },
+          orderBy: [{ firstName: 'asc' }, { id: 'asc' }],
+          take: SAMPLE_SIZE,
         },
+        _count: { select: { employees: { where: { isActive: true } } } },
       },
-      orderBy: { name: 'asc' },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });
 
     const headIds = departments
@@ -51,8 +54,8 @@ export class DepartmentsService {
       color: dept.color,
       headId: dept.headId,
       head: dept.headId ? (headMap.get(dept.headId) ?? null) : null,
-      employeeCount: dept.employees.length,
-      sampleEmployees: dept.employees.slice(0, 4),
+      employeeCount: dept._count.employees,
+      sampleEmployees: dept.employees,
       createdAt: dept.createdAt.toISOString(),
     }));
   }
@@ -127,7 +130,8 @@ export class DepartmentsService {
       if (conflict) throw new ConflictException(`Department "${dto.name}" already exists`);
     }
 
-    if (dto.headId) {
+    // The edit form sends the head back unchanged, and a head who has left must not block renaming the department.
+    if (dto.headId && dto.headId !== current.headId) {
       const head = await this.prisma.employee.findFirst({
         where: { id: dto.headId, orgId: user.orgId, isActive: true },
       });

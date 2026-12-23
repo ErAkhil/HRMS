@@ -3,7 +3,9 @@
 import { requireAuth, requireRole } from "@/lib/session";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { unstable_rethrow } from "next/navigation";
 import { api } from "@/lib/api-client";
+import { actionFailure } from "./utils";
 
 export type OnboardingTask = {
   id: number;
@@ -24,6 +26,7 @@ export type OnboardingRecord = {
   daysRemaining: number | null;
   status: string;
   tasks: OnboardingTask[];
+  canEdit: boolean;
 };
 
 export async function getOnboardingRecords(): Promise<OnboardingRecord[]> {
@@ -47,8 +50,11 @@ export type OffboardingRecord = {
   role: string;
   department: string;
   lastDay: string;
-  reason: string;
-  tasks: { label: string; done: boolean }[];
+  /** Null for people the viewer doesn't manage; their tasks are empty too. */
+  reason: string | null;
+  tasks: OnboardingTask[];
+  canEdit: boolean;
+  canRemind: boolean;
 };
 
 export type OffboardingStats = {
@@ -75,16 +81,53 @@ export async function getActiveEmployees(): Promise<ActiveEmployee[]> {
   return api.get<ActiveEmployee[]>("/onboarding/offboarding/active-employees");
 }
 
-export async function initiateOffboarding(data: { employeeId: string; lastWorkingDay: string; reason?: string }) {
+export async function getAvailableEmployees(): Promise<ActiveEmployee[]> {
   await requireRole("SUPER_ADMIN", "HR_ADMIN", "MANAGER");
-  if (!data.employeeId || !data.lastWorkingDay) throw new Error("Employee and last working day are required");
-  await api.post<unknown>("/onboarding/offboarding", data);
-  revalidatePath("/onboarding/offboarding");
+  return api.get<ActiveEmployee[]>("/onboarding/available-employees");
 }
 
-export async function sendOffboardingReminder(employeeId: string) {
+export async function initiateOffboarding(data: { employeeId: string; lastWorkingDay: string; reason?: string }): Promise<{ ok: true } | { ok: false; error: string }> {
   await requireRole("SUPER_ADMIN", "HR_ADMIN", "MANAGER");
-  return api.post<{ success: boolean; name: string }>(`/onboarding/offboarding/${employeeId}/remind`, {});
+  if (!data.employeeId || !data.lastWorkingDay) return { ok: false, error: "Employee and last working day are required" };
+  try {
+    await api.post<unknown>("/onboarding/offboarding", data);
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, error: err instanceof Error ? err.message : "Could not start offboarding" };
+  }
+  revalidatePath("/onboarding/offboarding");
+  return { ok: true };
+}
+
+export async function toggleExitTask(
+  employeeId: string,
+  taskId: number,
+  done: boolean,
+): Promise<{ ok: true; tasks: OnboardingTask[] } | { ok: false; error: string }> {
+  await requireRole("SUPER_ADMIN", "HR_ADMIN", "MANAGER");
+  try {
+    const { tasks } = await api.patch<{ tasks: OnboardingTask[] }>(
+      `/onboarding/offboarding/${encodeURIComponent(employeeId)}/tasks/${taskId}`,
+      { done },
+    );
+    revalidatePath("/onboarding/offboarding");
+    return { ok: true, tasks };
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, error: err instanceof Error ? err.message : "Could not update the exit task" };
+  }
+}
+
+export async function sendOffboardingReminder(
+  employeeId: string,
+): Promise<{ ok: true; sent: boolean; name: string } | { ok: false; error: string }> {
+  await requireRole("SUPER_ADMIN", "HR_ADMIN", "MANAGER");
+  try {
+    const { success, name } = await api.post<{ success: boolean; name: string }>(`/onboarding/offboarding/${employeeId}/remind`, {});
+    return { ok: true, sent: success, name };
+  } catch (err) {
+    return actionFailure(err, "Failed to send reminder");
+  }
 }
 
 const createOnboardingSchema = z.object({
@@ -93,25 +136,35 @@ const createOnboardingSchema = z.object({
   dueDate: z.string().optional(),
 });
 
-export async function createOnboarding(data: z.infer<typeof createOnboardingSchema>) {
+export async function createOnboarding(data: z.infer<typeof createOnboardingSchema>): Promise<{ ok: true } | { ok: false; error: string }> {
   await requireRole("SUPER_ADMIN", "HR_ADMIN", "MANAGER");
 
   const parsed = createOnboardingSchema.safeParse(data);
-  if (!parsed.success) throw new Error("Invalid data");
+  if (!parsed.success) return { ok: false, error: "Invalid data" };
 
-  await api.post<unknown>("/onboarding", parsed.data);
+  try {
+    await api.post<unknown>("/onboarding", parsed.data);
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, error: err instanceof Error ? err.message : "Could not start onboarding" };
+  }
   revalidatePath("/onboarding");
+  return { ok: true };
 }
 
-export async function toggleOnboardingTask(recordId: string, taskId: number, done: boolean) {
+type OnboardingProgress = { id: string; tasks: OnboardingTask[]; progress: number; pending: number; status: string };
+
+export async function toggleOnboardingTask(
+  recordId: string,
+  taskId: number,
+  done: boolean,
+): Promise<{ ok: true; record: OnboardingProgress } | { ok: false; error: string }> {
   await requireRole("SUPER_ADMIN", "HR_ADMIN", "MANAGER");
-  const res = await api.patch<{
-    id: string;
-    tasks: OnboardingTask[];
-    progress: number;
-    pending: number;
-    status: string;
-  }>(`/onboarding/${recordId}/tasks/${taskId}`, { done });
-  revalidatePath("/onboarding");
-  return res;
+  try {
+    const record = await api.patch<OnboardingProgress>(`/onboarding/${recordId}/tasks/${taskId}`, { done });
+    revalidatePath("/onboarding");
+    return { ok: true, record };
+  } catch (err) {
+    return actionFailure(err, "Failed to update checklist task");
+  }
 }

@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { getOrgChartData, getDepartments } from "@/lib/actions/employees";
 import { OrgTree } from "./_components/org-tree";
+import { orElse } from "@/lib/or-else";
 
 export const metadata = { title: "Org Chart" };
 
 export default async function OrgChartPage() {
   const [employees, departments] = await Promise.all([
-    getOrgChartData().catch(() => []),
-    getDepartments().catch(() => []),
+    getOrgChartData().catch(orElse([])),
+    getDepartments().catch(orElse([])),
   ]);
 
   const totalEmployees = employees.length;

@@ -3,6 +3,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import bcrypt from "bcryptjs";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { monthlyPay, payrollTotals } from "../src/payroll/payroll.logic";
 
 (function loadEnv() {
   const envPath = path.resolve(process.cwd(), ".env");
@@ -88,15 +89,10 @@ async function seedAttendance(empIds: string[]) {
 
 async function seedPayroll(orgId: string, emps: { empId: string; salary: number }[]) {
   for (const { month, year } of PAYROLL_MONTHS) {
-    let totalGross = 0, totalDed = 0;
-    const slips = emps.map(({ empId, salary }) => {
-      const hra = salary * 0.4, allow = salary * 0.1, gross = salary + hra + allow;
-      const tax = gross * 0.1, pf = salary * 0.12;
-      totalGross += gross; totalDed += tax + pf;
-      return { employeeId: empId, basicSalary: salary, hra, allowances: allow, grossPay: gross, taxDeduction: tax, pfDeduction: pf, otherDeductions: 0, netPay: gross - tax - pf };
-    });
+    const pay = emps.map(({ salary }) => monthlyPay(salary));
+    const slips = pay.map((p, i) => ({ employeeId: emps[i].empId, ...p }));
     const run = await db.payrollRun.create({
-      data: { orgId, month, year, status: "PROCESSED", totalGross, totalNet: totalGross - totalDed, totalDeductions: totalDed, processedAt: new Date(year, month - 1, 28) },
+      data: { orgId, month, year, status: "PROCESSED", ...payrollTotals(pay), processedAt: new Date(year, month - 1, 28) },
     });
     await db.payslip.createMany({ data: slips.map((s) => ({ ...s, payrollRunId: run.id })) });
   }
@@ -117,7 +113,7 @@ const UNI_DEPTS = [
 
 // [email, role, dept, first, last, title, salary, avatar, startDate, isHead]
 const UNI_EMPS = [
-  ["admin@Monja.com",           "HR_ADMIN",    "HR",              "Sarah",   "Johnson",  "HR Director",               180000, "/images/user/user-01.png", "2022-01-15", true ],
+  ["admin@Monja.com",           "HR_ADMIN",    "HR",              "Akhil",   "Mittal",   "Super Admin",               180000, "/images/user/user-01.png", "2022-01-15", true ],
   ["chris.walker@Monja.com",    "EMPLOYEE",    "HR",              "Chris",   "Walker",   "HR Specialist",              85000, "/images/user/user-02.png", "2023-06-01", false],
   ["james.williams@Monja.com",  "MANAGER",     "Engineering",     "James",   "Williams", "VP of Engineering",         200000, "/images/user/user-03.png", "2021-06-01", true ],
   ["sarah.mitchell@Monja.com",  "EMPLOYEE",    "Engineering",     "Sarah",   "Mitchell", "Senior Software Engineer",  150000, "/images/user/user-15.png", "2023-03-10", false],
@@ -739,7 +735,7 @@ async function main() {
   // Promote the Monja Technologies admin to platform SUPER_ADMIN.
   // SUPER_ADMIN must belong to an org; Monja is the primary platform org.
   await db.user.update({
-    where: { email: "admin@Monja.com" },
+    where: { email: "admin@monja.com" },
     data: { role: "SUPER_ADMIN" },
   });
 

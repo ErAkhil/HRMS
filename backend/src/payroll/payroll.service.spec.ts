@@ -1,0 +1,122 @@
+import { BadRequestException, ConflictException } from '@nestjs/common';
+import type { JwtPayload } from '../auth/types/jwt-payload.type';
+import type { PrismaService } from '../prisma/prisma.service';
+import { PayrollService } from './payroll.service';
+
+const hr = { sub: 'u', orgId: 'o1', employeeId: 'hr', role: 'HR_ADMIN' } as JwtPayload;
+
+type Staff = { id: string; orgId: string; salary: number; startDate: Date; endDate: Date | null; isActive: boolean };
+type EmployeeWhere = { orgId: string; startDate: { lte: Date }; OR: ({ isActive: true; endDate: null } | { endDate: { gte: Date } })[] };
+
+const d = (key: string) => new Date(`${key}T00:00:00.000Z`);
+
+function setup(staff: Staff[], existingRun: { id: string } | null = null) {
+  const findMany = jest.fn(({ where }: { where: EmployeeWhere }) => Promise.resolve(
+    staff
+      .filter((e) => e.orgId === where.orgId && e.startDate <= where.startDate.lte)
+      .filter((e) => (e.isActive && !e.endDate) || (!!e.endDate && e.endDate >= (where.OR[1] as { endDate: { gte: Date } }).endDate.gte))
+      .map((e) => ({ ...e, leaveRequests: [] })),
+  ));
+  const create = jest.fn((args: { data: object }) => Promise.resolve(args.data));
+  const findRun = jest.fn().mockResolvedValue(existingRun);
+  const prisma = {
+    organization: { findUniqueOrThrow: jest.fn().mockResolvedValue({ timezone: 'UTC', workDays: [1, 2, 3, 4, 5] }) },
+    payrollRun: { findUnique: findRun, create },
+    employee: { findMany },
+    holiday: { findMany: jest.fn().mockResolvedValue([]) },
+  };
+  const paidIds = () => (create.mock.calls[0][0].data as { payslips: { create: { employeeId: string }[] } }).payslips.create.map((p) => p.employeeId);
+  return { service: new PayrollService(prisma as unknown as PrismaService), findMany, create, findRun, paidIds };
+}
+
+const staff: Staff[] = [
+  { id: 'a', orgId: 'o1', salary: 120000, startDate: d('2024-01-01'), endDate: null, isActive: true },
+  { id: 'joiner', orgId: 'o1', salary: 120000, startDate: d('2025-07-01'), endDate: null, isActive: true },
+  { id: 'gone', orgId: 'o1', salary: 120000, startDate: d('2024-01-01'), endDate: d('2025-05-31'), isActive: false },
+  { id: 'other-co', orgId: 'o2', salary: 999999, startDate: d('2024-01-01'), endDate: null, isActive: true },
+];
+
+describe('PayrollService.runPayroll', () => {
+  it('refuses a month that has not started', async () => {
+    const { service, create, findMany } = setup(staff);
+    const next = new Date().getUTCFullYear() + 1;
+    await expect(service.runPayroll(1, next, hr)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.runPayroll(7, 2090, hr)).rejects.toThrow('Payroll can only be run for a month that has started');
+    expect(findMany).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a month that was already run for this company', async () => {
+    const { service, create, findRun } = setup(staff, { id: 'run1' });
+    await expect(service.runPayroll(6, 2025, hr)).rejects.toBeInstanceOf(ConflictException);
+    expect(findRun).toHaveBeenCalledWith(expect.objectContaining({ where: { orgId_month_year: { orgId: 'o1', month: 6, year: 2025 } } }));
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('pays only people of this company employed in the month', async () => {
+    const { service, findMany, paidIds, create } = setup(staff);
+    await service.runPayroll(6, 2025, hr);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { orgId: 'o1', startDate: { lte: d('2025-06-30') }, OR: [{ isActive: true, endDate: null }, { endDate: { gte: d('2025-06-01') } }] },
+    }));
+    expect(paidIds()).toEqual(['a']);
+    expect(create.mock.calls[0][0].data).toMatchObject({ orgId: 'o1', month: 6, year: 2025, totalGross: 10000 });
+  });
+
+  it('includes a joiner from the month they start, and a leaver up to the month they leave', async () => {
+    const july = setup(staff);
+    await july.service.runPayroll(7, 2025, hr);
+    expect(july.paidIds()).toEqual(['a', 'joiner']);
+    const may = setup(staff);
+    await may.service.runPayroll(5, 2025, hr);
+    expect(may.paidIds()).toEqual(['a', 'gone']);
+  });
+
+  it('refuses a month in which nobody was employed', async () => {
+    const { service, create } = setup(staff.filter((e) => e.orgId === 'o2'));
+    await expect(service.runPayroll(6, 2025, hr)).rejects.toThrow('Nobody was employed in this month');
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe('PayrollService.getInsights', () => {
+  function insights(payslipCount: number, headcount: number, runs = [{ id: 'r1', month: 5, year: 2025, totalGross: 300000, totalNet: 250000, totalDeductions: 50000 }]) {
+    const payslips = Array.from({ length: payslipCount }, () => ({ grossPay: 300000 / payslipCount, employee: { department: { name: 'Eng' } } }));
+    const prisma = {
+      payrollRun: { findMany: jest.fn().mockResolvedValue(runs) },
+      employee: { count: jest.fn().mockResolvedValue(headcount) },
+      payslip: { findMany: jest.fn().mockResolvedValue(payslips) },
+    };
+    return new PayrollService(prisma as unknown as PrismaService).getInsights(hr);
+  }
+
+  it('averages the latest run over the people it paid, not today\'s headcount', async () => {
+    const result = await insights(3, 10);
+    expect(result.avgSalary).toBe(100000);
+    expect(result.headcount).toBe(10);
+  });
+
+  it('gives 0 when the run has no payslips or there is no run', async () => {
+    expect((await insights(0, 10)).avgSalary).toBe(0);
+    expect((await insights(0, 10, [])).avgSalary).toBe(0);
+  });
+});
+
+describe('PayrollService pay periods', () => {
+  it('lists payslips by the month they pay, not by when they were made', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    await new PayrollService({ payslip: { findMany } } as unknown as PrismaService).getMyPayslips(hr);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ orderBy: [{ payrollRun: { year: 'desc' } }, { payrollRun: { month: 'desc' } }] }));
+  });
+
+  it('gives net pay and deductions for each month of the trend', async () => {
+    const run = { id: 'r1', month: 5, year: 2025, totalGross: '300', totalNet: '250', totalDeductions: '50' };
+    const prisma = {
+      payrollRun: { findMany: jest.fn().mockResolvedValue([run]) },
+      employee: { count: jest.fn().mockResolvedValue(1) },
+      payslip: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const { trend } = await new PayrollService(prisma as unknown as PrismaService).getInsights(hr);
+    expect(trend).toEqual([{ label: 'May', total: 300, net: 250, deductions: 50 }]);
+  });
+});

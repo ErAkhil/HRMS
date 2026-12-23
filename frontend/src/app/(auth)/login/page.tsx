@@ -1,5 +1,6 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
+import { callbackPath } from "@/lib/callback-path";
 import { LoginForm } from "./_components/login-form";
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -9,7 +10,7 @@ export const metadata: Metadata = { title: "Sign In" };
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ callbackUrl?: string; error?: string }>;
+  searchParams: Promise<{ callbackUrl?: string | string[]; error?: string }>;
 }) {
   const session = await auth();
   if (session?.user) redirect("/dashboard");
@@ -53,7 +54,7 @@ export default async function LoginPage({
           <div className="grid grid-cols-2 gap-4">
             {[
               { icon: "👥", label: "Employee Management" },
-              { icon: "💰", label: "Payroll & Compliance" },
+              { icon: "💰", label: "Payroll & Attendance" },
               { icon: "🤖", label: "AI-Powered Insights" },
               { icon: "💬", label: "Team Collaboration" },
             ].map((f) => (
@@ -62,20 +63,6 @@ export default async function LoginPage({
                 <span className="text-sm font-medium text-slate-300">{f.label}</span>
               </div>
             ))}
-          </div>
-        </div>
-
-        {/* Testimonial */}
-        <div className="relative rounded-xl border border-white/10 bg-white/5 p-5">
-          <p className="text-sm text-slate-300 leading-relaxed italic">
-            &ldquo;Monja reduced our HR workload by 60% and gave us real-time visibility into our entire workforce for the first time.&rdquo;
-          </p>
-          <div className="mt-3 flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-full bg-gradient-to-br from-primary-400 to-violet-400 flex items-center justify-center text-xs font-bold text-white">AK</div>
-            <div>
-              <p className="text-xs font-semibold text-white">Ananya Kumar</p>
-              <p className="text-xs text-slate-500">VP of People, TechScale India</p>
-            </div>
           </div>
         </div>
       </div>
@@ -117,7 +104,7 @@ export default async function LoginPage({
             </div>
           )}
 
-          <LoginForm callbackUrl={callbackUrl} />
+          <LoginForm callbackUrl={callbackPath(callbackUrl)} />
 
           <div className="mt-6 space-y-3 text-center text-sm text-slate-500 dark:text-slate-400">
             <p>

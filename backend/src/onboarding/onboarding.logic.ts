@@ -1,3 +1,5 @@
+import { toKey } from '../leave/leave-dates';
+
 export interface OnboardingTaskItem {
   id: number;
   title: string;
@@ -22,6 +24,16 @@ function coerceTaskId(rawId: unknown, fallback: number): number {
     if (Number.isFinite(n)) return n;
   }
   return fallback;
+}
+
+/** Whole days until a due date; negative once it is overdue. */
+export function daysUntil(due: Date, now: Date): number {
+  // Adding 0 turns the -0 that Math.ceil gives on the day itself into 0.
+  return Math.ceil((due.getTime() - now.getTime()) / 86_400_000) + 0;
+}
+
+export function endsBeforeJoining(lastDay: Date, joined: Date): boolean {
+  return toKey(lastDay) < toKey(joined);
 }
 
 export function parseOnboardingTasks(raw: unknown): OnboardingTaskItem[] {

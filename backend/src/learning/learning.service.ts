@@ -23,7 +23,6 @@ export class LearningService {
         where: { orgId: user.orgId, isActive: true },
         include: { _count: { select: { enrollments: true } } },
         orderBy: { createdAt: 'desc' },
-        take: 10,
       }),
     ]);
 
@@ -32,6 +31,13 @@ export class LearningService {
 
   async enroll(courseId: string, user: JwtPayload) {
     if (!user.employeeId) throw new BadRequestException('No employee profile');
+
+    const course = await this.prisma.course.findFirst({
+      where: { id: courseId, orgId: user.orgId, isActive: true },
+      select: { id: true },
+    });
+    if (!course) throw new NotFoundException('Course not found');
+
     await this.prisma.courseEnrollment.upsert({
       where: { courseId_employeeId: { courseId, employeeId: user.employeeId } },
       create: { courseId, employeeId: user.employeeId, progress: 0 },

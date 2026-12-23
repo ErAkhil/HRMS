@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { NotificationSettings } from "@/components/settings/notification-settings";
 import type { SecuritySettings } from "@/lib/actions/admin";
-import type { Org } from "@/lib/actions/organizations";
+import type { OrgPage } from "@/lib/actions/organizations";
+import { PLAN_LABELS, PLAN_OPTIONS } from "../../../admin/organizations/_components/plan-labels";
 import { RelativeTime } from "@/components/ui/relative-time";
 
 type SuperAdminSettingsClientProps = {
-  organizations: Org[];
+  organizations: OrgPage;
   totalUsers: number;
   activeUsers: number;
   inactiveUsers: number;
@@ -28,14 +29,14 @@ type AdminModule = {
 const adminModules: AdminModule[] = [
   {
     title: "Organizations",
-    description: "Create organizations, assign plans, and govern tenant-level subscriptions.",
+    description: "Create companies, change their plans, and assign an HR admin when one has none.",
     href: "/admin/organizations",
     badgeClass: "badge-pro",
-    badgeLabel: "Platform",
+    badgeLabel: "Companies",
   },
   {
     title: "Users & Roles",
-    description: "Manage role elevation, deactivation, and department access controls.",
+    description: "Manage roles and access for the people in your own company.",
     href: "/admin/users",
     badgeClass: "badge-ai",
     badgeLabel: "Access",
@@ -49,7 +50,7 @@ const adminModules: AdminModule[] = [
   },
   {
     title: "Security",
-    description: "Review policy settings, active sessions, and authentication hardening.",
+    description: "See account status and recent sign-ins in your own company.",
     href: "/admin/security",
     badgeClass: "badge-error",
     badgeLabel: "Risk",
@@ -69,13 +70,6 @@ const adminModules: AdminModule[] = [
     badgeLabel: "Email",
   },
 ];
-
-function getPlanBadgeClass(plan: string) {
-  if (plan === "PRO_MAX") return "badge-pro-max";
-  if (plan === "PRO_PLUS") return "badge-pro-plus";
-  if (plan === "PRO") return "badge-pro";
-  return "badge-gray";
-}
 
 function StatCard({
   label,
@@ -106,11 +100,11 @@ export function SuperAdminSettingsClient({
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Organizations"
-          value={String(security.orgCount)}
-          hint="Active tenant workspaces"
+          value={String(organizations.total)}
+          hint={`${organizations.needsAdminCount} without an active admin`}
         />
         <StatCard
-          label="Users"
+          label="Your Company's Users"
           value={String(totalUsers)}
           hint={`${activeUsers} active · ${inactiveUsers} inactive`}
         />
@@ -130,7 +124,7 @@ export function SuperAdminSettingsClient({
         <div className="page-header">
           <div>
             <h2 className="section-title">Administration Modules</h2>
-            <p className="text-muted mt-1">Open each module to configure full super admin controls.</p>
+            <p className="text-muted mt-1">Apart from Organizations, these cover your own company only.</p>
           </div>
         </div>
 
@@ -153,26 +147,13 @@ export function SuperAdminSettingsClient({
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="card-p">
           <h2 className="section-title">Organization Plans</h2>
-          <p className="text-muted mt-1">Monitor workspace scale and subscription tiers across tenants.</p>
+          <p className="text-muted mt-1">How many companies are on each plan.</p>
 
           <div className="mt-4 space-y-3">
-            {organizations.length === 0 && (
-              <p className="text-muted rounded-lg border border-dashed border-gray-3 p-3 dark:border-dark-3">
-                No organizations found.
-              </p>
-            )}
-            {organizations.slice(0, 6).map((org) => (
-              <div
-                key={org.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-2 p-3 dark:border-dark-3"
-              >
-                <div>
-                  <p className="text-body-medium">{org.name}</p>
-                  <p className="text-muted mt-0.5">
-                    {org.userCount} users · {org.employeeCount} employees
-                  </p>
-                </div>
-                <span className={`badge ${getPlanBadgeClass(org.plan)}`}>{org.plan.replace("_", " ")}</span>
+            {PLAN_OPTIONS.map((plan) => (
+              <div key={plan} className="flex items-center justify-between gap-3 rounded-lg border border-gray-2 p-3 dark:border-dark-3">
+                <p className="text-body-medium">{PLAN_LABELS[plan]}</p>
+                <span className="badge badge-gray">{organizations.planCounts[plan]}</span>
               </div>
             ))}
           </div>
@@ -184,7 +165,7 @@ export function SuperAdminSettingsClient({
 
         <section className="card-p">
           <h2 className="section-title">Security Activity Snapshot</h2>
-          <p className="text-muted mt-1">Recent authenticated sessions across the entire platform.</p>
+          <p className="text-muted mt-1">Recent sign-ins in your own company.</p>
 
           <div className="mt-4 space-y-3">
             {security.recentLogins.length === 0 && (
@@ -201,7 +182,7 @@ export function SuperAdminSettingsClient({
                   <p className="text-body-medium">{login.email}</p>
                   <span className="badge badge-gray">{login.role.replace("_", " ")}</span>
                 </div>
-                <p className="text-muted mt-1">{login.orgName} · Last login: <RelativeTime value={login.lastLoginAt} /></p>
+                <p className="text-muted mt-1">Last login: <RelativeTime value={login.lastLoginAt} /></p>
               </div>
             ))}
           </div>

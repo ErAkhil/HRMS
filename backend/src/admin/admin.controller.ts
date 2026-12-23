@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Body, Param, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, Query, Req, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { AdminService } from './admin.service';
@@ -6,7 +6,9 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { ListUsersDto } from './dto/list-users.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
+import { ToggleActiveDto } from './dto/toggle-active.dto';
 import { CreateWorkflowDto } from './dto/create-workflow.dto';
 import { extractIp } from '../common/utils/extract-ip';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
@@ -20,8 +22,8 @@ export class AdminController {
 
   @Get('users')
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
-  getOrgUsers(@CurrentUser() user: JwtPayload) {
-    return this.admin.getOrgUsers(user);
+  getOrgUsers(@Query() query: ListUsersDto, @CurrentUser() user: JwtPayload) {
+    return this.admin.getOrgUsers(user, query);
   }
 
   @Patch('users/role')
@@ -38,10 +40,11 @@ export class AdminController {
   @Throttle({ default: { ttl: 60_000, limit: 5 } })
   toggleUserActive(
     @Param('id') id: string,
+    @Body() dto: ToggleActiveDto,
     @CurrentUser() user: JwtPayload,
     @Req() req: Request,
   ) {
-    return this.admin.toggleUserActive(id, user, extractIp(req));
+    return this.admin.toggleUserActive(id, user, extractIp(req), dto);
   }
 
   @Get('workflows')
@@ -63,7 +66,6 @@ export class AdminController {
   }
 
   @Get('security')
-  @Roles('SUPER_ADMIN')
   @Throttle({ default: { ttl: 60_000, limit: 15 } })
   getSecuritySettings(@CurrentUser() user: JwtPayload) {
     return this.admin.getSecuritySettings(user);

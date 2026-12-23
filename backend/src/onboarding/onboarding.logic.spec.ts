@@ -1,5 +1,7 @@
 import {
   computeOnboardingSummary,
+  daysUntil,
+  endsBeforeJoining,
   parseOnboardingTasks,
   toggleOnboardingTask,
 } from './onboarding.logic';
@@ -62,5 +64,20 @@ describe('onboarding.logic', () => {
         { id: 2, title: 'B', done: true },
       ]),
     ).toEqual({ total: 2, completed: 2, pending: 0, progress: 100, status: 'COMPLETED' });
+  });
+});
+
+describe('dates', () => {
+  it('counts days until a due date and goes negative once it is overdue', () => {
+    const now = new Date('2026-12-23T10:00:00Z');
+    expect(daysUntil(new Date('2026-12-26'), now)).toBe(3);
+    expect(daysUntil(new Date('2026-12-23'), now)).toBe(0);
+    expect(daysUntil(new Date('2026-12-20'), now)).toBe(-3);
+  });
+
+  it('finds a last day before the join day, whatever time the join date carries', () => {
+    const joined = new Date('2026-12-10T09:30:00Z');
+    expect(endsBeforeJoining(new Date('2026-12-09'), joined)).toBe(true);
+    expect(endsBeforeJoining(new Date('2026-12-10'), joined)).toBe(false);
   });
 });

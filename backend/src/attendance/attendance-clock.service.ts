@@ -1,16 +1,16 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type AttendanceRecord } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../events/events.gateway';
 import { GeolocationService } from '../common/services/geolocation.service';
-import { toDate, todayIn } from '../leave/leave-dates';
+import { toDate } from '../leave/leave-dates';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import { AttendanceContextService, type AttendanceOrgContext } from './attendance-context.service';
 import { CompOffService } from './comp-off.service';
 import {
-  checkInStatus, checkOutStatus, earlyBy, expectedDay, lateBy, overBreakBy, workedMinutes,
+  checkInProblem, checkOutStatus, earlyBy, expectedDay, hasPunctuality, lateBy, overBreakBy, statusAfterCheckIn, workedMinutes,
 } from './attendance-status.logic';
-import { formatHHMM, minutesOfDay } from './attendance-time';
+import { formatHHMM, minutesFrom } from './attendance-time';
 
 type Location = { latitude?: number; longitude?: number };
 const EMPLOYEE_CARD = { select: { firstName: true, lastName: true, avatarUrl: true, title: true } } as const;
@@ -45,19 +45,12 @@ export class AttendanceClockService {
     return { latitude: loc.latitude, longitude: loc.longitude, name: details.address, type: details.locationType };
   }
 
-  private async todayRecord(employeeId: string, ctx: AttendanceOrgContext) {
-    const day = todayIn(ctx.timezone);
-    const record = await this.prisma.attendanceRecord.findUnique({ where: { employeeId_date: { employeeId, date: toDate(day) } } });
-    return { day, record };
-  }
-
   /** Today's record plus the expectations that apply to it, for the clock widget. */
   async myToday(user: JwtPayload) {
     if (!user.employeeId) return null;
     const ctx = await this.context.forOrg(user.orgId);
-    const { day, record } = await this.todayRecord(user.employeeId, ctx);
-    const [schedule, leave, working] = await Promise.all([
-      this.context.scheduleFor(user.employeeId, user.orgId),
+    const { day, record, schedule } = await this.context.currentDay(user.employeeId, ctx);
+    const [leave, working] = await Promise.all([
       this.context.approvedLeaveOn(user.employeeId, day),
       this.context.isWorkingDay(ctx, day),
     ]);
@@ -76,39 +69,40 @@ export class AttendanceClockService {
   async checkIn(user: JwtPayload, loc: Location) {
     const employeeId = this.employeeOf(user);
     const ctx = await this.context.forOrg(user.orgId);
-    const { day, record: existing } = await this.todayRecord(employeeId, ctx);
-    if (existing?.status === 'ON_LEAVE') throw new BadRequestException('You are on approved leave today');
-    if (existing) throw new BadRequestException('Already checked in today');
+    const now = new Date();
+    const { day, record: existing, schedule } = await this.context.currentDay(employeeId, ctx, now);
+    const problem = checkInProblem(existing);
+    if (problem) throw new BadRequestException(problem);
 
     const leave = await this.context.approvedLeaveOn(employeeId, day);
     if (leave.fullDayOff) throw new BadRequestException('You are on approved leave today');
 
-    const [schedule, working, where] = await Promise.all([
-      this.context.scheduleFor(employeeId, user.orgId),
+    const [working, where] = await Promise.all([
       this.context.isWorkingDay(ctx, day),
       this.place(user.orgId, loc, ctx),
     ]);
-    const now = new Date();
     // Nobody is late on a day they weren't scheduled to work.
-    const late = working ? lateBy(minutesOfDay(now, ctx.timezone), expectedDay(schedule, leave.halfOff), schedule.lateGraceMinutes) : 0;
-
-    const record = await this.prisma.attendanceRecord.create({
-        data: {
-          employeeId,
-          date: toDate(day),
-          checkIn: now,
-          checkInLatitude: where?.latitude ?? null,
-          checkInLongitude: where?.longitude ?? null,
-          checkInLocationName: where?.name ?? null,
-          checkInLocationType: where?.type ?? null,
-          status: checkInStatus({ remote: leave.remote, lateMinutes: late }),
-          lateMinutes: late || null,
-        },
-        include: { employee: EMPLOYEE_CARD },
-      }).catch((err: unknown) => {
-        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new BadRequestException('Already checked in today');
-        throw err;
-      });
+    const late = working && hasPunctuality(existing?.status, leave.halfOff)
+      ? lateBy(minutesFrom(day, now, ctx.timezone), expectedDay(schedule, leave.halfOff), schedule.lateGraceMinutes)
+      : 0;
+    const data = {
+      checkIn: now,
+      checkInLatitude: where?.latitude ?? null,
+      checkInLongitude: where?.longitude ?? null,
+      checkInLocationName: where?.name ?? null,
+      checkInLocationType: where?.type ?? null,
+      status: statusAfterCheckIn(existing?.status, { remote: leave.remote, lateMinutes: late }),
+      lateMinutes: late || null,
+      // A note on an absence explains the absence, which no longer holds.
+      ...(existing?.status === 'ABSENT' && { notes: null }),
+    };
+    const record = existing
+      ? await this.fillCheckIn(existing, data)
+      : await this.prisma.attendanceRecord.create({ data: { employeeId, date: toDate(day), ...data }, include: { employee: EMPLOYEE_CARD } })
+        .catch((err: unknown) => {
+          if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new BadRequestException('Already checked in today');
+          throw err;
+        });
 
     this.events.emitToOrg(user.orgId, 'attendance:checkin', {
       employeeId,
@@ -116,24 +110,28 @@ export class AttendanceClockService {
       avatarUrl: record.employee.avatarUrl,
       title: record.employee.title,
       checkIn: record.checkIn?.toISOString(),
-      checkInLocation: record.checkInLocationName,
-      checkInLocationType: record.checkInLocationType,
       status: record.status,
     });
-    this.events.emitToOrg(user.orgId, 'attendance:status-changed', { employeeId, previousStatus: null, status: record.status });
+    this.events.emitToOrg(user.orgId, 'attendance:status-changed', { employeeId, previousStatus: existing?.status ?? null, status: record.status });
     return record;
+  }
+
+  /** Guarded on the status it was decided from, so leave approved a moment ago isn't overwritten. */
+  private async fillCheckIn(existing: Pick<AttendanceRecord, 'id' | 'status'>, data: Prisma.AttendanceRecordUpdateManyMutationInput) {
+    const { count } = await this.prisma.attendanceRecord.updateMany({ where: { id: existing.id, status: existing.status, checkIn: null }, data });
+    if (!count) throw new ConflictException('Your attendance was just updated. Refresh and try again.');
+    return this.prisma.attendanceRecord.findUniqueOrThrow({ where: { id: existing.id }, include: { employee: EMPLOYEE_CARD } });
   }
 
   async checkOut(user: JwtPayload, loc: Location) {
     const employeeId = this.employeeOf(user);
     const ctx = await this.context.forOrg(user.orgId);
-    const { day, record } = await this.todayRecord(employeeId, ctx);
+    const now = new Date();
+    const { day, record, schedule } = await this.context.currentDay(employeeId, ctx, now);
     if (!record?.checkIn || record.checkOut) throw new BadRequestException('Cannot check out');
 
-    const now = new Date();
     const breakMinutes = record.breakMinutes + (record.breakStartedAt ? Math.round((now.getTime() - record.breakStartedAt.getTime()) / 60_000) : 0);
-    const [schedule, leave, working, where] = await Promise.all([
-      this.context.scheduleFor(employeeId, user.orgId),
+    const [leave, working, where] = await Promise.all([
       this.context.approvedLeaveOn(employeeId, day),
       this.context.isWorkingDay(ctx, day),
       this.place(user.orgId, loc, ctx),
@@ -141,7 +139,9 @@ export class AttendanceClockService {
     const expected = expectedDay(schedule, leave.halfOff);
     const worked = workedMinutes(record.checkIn, now, breakMinutes + record.idleMinutes);
     const status = checkOutStatus({ current: record.status, worked, minHours: ctx.minHours, halfDayLeave: leave.halfOff !== null });
-    const early = working ? earlyBy(minutesOfDay(now, ctx.timezone), expected, schedule.earlyGraceMinutes, false) : 0;
+    const early = working && hasPunctuality(record.status, leave.halfOff)
+      ? earlyBy(minutesFrom(day, now, ctx.timezone), expected, schedule.earlyGraceMinutes, false)
+      : 0;
     const overBreak = working ? overBreakBy(breakMinutes, expected) : 0;
 
     // Guarded on checkOut: null so two simultaneous check-outs can't both apply.
@@ -174,8 +174,6 @@ export class AttendanceClockService {
       avatarUrl: updated.employee.avatarUrl,
       title: updated.employee.title,
       checkOut: updated.checkOut?.toISOString(),
-      checkOutLocation: updated.checkOutLocationName,
-      checkOutLocationType: updated.checkOutLocationType,
       hoursWorked: updated.hoursWorked ? Number(updated.hoursWorked) : null,
     });
     return updated;
@@ -184,8 +182,9 @@ export class AttendanceClockService {
   async startBreak(user: JwtPayload) {
     const employeeId = this.employeeOf(user);
     const ctx = await this.context.forOrg(user.orgId);
+    const { day } = await this.context.currentDay(employeeId, ctx);
     const { count } = await this.prisma.attendanceRecord.updateMany({
-      where: { employeeId, date: toDate(todayIn(ctx.timezone)), checkIn: { not: null }, checkOut: null, breakStartedAt: null },
+      where: { employeeId, date: toDate(day), checkIn: { not: null }, checkOut: null, breakStartedAt: null },
       data: { breakStartedAt: new Date() },
     });
     if (!count) throw new ConflictException('You need to be clocked in and not already on a break');
@@ -195,7 +194,7 @@ export class AttendanceClockService {
   async endBreak(user: JwtPayload) {
     const employeeId = this.employeeOf(user);
     const ctx = await this.context.forOrg(user.orgId);
-    const { record } = await this.todayRecord(employeeId, ctx);
+    const { record } = await this.context.currentDay(employeeId, ctx);
     if (!record?.breakStartedAt || record.checkOut) throw new ConflictException('You are not on a break');
     const minutes = Math.round((Date.now() - record.breakStartedAt.getTime()) / 60_000);
     const { count } = await this.prisma.attendanceRecord.updateMany({
@@ -210,7 +209,7 @@ export class AttendanceClockService {
   async backfillLocation(user: JwtPayload, latitude: number, longitude: number) {
     const employeeId = this.employeeOf(user);
     const ctx = await this.context.forOrg(user.orgId);
-    const { record } = await this.todayRecord(employeeId, ctx);
+    const { record } = await this.context.currentDay(employeeId, ctx);
     if (!record?.checkIn) throw new BadRequestException('No active attendance record for today');
 
     const data: Prisma.AttendanceRecordUpdateInput = {};

@@ -46,8 +46,8 @@ function formatWeekLabel(weekStart: string, weekEnd: string) {
   const start = new Date(weekStart);
   const end = new Date(weekEnd);
 
-  const startLabel = start.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  const endLabel = end.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const startLabel = start.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  const endLabel = end.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
   return `${startLabel} - ${endLabel}`;
 }
 
@@ -118,7 +118,7 @@ export function ShiftSchedulingClient({ weekStart, weekEnd, days, employees, can
 
   function navigateWeek(offsetDays: number) {
     const base = new Date(weekStart);
-    base.setDate(base.getDate() + offsetDays);
+    base.setUTCDate(base.getUTCDate() + offsetDays);
     const params = new URLSearchParams(globalThis.location.search);
     params.set("startDate", toDateOnly(base.toISOString()));
     router.push(`/attendance/scheduling?${params.toString()}`);
@@ -162,19 +162,13 @@ export function ShiftSchedulingClient({ weekStart, weekEnd, days, employees, can
     if (!canEdit) return;
 
     startTransition(async () => {
-      try {
-        if (value === "NOT_SET") {
-          await clearShiftAssignment({ employeeId, date });
-          updateCell(employeeId, date);
-          setToast("Shift cleared");
-        } else {
-          await upsertShiftAssignment({ employeeId, date, shiftType: value });
-          updateCell(employeeId, date, value);
-          setToast("Shift updated");
-        }
-      } catch (error) {
-        setToast(error instanceof Error ? error.message : "Failed to update shift");
-      }
+      const shiftType = value === "NOT_SET" ? undefined : value;
+      const result = shiftType
+        ? await upsertShiftAssignment({ employeeId, date, shiftType })
+        : await clearShiftAssignment({ employeeId, date });
+      if (!result.ok) { setToast(result.error); return; }
+      updateCell(employeeId, date, shiftType);
+      setToast(shiftType ? "Shift updated" : "Shift cleared");
     });
   }
 
@@ -190,23 +184,16 @@ export function ShiftSchedulingClient({ weekStart, weekEnd, days, employees, can
     }
 
     startTransition(async () => {
-      try {
-        const result = await bulkAssignShifts({
-          employeeIds: selectedEmployeeIds,
-          dates: [bulkDate],
-          shiftType: bulkShift,
-          notes: bulkNotes.trim() ? bulkNotes.trim() : undefined,
-        });
-        const summaryParts: string[] = [];
-        summaryParts.push(`Updated ${result.updated} assignment(s)`);
-        if (result.skippedConflicts > 0) {
-          summaryParts.push(`skipped ${result.skippedConflicts} conflict(s)`);
-        }
-        setToast(summaryParts.join(", "));
-        router.refresh();
-      } catch (error) {
-        setToast(error instanceof Error ? error.message : "Bulk assignment failed");
-      }
+      const result = await bulkAssignShifts({
+        employeeIds: selectedEmployeeIds,
+        dates: [bulkDate],
+        shiftType: bulkShift,
+        notes: bulkNotes.trim() ? bulkNotes.trim() : undefined,
+      });
+      if (!result.ok) { setToast(result.error); return; }
+      const skipped = result.skippedConflicts > 0 ? `, skipped ${result.skippedConflicts} conflict(s)` : "";
+      setToast(`Updated ${result.updated} assignment(s)${skipped}`);
+      router.refresh();
     });
   }
 
@@ -214,14 +201,11 @@ export function ShiftSchedulingClient({ weekStart, weekEnd, days, employees, can
     if (!canEdit) return;
 
     startTransition(async () => {
-      try {
-        const result = await copyPreviousWeekSchedule(weekStart);
-        const skipped = result.skippedConflicts > 0 ? `, skipped ${result.skippedConflicts} conflict(s)` : "";
-        setToast(`Copied ${result.copied} shift(s) from previous week${skipped}`);
-        router.refresh();
-      } catch (error) {
-        setToast(error instanceof Error ? error.message : "Copy previous week failed");
-      }
+      const result = await copyPreviousWeekSchedule(weekStart);
+      if (!result.ok) { setToast(result.error); return; }
+      const skipped = result.skippedConflicts > 0 ? `, skipped ${result.skippedConflicts} conflict(s)` : "";
+      setToast(`Copied ${result.copied} shift(s) from previous week${skipped}`);
+      router.refresh();
     });
   }
 

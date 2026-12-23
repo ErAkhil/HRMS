@@ -1,17 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { PlanService } from '../plan/plan.service';
+import { calendarLeaves, shownLeaveType } from './leave-visibility.logic';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Injectable()
 export class ReportsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly plans: PlanService) {}
 
   async getReportsData(user: JwtPayload) {
     const [totalEmployees, departments, openJobs, leaveStats, taskStats] = await Promise.all([
       this.prisma.employee.count({ where: { orgId: user.orgId, isActive: true } }),
       this.prisma.department.findMany({
         where: { org: { id: user.orgId } },
-        include: { _count: { select: { employees: true } } },
+        include: { _count: { select: { employees: { where: { isActive: true } } } } },
         orderBy: { name: 'asc' },
       }),
       this.prisma.jobPosting.count({ where: { orgId: user.orgId, isActive: true } }),
@@ -109,15 +111,14 @@ export class ReportsService {
 
     const leaves = await this.prisma.leaveRequest.findMany({
       where: {
-        employee: { orgId: user.orgId },
-        status: { in: ['APPROVED', 'PENDING', 'REJECTED'] },
+        ...calendarLeaves(user),
         startDate: { lte: endDate },
         endDate: { gte: startDate },
       },
       include: {
         employee: {
           select: {
-            firstName: true, lastName: true,
+            firstName: true, lastName: true, managerId: true,
             department: { select: { name: true } },
           },
         },
@@ -129,7 +130,7 @@ export class ReportsService {
       id: l.id,
       name: `${l.employee.firstName} ${l.employee.lastName.charAt(0)}.`,
       dept: l.employee.department?.name ?? '—',
-      leaveType: l.leaveType,
+      leaveType: shownLeaveType(user, l),
       status: l.status,
       startDate: l.startDate.toISOString(),
       endDate: l.endDate.toISOString(),
@@ -141,26 +142,28 @@ export class ReportsService {
     const startDate = new Date(Date.UTC(year, month, 1));
     const endDate = new Date(Date.UTC(year, month + 1, 0));
 
+    const dueTasks = () => this.prisma.task.findMany({
+      where: {
+        orgId: user.orgId,
+        dueDate: { gte: startDate, lte: endDate },
+        status: { not: 'DONE' },
+      },
+      include: { assignee: { select: { firstName: true, lastName: true } } },
+      orderBy: { dueDate: 'asc' },
+    });
+    // The calendar is on every plan, tasks are not.
+    const showTasks = await this.plans.hasPlan(user.orgId, 'PRO');
     const [leaves, tasks] = await Promise.all([
       this.prisma.leaveRequest.findMany({
         where: {
-          employee: { orgId: user.orgId },
-          status: { in: ['APPROVED', 'PENDING', 'REJECTED'] },
+          ...calendarLeaves(user),
           startDate: { lte: endDate },
           endDate: { gte: startDate },
         },
-        include: { employee: { select: { firstName: true, lastName: true } } },
+        include: { employee: { select: { firstName: true, lastName: true, managerId: true } } },
         orderBy: { startDate: 'asc' },
       }),
-      this.prisma.task.findMany({
-        where: {
-          orgId: user.orgId,
-          dueDate: { gte: startDate, lte: endDate },
-          status: { not: 'DONE' },
-        },
-        include: { assignee: { select: { firstName: true, lastName: true } } },
-        orderBy: { dueDate: 'asc' },
-      }),
+      showTasks ? dueTasks() : ([] as Awaited<ReturnType<typeof dueTasks>>),
     ]);
 
     return {
@@ -169,7 +172,7 @@ export class ReportsService {
         type: 'leave' as const,
         title: `${l.employee.firstName} ${l.employee.lastName.charAt(0)}.`,
         status: l.status,
-        leaveType: l.leaveType,
+        leaveType: shownLeaveType(user, l),
         startDate: l.startDate.toISOString(),
         endDate: l.endDate.toISOString(),
       })),

@@ -1,29 +1,51 @@
-import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { SessionStateService } from '../auth/session-state.service';
+import { isOwnerAccount } from '../auth/owner-account';
 import { LeaveBalanceService } from '../leave/leave-balance.service';
-import * as bcrypt from 'bcryptjs';
-import { generateTempPassword } from '../common/utils/temp-password';
+import { paging, type Page } from '../common/utils/paging';
+import { MANAGER } from './manager-check';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
-import type { CreateEmployeeDto } from './dto/create-employee.dto';
-import type { UpdateEmployeeDto } from './dto/update-employee.dto';
+import type { ListEmployeesDto } from './dto/list-employees.dto';
+
+const isHrRole = (user: JwtPayload) => user.role === 'HR_ADMIN' || user.role === 'SUPER_ADMIN';
+
+const BY_NAME = [{ firstName: 'asc' }, { lastName: 'asc' }, { id: 'asc' }] satisfies Prisma.EmployeeOrderByWithRelationInput[];
+
+/** Every word must appear in the name, title or email, so "sarah mit" finds Sarah Mitchell. */
+function matching(search = ''): Prisma.EmployeeWhereInput[] {
+  return search.split(/\s+/).filter(Boolean).map((word) => {
+    const contains = { contains: word, mode: 'insensitive' as const };
+    return { OR: [{ firstName: contains }, { lastName: contains }, { title: contains }, { email: contains }] };
+  });
+}
 
 @Injectable()
 export class EmployeesService {
   constructor(
     private prisma: PrismaService,
-    private sessions: SessionStateService,
     private leaveBalances: LeaveBalanceService,
   ) {}
 
-  async findAll(user: JwtPayload) {
-    const rows = await this.prisma.employee.findMany({
-      where: { orgId: user.orgId, isActive: true },
-      include: { department: { select: { name: true } } },
-      orderBy: { firstName: 'asc' },
-    });
+  async findAll(user: JwtPayload, query: ListEmployeesDto = {}) {
+    const { page, pageSize, window } = paging(query);
+    const where: Prisma.EmployeeWhereInput = {
+      orgId: user.orgId,
+      isActive: true,
+      ...(query.departmentId && { departmentId: query.departmentId }),
+      AND: matching(query.search),
+    };
+    const [rows, total] = await Promise.all([
+      this.prisma.employee.findMany({
+        where,
+        include: { department: { select: { name: true } }, manager: { select: MANAGER }, user: { select: { role: true } } },
+        orderBy: query.sort === 'newest' ? [{ startDate: 'desc' }, ...BY_NAME] : BY_NAME,
+        ...window,
+      }),
+      this.prisma.employee.count({ where }),
+    ]);
 
-    return rows.map((e) => ({
+    const items = rows.map((e) => ({
       id: e.id,
       firstName: e.firstName,
       lastName: e.lastName,
@@ -36,7 +58,29 @@ export class EmployeesService {
       isActive: e.isActive,
       startDate: e.startDate.toISOString(),
       department: e.department,
+      manager: e.manager ?? null,
+      // Pickers warn when a chosen manager can't approve anything; only HR sees login roles.
+      role: isHrRole(user) ? (e.user?.role ?? null) : null,
     }));
+    return { items, total, page, pageSize } satisfies Page<(typeof items)[number]>;
+  }
+
+  /** Headcounts for the whole company, whatever page or filter the list shows. */
+  async getOverview(user: JwtPayload) {
+    const where = { orgId: user.orgId, isActive: true };
+    const [byDepartment, byType, departments] = await Promise.all([
+      this.prisma.employee.groupBy({ by: ['departmentId'], where, _count: { _all: true } }),
+      this.prisma.employee.groupBy({ by: ['employmentType'], where, _count: { _all: true } }),
+      this.prisma.department.findMany({ where: { orgId: user.orgId }, select: { id: true, name: true } }),
+    ]);
+    const names = new Map(departments.map((d) => [d.id, d.name]));
+    return {
+      total: byType.reduce((sum, row) => sum + row._count._all, 0),
+      departments: byDepartment
+        .map((row) => ({ name: (row.departmentId && names.get(row.departmentId)) || null, count: row._count._all }))
+        .sort((a, b) => b.count - a.count),
+      employmentTypes: byType.map((row) => ({ name: row.employmentType, count: row._count._all })),
+    };
   }
 
   async findOne(id: string, user: JwtPayload) {
@@ -44,18 +88,21 @@ export class EmployeesService {
       where: { id, orgId: user.orgId },
       include: {
         department: { select: { id: true, name: true, color: true } },
-        manager: { select: { firstName: true, lastName: true, title: true } },
+        manager: { select: { ...MANAGER, title: true } },
         goals: { where: { status: { not: 'COMPLETED' } }, take: 5 },
+        user: { select: { role: true, email: true } },
       },
     });
 
     if (!emp) throw new NotFoundException('Employee not found');
 
+    const isHr = isHrRole(user);
     // Compensation, leave and goals are private to the employee, their manager and HR.
     const canSeePrivate =
-      user.role === 'HR_ADMIN' || user.role === 'SUPER_ADMIN' ||
+      isHr ||
       emp.id === user.employeeId || (!!user.employeeId && emp.managerId === user.employeeId);
 
+    const activeReports = isHr ? await this.prisma.employee.count({ where: { orgId: user.orgId, managerId: emp.id, isActive: true } }) : 0;
     const balances = canSeePrivate
       ? (await this.leaveBalances.forEmployee(emp.id, user.orgId, new Date().getUTCFullYear())).filter((b) => !b.unlimited)
       : [];
@@ -73,9 +120,12 @@ export class EmployeesService {
       salary: canSeePrivate ? Number(emp.salary) : null,
       avatarUrl: emp.avatarUrl,
       isActive: emp.isActive,
+      isOwner: isOwnerAccount(emp.user),
+      role: isHr ? emp.user.role : null,
       departmentId: emp.departmentId,
       department: emp.department,
       manager: emp.manager,
+      activeReports,
       leaveBalances: balances.map((b) => ({
         id: b.leaveType,
         leaveType: b.leaveType,
@@ -150,107 +200,5 @@ export class EmployeesService {
       where: { orgId: user.orgId },
       orderBy: { name: 'asc' },
     });
-  }
-
-  async create(dto: CreateEmployeeDto, user: JwtPayload) {
-    const email = dto.email.trim().toLowerCase();
-    const existing = await this.prisma.user.findUnique({ where: { email } });
-    if (existing) throw new BadRequestException('A user with this email already exists');
-
-    const tempPassword = generateTempPassword();
-    const passwordHash = await bcrypt.hash(tempPassword, 12);
-
-    const newUser = await this.prisma.user.create({
-      data: {
-        email,
-        passwordHash,
-        mustChangePassword: true,
-        role: dto.role ?? 'EMPLOYEE',
-        orgId: user.orgId,
-      },
-    });
-
-    const count = await this.prisma.employee.count({ where: { orgId: user.orgId } });
-    const employeeCode = `EMP-${String(count + 1).padStart(4, '0')}`;
-
-    const employee = await this.prisma.employee.create({
-      data: {
-        userId: newUser.id,
-        orgId: user.orgId,
-        employeeCode,
-        firstName: dto.firstName,
-        lastName: dto.lastName,
-        email,
-        phone: dto.phone,
-        title: dto.title,
-        departmentId: dto.departmentId,
-        employmentType: dto.employmentType ?? 'Full-time',
-        startDate: new Date(dto.startDate),
-        salary: dto.salary,
-      },
-    });
-
-    return { ...employee, salary: Number(employee.salary), tempPassword };
-  }
-
-  async update(id: string, dto: UpdateEmployeeDto, user: JwtPayload) {
-    const employee = await this.prisma.employee.findFirst({ where: { id, orgId: user.orgId } });
-    if (!employee) throw new NotFoundException('Employee not found');
-
-    const updated = await this.prisma.employee.update({
-      where: { id },
-      data: {
-        firstName: dto.firstName,
-        lastName: dto.lastName,
-        phone: dto.phone ?? null,
-        title: dto.title,
-        departmentId: dto.departmentId ?? null,
-        employmentType: dto.employmentType ?? 'Full-time',
-        salary: dto.salary,
-      },
-    });
-    return { ...updated, salary: Number(updated.salary) };
-  }
-
-  async resetPassword(id: string, user: JwtPayload) {
-    const employee = await this.prisma.employee.findFirst({
-      where: { id, orgId: user.orgId },
-      include: { user: { select: { role: true, isActive: true } } },
-    });
-    if (!employee) throw new NotFoundException('Employee not found');
-    if (employee.id === user.employeeId) {
-      throw new BadRequestException('Use "Change password" to update your own password');
-    }
-    if (!employee.user.isActive) throw new BadRequestException('This account is deactivated');
-    if (employee.user.role === 'SUPER_ADMIN' && user.role !== 'SUPER_ADMIN') {
-      throw new ForbiddenException('Only a super admin can reset this account');
-    }
-
-    const tempPassword = generateTempPassword();
-    await this.prisma.user.update({
-      where: { id: employee.userId },
-      data: {
-        passwordHash: await bcrypt.hash(tempPassword, 12),
-        mustChangePassword: true,
-        passwordChangedAt: new Date(),
-        tokenVersion: { increment: 1 },
-      },
-    });
-    this.sessions.invalidate(employee.userId);
-    return { email: employee.email, tempPassword };
-  }
-
-  async deactivate(id: string, user: JwtPayload) {
-    const employee = await this.prisma.employee.findFirst({ where: { id, orgId: user.orgId } });
-    if (!employee) throw new NotFoundException('Employee not found');
-    if (employee.id === user.employeeId) {
-      throw new BadRequestException('Cannot deactivate your own account');
-    }
-
-    await this.prisma.employee.update({ where: { id }, data: { isActive: false } });
-    await this.prisma.user.update({ where: { id: employee.userId }, data: { isActive: false } });
-    this.sessions.invalidate(employee.userId);
-
-    return { success: true };
   }
 }

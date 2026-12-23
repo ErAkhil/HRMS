@@ -43,7 +43,7 @@ export function MarketingFooter() {
             <ul className="space-y-3">
               {[
                 { label: "About", href: "/about" },
-                { label: "Blog", href: "/blog" },
+                { label: "Guides", href: "/blog" },
                 { label: "Careers", href: "/careers" },
                 { label: "Contact", href: "/contact" },
               ].map((item) => (

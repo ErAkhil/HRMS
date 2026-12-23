@@ -1,5 +1,6 @@
-import type { FormState, Employee } from "./dept-types";
+import type { FormState } from "./dept-types";
 import { COLOR_SWATCHES } from "./dept-types";
+import { HeadPicker } from "./head-picker";
 
 export function DeptFormModal({
   title,
@@ -9,7 +10,6 @@ export function DeptFormModal({
   onClose,
   error,
   isPending,
-  employees,
   submitLabel,
 }: Readonly<{
   title: string;
@@ -19,7 +19,6 @@ export function DeptFormModal({
   onClose: () => void;
   error: string;
   isPending: boolean;
-  employees: Employee[];
   submitLabel: string;
 }>) {
   return (
@@ -90,25 +89,7 @@ export function DeptFormModal({
             </div>
           </div>
 
-          <div>
-            <label htmlFor="dept-head" className="label-field">
-              Department Head <span className="text-muted font-normal">(optional)</span>
-            </label>
-            <select
-              id="dept-head"
-              value={form.headId}
-              onChange={(e) => setForm((f) => ({ ...f, headId: e.target.value }))}
-              className="input-field"
-            >
-              <option value="">— No head assigned —</option>
-              {employees.map((emp) => (
-                <option key={emp.id} value={emp.id}>
-                  {emp.firstName} {emp.lastName} · {emp.title}
-                  {emp.department ? ` (${emp.department.name})` : ""}
-                </option>
-              ))}
-            </select>
-          </div>
+          <HeadPicker selected={form.head} onSelect={(head) => setForm((f) => ({ ...f, head }))} />
 
           <div className="flex gap-3 pt-1">
             <button type="button" onClick={onClose} className="btn-secondary flex-1">

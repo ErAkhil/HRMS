@@ -1,3 +1,4 @@
+import { hasPlanAccess, requireAuth } from "@/lib/session";
 import { getMyLeaveBalances } from "@/lib/actions/leave";
 import { getMyAttendanceDay } from "@/lib/actions/attendance";
 import { getUpcomingCelebrations } from "@/lib/actions/celebrations";
@@ -5,6 +6,8 @@ import { getNotifications } from "@/lib/actions/notifications";
 import { getCalendarData } from "@/lib/actions/reports";
 import { getChannels } from "@/lib/actions/collaboration";
 import { getMeetings } from "@/lib/actions/meetings";
+import { getSetupProgress } from "@/lib/actions/setup";
+import { getPlanSeats } from "@/lib/actions/plan";
 import { AIInsightsCard } from "../(home)/_components/ai-insights-card";
 import { AttendanceWidget } from "../(home)/_components/attendance-widget";
 import { BirthdayStrip } from "../(home)/_components/birthday-strip";
@@ -14,23 +17,39 @@ import { GreetingHeader } from "../(home)/_components/greeting-header";
 import { LeaveBalanceCard } from "../(home)/_components/leave-balance-card";
 import { QuickActionsGrid } from "../(home)/_components/quick-actions-grid";
 import { TeamActivityFeed } from "../(home)/_components/team-activity-feed";
+import { orElse } from "@/lib/or-else";
+import { GetStartedPanel } from "./_components/get-started-panel";
+import { SeatsCard } from "./_components/seats-card";
+
+const LIVE_SHOWN = 2;
 
 export default async function EmployeeDashboard() {
+  const user = await requireAuth();
   const now = new Date();
-  const [leaveBalances, rawAttendance, celebrations, notifications, calendarData, channels, meetings] = await Promise.all([
-    getMyLeaveBalances().catch(() => []),
-    getMyAttendanceDay().catch(() => null),
-    getUpcomingCelebrations().catch(() => []),
-    getNotifications().catch(() => []),
-    getCalendarData(now.getMonth(), now.getFullYear()).catch(() => ({ leaveEvents: [], taskEvents: [] })),
-    getChannels().catch(() => []),
-    getMeetings().catch(() => []),
+  const isAdmin = user.role === "HR_ADMIN" || user.role === "SUPER_ADMIN";
+  const [leaveBalances, rawAttendance, celebrations, notifications, calendarData, channels, live, setup, seats] = await Promise.all([
+    getMyLeaveBalances().catch(orElse([])),
+    getMyAttendanceDay().catch(orElse(null)),
+    getUpcomingCelebrations().catch(orElse([])),
+    getNotifications().catch(orElse([])),
+    getCalendarData(now.getMonth(), now.getFullYear()).catch(orElse({ leaveEvents: [], taskEvents: [] })),
+    getChannels().catch(orElse([])),
+    hasPlanAccess(user.plan, "PRO_MAX") ? getMeetings({ when: "live", pageSize: LIVE_SHOWN }).catch(orElse(null)) : null,
+    isAdmin ? getSetupProgress() : null,
+    isAdmin ? getPlanSeats() : null,
   ]);
-  const liveMeetings = meetings.filter((m) => m.isLive);
+
+  const showSetup = !!setup && setup.doneCount < setup.total;
 
   return (
     <div className="space-y-4 md:space-y-6">
       <GreetingHeader />
+      {(showSetup || seats) && (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3 md:gap-6">
+          {showSetup && <div className="md:col-span-2"><GetStartedPanel progress={setup} /></div>}
+          {seats && <div className={showSetup ? "" : "md:col-span-3"}><SeatsCard seats={seats} /></div>}
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3 md:gap-6">
         <AttendanceWidget day={rawAttendance} />
         <LeaveBalanceCard balances={leaveBalances} />
@@ -49,10 +68,10 @@ export default async function EmployeeDashboard() {
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-12 md:gap-6">
         <div className="md:col-span-12">
-          <CollaborationPreview channels={channels} liveMeetings={liveMeetings} />
+          <CollaborationPreview channels={channels} liveMeetings={live?.items ?? []} liveCount={live?.counts.live ?? 0} />
         </div>
       </div>
-      <BirthdayStrip celebrations={celebrations} />
+      <BirthdayStrip celebrations={celebrations} canMessage={hasPlanAccess(user.plan, "PRO_MAX")} />
     </div>
   );
 }

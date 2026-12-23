@@ -146,13 +146,10 @@ export function GoalsList({ goals, setToast }: Readonly<GoalsListProps>) {
     const clamped = Math.min(100, Math.max(0, editValue));
     setEditingId(null);
     startTransition(async () => {
-      try {
-        await updateGoalProgress(goalId, clamped);
-        setToast("Goal progress updated!");
-        router.refresh();
-      } catch {
-        setToast("Failed to update progress");
-      }
+      const result = await updateGoalProgress(goalId, clamped);
+      if (!result.ok) { setToast(result.error); return; }
+      setToast("Goal progress updated!");
+      router.refresh();
     });
   }
 

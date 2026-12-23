@@ -10,6 +10,7 @@ const PUBLIC_PATHS = [
   "/register",
   "/forgot-password",
   "/reset-password",
+  "/invite",
   "/features",
   "/pricing",
   "/changelog",
@@ -22,6 +23,7 @@ const PUBLIC_PATHS = [
   "/terms",
   "/cookies",
   "/gdpr",
+  "/api/contact",
 ];
 
 export default auth((req) => {
@@ -34,14 +36,19 @@ export default auth((req) => {
     return;
   }
 
+  const isApi = pathname.startsWith("/api/");
+
   if (!req.auth) {
+    // fetch() callers need a status they can act on, not a 302 to an HTML login page.
+    if (isApi) return Response.json({ error: "Unauthorized" }, { status: 401 });
     const loginUrl = new URL("/login", req.url);
-    loginUrl.searchParams.set("callbackUrl", pathname);
+    loginUrl.searchParams.set("callbackUrl", `${pathname}${req.nextUrl.search}`);
     return Response.redirect(loginUrl);
   }
 
   const mustChange = req.auth.user?.mustChangePassword === true;
   if (mustChange && pathname !== "/change-password") {
+    if (isApi) return Response.json({ error: "Password change required" }, { status: 403 });
     return Response.redirect(new URL("/change-password", req.url));
   }
   if (!mustChange && pathname === "/change-password") {

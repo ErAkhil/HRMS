@@ -5,6 +5,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ApplyLeaveDto, DecideLeaveDto, PreviewLeaveDto } from './dto/apply-leave.dto';
+import { LeaveRequestsQueryDto } from './dto/leave-requests-query.dto';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Controller('leave')
@@ -18,12 +19,8 @@ export class LeaveController {
   }
 
   @Get('requests')
-  getRequests(
-    @CurrentUser() user: JwtPayload,
-    @Query('status') status?: string,
-    @Query('scope') scope?: string,
-  ) {
-    return this.leave.getRequests(user, status, scope === 'mine' || scope === 'approvals' ? scope : undefined);
+  getRequests(@CurrentUser() user: JwtPayload, @Query() query: LeaveRequestsQueryDto) {
+    return this.leave.getRequests(user, query);
   }
 
   @Get('summary')

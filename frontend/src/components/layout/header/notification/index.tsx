@@ -5,6 +5,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useSocket } from "@/hooks/use-socket";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { BellIcon } from "./icons";
@@ -42,7 +43,8 @@ type DisplayNotif = {
 };
 
 export function Notification() {
-  const { data: session } = useSession();
+  const { data: session, update } = useSession();
+  const router = useRouter();
   const currentUserId = session?.user?.id;
   const [isOpen, setIsOpen] = useState(false);
   const [sysNotifs, setSysNotifs] = useState<NotificationItem[]>([]);
@@ -96,7 +98,8 @@ export function Notification() {
   }, [currentUserId]);
 
   const handleCallInvite = useCallback((data: unknown) => {
-    const p = data as { callerName: string; type: "audio" | "video"; conversationId?: string };
+    const p = data as { callerId: string; callerName: string; type: "audio" | "video"; conversationId?: string };
+    if (p.callerId === currentUserId) return;
     setRtNotifs((prev) => [
       {
         id: `call-${Date.now()}`,
@@ -109,12 +112,18 @@ export function Notification() {
       },
       ...prev.slice(0, 9),
     ]);
-  }, []);
+  }, [currentUserId]);
+
+  // An admin changed this person's role or their company's plan; the menu and page access depend on both.
+  const handleSessionChanged = useCallback(() => {
+    void update({ refresh: true }).then(() => router.refresh());
+  }, [update, router]);
 
   useSocket({
     "dm:new": handleDmNew,
     "message:new": handleMessageNew,
     "call:invite": handleCallInvite,
+    "session:changed": handleSessionChanged,
   });
 
   // ─── Derived state ────────────────────────────────────────────────────────────

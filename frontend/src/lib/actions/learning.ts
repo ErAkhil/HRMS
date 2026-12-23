@@ -3,6 +3,8 @@
 import { requireAuth } from "@/lib/session";
 import { revalidatePath } from "next/cache";
 import { api } from "@/lib/api-client";
+import type { ActionResult } from "./approval-routing";
+import { actionFailure } from "./utils";
 
 export type Enrollment = {
   id: string;
@@ -51,15 +53,25 @@ export async function getOrgLearningStats() {
   }>("/learning/stats");
 }
 
-export async function enrollInCourse(courseId: string) {
+export async function enrollInCourse(courseId: string): Promise<ActionResult> {
   await requireAuth();
-  await api.post<unknown>("/learning/enroll", { courseId });
+  try {
+    await api.post<unknown>("/learning/enroll", { courseId });
+  } catch (err) {
+    return actionFailure(err, "Failed to enroll");
+  }
   revalidatePath("/learning");
   revalidatePath("/learning/courses");
+  return { ok: true };
 }
 
-export async function updateCourseProgress(enrollmentId: string, progress: number) {
+export async function updateCourseProgress(enrollmentId: string, progress: number): Promise<ActionResult> {
   await requireAuth();
-  await api.patch<unknown>(`/learning/progress/${enrollmentId}`, { progress });
+  try {
+    await api.patch<unknown>(`/learning/progress/${enrollmentId}`, { progress });
+  } catch (err) {
+    return actionFailure(err, "Failed to update progress");
+  }
   revalidatePath("/learning");
+  return { ok: true };
 }

@@ -28,14 +28,14 @@ const PLANS: {
   {
     id: "PRO",
     name: "Pro",
-    price: "$12",
+    price: "₹2,499",
     description: "Payroll, tasks, and performance tracking",
     color: "border-sky-300 dark:border-sky-700",
   },
   {
     id: "PRO_PLUS",
     name: "Pro+",
-    price: "$24",
+    price: "₹4,999",
     description: "Recruitment, learning, and deep analytics",
     color: "border-primary-400 dark:border-primary-600",
     badge: "Popular",
@@ -43,13 +43,14 @@ const PLANS: {
   {
     id: "PRO_MAX",
     name: "Pro Max",
-    price: "$49",
+    price: "₹8,999",
     description: "Everything — AI, collaboration, onboarding",
     color: "border-violet-400 dark:border-violet-600",
   },
 ];
 
 const FEATURES: { label: string; basic: boolean | string; pro: boolean | string; pro_plus: boolean | string; pro_max: boolean | string }[] = [
+  { label: "Employees", basic: "Up to 10", pro: "Up to 100", pro_plus: "Up to 500", pro_max: "Unlimited" },
   // Core
   { label: "Employee Directory", basic: true, pro: true, pro_plus: true, pro_max: true },
   { label: "Org Chart", basic: true, pro: true, pro_plus: true, pro_max: true },
@@ -98,7 +99,7 @@ function CrossIcon() {
   );
 }
 
-export function UpgradeClient({ currentPlan }: Readonly<{ currentPlan: Plan }>) {
+export function UpgradeClient({ currentPlan, trialing = false }: Readonly<{ currentPlan: Plan; trialing?: boolean }>) {
   const router = useRouter();
   const [targetPlan, setTargetPlan] = useState<Plan | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -110,19 +111,15 @@ export function UpgradeClient({ currentPlan }: Readonly<{ currentPlan: Plan }>) 
   function handleUpgrade(plan: Plan) {
     setTargetPlan(plan);
     startTransition(async () => {
-      try {
-        const res = await requestOrgUpgrade({ plan });
-        setToast(
-          res.applied
-            ? `Plan upgraded to ${planLabels[plan]}`
-            : `Upgrade request for ${planLabels[plan]} sent to your platform administrator`,
-        );
-        if (res.applied) router.refresh();
-      } catch (err) {
-        setToast(err instanceof Error ? err.message : "Could not process upgrade request");
-      } finally {
-        setTargetPlan(null);
-      }
+      const result = await requestOrgUpgrade({ plan });
+      setTargetPlan(null);
+      if (!result.ok) { setToast(result.error); return; }
+      setToast(
+        result.applied
+          ? `Plan upgraded to ${planLabels[plan]}`
+          : `Upgrade request for ${planLabels[plan]} sent to your platform administrator`,
+      );
+      if (result.applied) router.refresh();
     });
   }
 
@@ -132,7 +129,7 @@ export function UpgradeClient({ currentPlan }: Readonly<{ currentPlan: Plan }>) 
       <div className="text-center">
         <h1 className="text-2xl font-bold text-dark dark:text-white">Choose Your Plan</h1>
         <p className="mt-1 text-sm text-dark-5 dark:text-dark-6">
-          You are currently on the <span className="font-semibold text-dark dark:text-white">{planLabels[currentPlan]}</span> plan
+          You are currently on the <span className="font-semibold text-dark dark:text-white">{planLabels[currentPlan]}</span> plan{trialing ? " (free trial)" : ""}. Prices exclude GST.
         </p>
       </div>
 
@@ -140,8 +137,9 @@ export function UpgradeClient({ currentPlan }: Readonly<{ currentPlan: Plan }>) 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {PLANS.map((plan) => {
           const rank = PLAN_RANK[plan.id];
-          const isCurrent = plan.id === currentPlan;
-          const isDowngrade = rank < currentRank;
+          // During a trial every plan is a real choice for when it ends, the trial plan included.
+          const isCurrent = plan.id === currentPlan && !trialing;
+          const isDowngrade = rank < currentRank && !trialing;
 
           return (
             <div
@@ -165,7 +163,7 @@ export function UpgradeClient({ currentPlan }: Readonly<{ currentPlan: Plan }>) 
               <h2 className="text-lg font-bold text-dark dark:text-white">{plan.name}</h2>
               <div className="mt-1 flex items-end gap-1">
                 <span className="text-2xl font-extrabold text-dark dark:text-white">{plan.price}</span>
-                {plan.price !== "Free" && <span className="mb-0.5 text-xs text-dark-5 dark:text-dark-6">/user/mo</span>}
+                {plan.price !== "Free" && <span className="mb-0.5 text-xs text-dark-5 dark:text-dark-6">/month</span>}
               </div>
               <p className="mt-2 text-xs text-dark-5 dark:text-dark-6 flex-1">{plan.description}</p>
 
@@ -188,7 +186,9 @@ export function UpgradeClient({ currentPlan }: Readonly<{ currentPlan: Plan }>) 
                     ? "Downgrade"
                     : isPending && targetPlan === plan.id
                       ? "Processing…"
-                      : "Upgrade Now"}
+                      : trialing
+                        ? (plan.id === currentPlan ? `Keep ${plan.name}` : `Choose ${plan.name}`)
+                        : "Upgrade Now"}
               </button>
             </div>
           );
@@ -250,9 +250,9 @@ export function UpgradeClient({ currentPlan }: Readonly<{ currentPlan: Plan }>) 
       </div>
 
       <p className="text-center text-xs text-dark-5 dark:text-dark-6">
-        To change your plan, contact your account manager or{" "}
+        To change your plan,{" "}
         <Link href="/contact" className="text-primary-600 hover:underline dark:text-primary-400">
-          reach out to support
+          contact us
         </Link>
         .
       </p>

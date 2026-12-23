@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { requireAuth, requireRole } from "@/lib/session";
 import { api } from "@/lib/api-client";
@@ -32,7 +33,11 @@ export type IdleAlert = {
 
 export type IdleResult<T = undefined> = { ok: true; data: T } | { ok: false; error: string; conflict?: boolean };
 
-const message = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
+/** Lets the sign-out redirect of an expired session through instead of turning it into a message. */
+function message(err: unknown, fallback: string) {
+  unstable_rethrow(err);
+  return err instanceof Error ? err.message : fallback;
+}
 const dayKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const iso = z.string().datetime();
 
@@ -40,7 +45,8 @@ export async function getIdleConfig(): Promise<IdleConfig | null> {
   await requireAuth();
   try {
     return await api.get<IdleConfig>("/attendance/idle/config");
-  } catch {
+  } catch (err) {
+    unstable_rethrow(err);
     // Below PRO MAX the endpoint is plan-gated: no idle tracking for this user.
     return null;
   }
@@ -108,7 +114,8 @@ export async function getMyIdleDay(date?: string): Promise<IdleDay | null> {
   const q = date && dayKey.safeParse(date).success ? `?date=${date}` : "";
   try {
     return await api.get<IdleDay>(`/attendance/idle/mine${q}`);
-  } catch {
+  } catch (err) {
+    unstable_rethrow(err);
     return null;
   }
 }

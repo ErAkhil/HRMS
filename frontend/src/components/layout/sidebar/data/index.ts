@@ -123,7 +123,7 @@ export const NAV_DATA: { label: string; items: NavEntry[] }[] = [
         items: [
           { title: "KPIs & Goals", url: "/performance",            roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"], minPlan: "PRO" },
           { title: "Reviews",      url: "/performance/reviews",    roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER"],           minPlan: "PRO" },
-          { title: "Analytics",    url: "/performance/analytics",  roles: ["SUPER_ADMIN","HR_ADMIN"],                    minPlan: "PRO_PLUS" },
+          { title: "Analytics",    url: "/performance/analytics",  roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER"],          minPlan: "PRO_PLUS" },
         ],
       },
       {
@@ -165,9 +165,10 @@ export const NAV_DATA: { label: string; items: NavEntry[] }[] = [
         roles: ["SUPER_ADMIN","HR_ADMIN"],
         items: [
           { title: "Organizations",  url: "/admin/organizations", roles: ["SUPER_ADMIN"] },
+          { title: "Talent introductions", url: "/admin/talent", roles: ["SUPER_ADMIN"] },
           { title: "Users & Roles",  url: "/admin/users",         roles: ["SUPER_ADMIN","HR_ADMIN"] },
           { title: "Workflows",      url: "/admin/workflows",     roles: ["SUPER_ADMIN","HR_ADMIN"] },
-          { title: "Security",       url: "/admin/security",      roles: ["SUPER_ADMIN"] },
+          { title: "Security",       url: "/admin/security",      roles: ["SUPER_ADMIN","HR_ADMIN"] },
           { title: "Audit Logs",     url: "/admin/audit",         roles: ["SUPER_ADMIN","HR_ADMIN"] },
           { title: "Activity Log",   url: "/admin/activity",      roles: ["SUPER_ADMIN","HR_ADMIN"], minPlan: "PRO_PLUS" },
           { title: "Email Log",      url: "/admin/emails",        roles: ["SUPER_ADMIN","HR_ADMIN"] },

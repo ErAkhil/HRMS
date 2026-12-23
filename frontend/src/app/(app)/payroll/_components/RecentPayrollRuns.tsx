@@ -26,7 +26,7 @@ export function RecentPayrollRuns({ runs = [] }: { runs?: SerializedPayrollRun[]
               <th className="px-5 py-3 text-left text-xs font-semibold text-dark-5 dark:text-dark-6">Period</th>
               <th className="px-5 py-3 text-left text-xs font-semibold text-dark-5 dark:text-dark-6">Processed</th>
               <th className="px-5 py-3 text-right text-xs font-semibold text-dark-5 dark:text-dark-6">Employees</th>
-              <th className="px-5 py-3 text-right text-xs font-semibold text-dark-5 dark:text-dark-6">Total Payout</th>
+              <th className="px-5 py-3 text-right text-xs font-semibold text-dark-5 dark:text-dark-6">Total Net Pay</th>
               <th className="px-5 py-3 text-left text-xs font-semibold text-dark-5 dark:text-dark-6">Status</th>
             </tr>
           </thead>

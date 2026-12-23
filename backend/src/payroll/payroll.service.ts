@@ -1,5 +1,7 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { eachDay, toDate, toKey, todayIn, weekday } from '../leave/leave-dates';
+import { monthlyPay, payDays, payrollTotals } from './payroll.logic';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Injectable()
@@ -60,7 +62,8 @@ export class PayrollService {
     const rows = await this.prisma.payslip.findMany({
       where: { employeeId: user.employeeId },
       include: { payrollRun: { select: { month: true, year: true, status: true } } },
-      orderBy: { createdAt: 'desc' },
+      // By pay month: an older month can be run after a newer one.
+      orderBy: [{ payrollRun: { year: 'desc' } }, { payrollRun: { month: 'desc' } }],
     });
     // Decimal serializes to a JSON string; payslip pages do arithmetic on these.
     return rows.map((p) => ({
@@ -102,48 +105,49 @@ export class PayrollService {
   }
 
   async runPayroll(month: number, year: number, user: JwtPayload) {
-    const employees = await this.prisma.employee.findMany({
-      where: { orgId: user.orgId, isActive: true },
-    });
+    const { orgId } = user;
+    const org = await this.prisma.organization.findUniqueOrThrow({ where: { id: orgId }, select: { timezone: true, workDays: true } });
+    const first = `${year}-${String(month).padStart(2, '0')}-01`;
+    const last = toKey(new Date(Date.UTC(year, month, 0)));
+    if (first > todayIn(org.timezone)) throw new BadRequestException('Payroll can only be run for a month that has started');
 
-    const payrollRun = await this.prisma.payrollRun.create({
+    const existing = await this.prisma.payrollRun.findUnique({ where: { orgId_month_year: { orgId, month, year } }, select: { id: true } });
+    if (existing) throw new ConflictException('Payroll has already been run for this month');
+
+    const inMonth = { gte: toDate(first), lte: toDate(last) };
+    const [employees, holidays] = await Promise.all([
+      this.prisma.employee.findMany({
+        where: {
+          orgId,
+          startDate: { lte: inMonth.lte },
+          OR: [{ isActive: true, endDate: null }, { endDate: { gte: inMonth.gte } }],
+        },
+        select: {
+          id: true, salary: true, startDate: true, endDate: true,
+          leaveRequests: {
+            where: { status: 'APPROVED', leaveType: 'UNPAID', startDate: { lte: inMonth.lte }, endDate: { gte: inMonth.gte } },
+            select: { startDate: true, endDate: true, halfDay: true },
+          },
+        },
+      }),
+      this.prisma.holiday.findMany({ where: { orgId, optional: false, date: inMonth }, select: { date: true } }),
+    ]);
+    if (!employees.length) throw new BadRequestException('Nobody was employed in this month');
+
+    const closed = new Set(holidays.map((h) => toKey(h.date)));
+    const workingDays = [...eachDay(first, last)].filter((d) => org.workDays.includes(weekday(d)) && !closed.has(d));
+    const pay = employees.map((e) => ({
+      employeeId: e.id,
+      ...monthlyPay(Number(e.salary), payDays(workingDays, e, e.leaveRequests)),
+    }));
+
+    return this.prisma.payrollRun.create({
       data: {
-        orgId: user.orgId, month, year,
-        status: 'PROCESSING',
-        totalGross: 0, totalNet: 0, totalDeductions: 0,
-      },
-    });
-
-    let totalGross = 0;
-    let totalDeductions = 0;
-
-    const payslipsData = employees.map((emp) => {
-      const basic = Number(emp.salary);
-      const hra = basic * 0.4;
-      const allowances = basic * 0.1;
-      const gross = basic + hra + allowances;
-      const tax = gross * 0.1;
-      const pf = basic * 0.12;
-      const deductions = tax + pf;
-      totalGross += gross;
-      totalDeductions += deductions;
-      return {
-        employeeId: emp.id, payrollRunId: payrollRun.id,
-        basicSalary: basic, hra, allowances, grossPay: gross,
-        taxDeduction: tax, pfDeduction: pf, netPay: gross - deductions,
-      };
-    });
-
-    await this.prisma.payslip.createMany({ data: payslipsData });
-
-    return this.prisma.payrollRun.update({
-      where: { id: payrollRun.id },
-      data: {
+        orgId, month, year,
         status: 'PROCESSED',
-        totalGross,
-        totalNet: totalGross - totalDeductions,
-        totalDeductions,
+        ...payrollTotals(pay),
         processedAt: new Date(),
+        payslips: { create: pay },
       },
     });
   }
@@ -161,14 +165,15 @@ export class PayrollService {
     const trend = payrollRuns.slice(-6).map((r) => ({
       label: monthNames[r.month - 1] ?? `M${r.month}`,
       total: Number(r.totalGross),
+      net: Number(r.totalNet),
+      deductions: Number(r.totalDeductions),
     }));
 
     const latestRun = payrollRuns[payrollRuns.length - 1] ?? null;
     const latestTotal = latestRun ? Number(latestRun.totalGross) : 0;
     const latestNet = latestRun ? Number(latestRun.totalNet) : 0;
     const latestDeductions = latestRun ? Number(latestRun.totalDeductions) : 0;
-    const avgSalary = headcount > 0 && latestTotal > 0 ? Math.round(latestTotal / headcount) : 0;
-
+    let avgSalary = 0;
     let deptCosts: { dept: string; grossTotal: number; count: number }[] = [];
     if (latestRun) {
       const payslips = await this.prisma.payslip.findMany({
@@ -184,6 +189,7 @@ export class PayrollService {
       deptCosts = Array.from(deptMap.entries())
         .map(([dept, d]) => ({ dept, ...d }))
         .sort((a, b) => b.grossTotal - a.grossTotal);
+      avgSalary = payslips.length > 0 ? Math.round(latestTotal / payslips.length) : 0;
     }
 
     return { trend, latestTotal, latestNet, latestDeductions, avgSalary, headcount, deptCosts, hasData: payrollRuns.length > 0 };

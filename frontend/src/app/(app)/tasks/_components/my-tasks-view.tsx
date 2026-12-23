@@ -13,17 +13,21 @@ interface MyTasksViewProps {
   setToast: (msg: string) => void;
 }
 
-const today = new Date();
-today.setHours(0, 0, 0, 0);
+function startOfDay(date: Date) {
+  const day = new Date(date);
+  day.setHours(0, 0, 0, 0);
+  return day;
+}
 
-const weekEnd = new Date(today);
-weekEnd.setDate(weekEnd.getDate() + 7);
+const isOverdue = (t: SerializedTask) => t.dueDate !== null && startOfDay(new Date(t.dueDate)) < startOfDay(new Date());
 
 function mapDbTaskToTask(t: SerializedTask): Task {
   let group: TaskGroup = "Later";
   if (t.dueDate) {
-    const due = new Date(t.dueDate);
-    due.setHours(0, 0, 0, 0);
+    const due = startOfDay(new Date(t.dueDate));
+    const today = startOfDay(new Date());
+    const weekEnd = new Date(today);
+    weekEnd.setDate(weekEnd.getDate() + 7);
     if (due.getTime() === today.getTime()) group = "Today";
     else if (due < weekEnd) group = "This Week";
   }
@@ -66,47 +70,33 @@ export function MyTasksView({ tasks: dbTasks, setToast }: MyTasksViewProps) {
       return next;
     });
     startTransition(async () => {
-      try {
-        await updateTaskStatus(id, isNowDone ? "DONE" : "TODO");
-        router.refresh();
-      } catch {
-        setOptimisticDone((prev) => {
-          const next = new Set(prev);
-          isNowDone ? next.delete(id) : next.add(id);
-          return next;
-        });
-        setToast("Failed to update task status");
-      }
+      const result = await updateTaskStatus(id, isNowDone ? "DONE" : "TODO");
+      if (result.ok) { router.refresh(); return; }
+      setOptimisticDone((prev) => {
+        const next = new Set(prev);
+        isNowDone ? next.delete(id) : next.add(id);
+        return next;
+      });
+      setToast(result.error);
     });
   }
 
   function handleDelete(id: string) {
     startTransition(async () => {
-      try {
-        await deleteTask(id);
-        setToast("Task deleted.");
-        router.refresh();
-      } catch {
-        setToast("Failed to delete task");
-      }
+      const result = await deleteTask(id);
+      if (!result.ok) { setToast(result.error); return; }
+      setToast("Task deleted.");
+      router.refresh();
     });
   }
 
   const allTasks = useMemo<Task[]>(
-    () => dbTasks.filter((t) => t.status !== "DONE").map(mapDbTaskToTask),
+    () => dbTasks.filter((t) => t.status !== "DONE" && !isOverdue(t)).map(mapDbTaskToTask),
     [dbTasks],
   );
 
   const overdueTasksList = useMemo<Task[]>(
-    () =>
-      dbTasks
-        .filter((t) => {
-          if (!t.dueDate || t.status === "DONE") return false;
-          const due = new Date(t.dueDate);
-          due.setHours(0, 0, 0, 0);
-          return due < today;
-        })
-        .map(mapDbTaskToTask),
+    () => dbTasks.filter((t) => t.status !== "DONE" && isOverdue(t)).map(mapDbTaskToTask),
     [dbTasks],
   );
 
@@ -125,7 +115,7 @@ export function MyTasksView({ tasks: dbTasks, setToast }: MyTasksViewProps) {
   );
 
   const groups: TaskGroup[] = ["Today", "This Week", "Later"];
-  const showOverdue = filterTab === "All" || filterTab === "Overdue";
+  const showOverdue = filterTab === "All";
   const showGroups = filterTab !== "Overdue";
 
   return (
@@ -183,7 +173,7 @@ export function MyTasksView({ tasks: dbTasks, setToast }: MyTasksViewProps) {
           );
         })}
 
-      {showGroups && filtered.length === 0 && overdueFiltered.length === 0 && (
+      {showGroups && filtered.length === 0 && (!showOverdue || overdueFiltered.length === 0) && (
         <div className="card empty-state">
           <p className="text-body-medium">No tasks found</p>
           <p className="empty-state-text">

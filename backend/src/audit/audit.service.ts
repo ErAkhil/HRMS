@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
+import { addDays, toDate } from '../leave/leave-dates';
 
 interface LogParams {
   action: string;
@@ -50,26 +52,27 @@ export class AuditService {
     }
   }
 
-  async getLogs(orgId: string | undefined, filters?: LogFilters) {
-    const where: Record<string, unknown> = orgId ? { orgId } : {};
-
-    if (filters?.from && filters?.to) {
-      where.createdAt = {
-        gte: new Date(filters.from),
-        lte: new Date(`${filters.to}T23:59:59`),
-      };
-    }
-
-    if (filters?.type && filters.type !== 'All') {
-      where.action = { startsWith: filters.type.toLowerCase() };
-    }
-
+  async getLogs(orgId: string, filters?: LogFilters) {
     const rows = await this.prisma.auditLog.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
+      where: this.where(orgId, filters),
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 500,
     });
 
     return rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() }));
+  }
+
+  /** The number of events behind the same filters as getLogs, which shows at most 500 of them. */
+  async countLogs(orgId: string, filters?: LogFilters) {
+    return { count: await this.prisma.auditLog.count({ where: this.where(orgId, filters) }) };
+  }
+
+  private where(orgId: string, filters: LogFilters = {}): Prisma.AuditLogWhereInput {
+    const { from, to, type } = filters;
+    const where: Prisma.AuditLogWhereInput = { orgId };
+    // Whole UTC days, from the start of `from` to the end of `to`, so the server's own time zone can't shift them.
+    if (from || to) where.createdAt = { ...(from ? { gte: toDate(from) } : {}), ...(to ? { lt: toDate(addDays(to, 1)) } : {}) };
+    if (type && type !== 'All') where.action = { startsWith: type.toLowerCase() };
+    return where;
   }
 }

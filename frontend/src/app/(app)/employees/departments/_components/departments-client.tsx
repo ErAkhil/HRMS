@@ -3,23 +3,24 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { useToast } from "@/hooks/use-toast";
+import { Toast } from "@/components/ui/toast";
 import {
   createDepartment,
   updateDepartment,
   deleteDepartment,
   type DepartmentRow,
 } from "@/lib/actions/departments";
-import { type Employee, type FormState, BLANK_FORM } from "./dept-types";
+import { type FormState, BLANK_FORM } from "./dept-types";
 import { DeptCard } from "./dept-card";
 import { DeptFormModal } from "./dept-form-modal";
 import { DeleteConfirmModal } from "./delete-confirm-modal";
 
 interface Props {
   departments: DepartmentRow[];
-  employees: Employee[];
 }
 
-export function DepartmentsClient({ departments, employees }: Readonly<Props>) {
+export function DepartmentsClient({ departments }: Readonly<Props>) {
   const router = useRouter();
   const [showCreate, setShowCreate] = useState(false);
   const [editDept, setEditDept] = useState<DepartmentRow | null>(null);
@@ -27,10 +28,13 @@ export function DepartmentsClient({ departments, employees }: Readonly<Props>) {
   const [form, setForm] = useState<FormState>(BLANK_FORM);
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
+  const { toast, setToast } = useToast();
 
   const totalHeadcount = departments.reduce((sum, d) => sum + d.employeeCount, 0);
   const avgTeamSize = departments.length > 0 ? (totalHeadcount / departments.length).toFixed(1) : "—";
   const missingHead = departments.filter((d) => !d.headId).length;
+
+  const { head, ...fields } = form;
 
   function openCreate() {
     setForm(BLANK_FORM);
@@ -39,7 +43,7 @@ export function DepartmentsClient({ departments, employees }: Readonly<Props>) {
   }
 
   function openEdit(dept: DepartmentRow) {
-    setForm({ name: dept.name, description: dept.description ?? "", color: dept.color, headId: dept.headId ?? "" });
+    setForm({ name: dept.name, description: dept.description ?? "", color: dept.color, head: dept.head ? { id: dept.head.id, name: `${dept.head.firstName} ${dept.head.lastName}` } : null });
     setError("");
     setEditDept(dept);
   }
@@ -48,13 +52,10 @@ export function DepartmentsClient({ departments, employees }: Readonly<Props>) {
     e.preventDefault();
     setError("");
     startTransition(async () => {
-      try {
-        await createDepartment({ ...form, headId: form.headId || undefined });
-        setShowCreate(false);
-        router.refresh();
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to create department");
-      }
+      const result = await createDepartment({ ...fields, headId: head?.id });
+      if (!result.ok) { setError(result.error); return; }
+      setShowCreate(false);
+      router.refresh();
     });
   }
 
@@ -63,27 +64,20 @@ export function DepartmentsClient({ departments, employees }: Readonly<Props>) {
     if (!editDept) return;
     setError("");
     startTransition(async () => {
-      try {
-        await updateDepartment(editDept.id, { ...form, headId: form.headId ?? "" });
-        setEditDept(null);
-        router.refresh();
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to update department");
-      }
+      const result = await updateDepartment(editDept.id, { ...fields, headId: head?.id ?? "" });
+      if (!result.ok) { setError(result.error); return; }
+      setEditDept(null);
+      router.refresh();
     });
   }
 
   function handleDelete() {
     if (!deleteDept) return;
     startTransition(async () => {
-      try {
-        await deleteDepartment(deleteDept.id);
-        setDeleteDept(null);
-        router.refresh();
-      } catch (err) {
-        alert(err instanceof Error ? err.message : "Failed to delete department");
-        setDeleteDept(null);
-      }
+      const result = await deleteDepartment(deleteDept.id);
+      setDeleteDept(null);
+      if (!result.ok) { setToast(result.error); return; }
+      router.refresh();
     });
   }
 
@@ -154,7 +148,6 @@ export function DepartmentsClient({ departments, employees }: Readonly<Props>) {
           onClose={() => { setShowCreate(false); setError(""); }}
           error={error}
           isPending={isPending}
-          employees={employees}
           submitLabel="Create Department"
         />
       )}
@@ -168,7 +161,6 @@ export function DepartmentsClient({ departments, employees }: Readonly<Props>) {
           onClose={() => { setEditDept(null); setError(""); }}
           error={error}
           isPending={isPending}
-          employees={employees}
           submitLabel="Save Changes"
         />
       )}
@@ -181,6 +173,8 @@ export function DepartmentsClient({ departments, employees }: Readonly<Props>) {
           isPending={isPending}
         />
       )}
+
+      <Toast message={toast} />
     </div>
   );
 }

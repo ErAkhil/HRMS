@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { requireRole } from "@/lib/session";
 import { api } from "@/lib/api-client";
@@ -26,7 +27,11 @@ export type Delegation = {
   canCancel: boolean;
 };
 
-const message = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
+/** Lets the sign-out redirect of an expired session through instead of turning it into a message. */
+function message(err: unknown, fallback: string) {
+  unstable_rethrow(err);
+  return err instanceof Error ? err.message : fallback;
+}
 
 function refresh() {
   revalidatePath("/leave/approval-chains");

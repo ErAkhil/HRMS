@@ -1,7 +1,12 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../events/events.gateway';
+import { dayWindow } from '../meetings/meetings.logic';
+import { orgTimeZone } from '../meetings/org-time-zone';
+import { visibleChannels } from './channel-access';
+import { NEWEST_FIRST, olderThan } from './message-page.logic';
+import { ownConversations } from '../dm/dm-access';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 type ReadReceipt = {
@@ -20,7 +25,7 @@ export class CollaborationService {
 
   async getChannels(user: JwtPayload) {
     const channels = await this.prisma.channel.findMany({
-      where: { orgId: user.orgId },
+      where: visibleChannels(user),
       include: {
         _count: { select: { messages: true, participants: true } },
         messages: {
@@ -60,11 +65,16 @@ export class CollaborationService {
     }));
   }
 
-  async getChannelMessages(channelId: string, user: JwtPayload) {
+  async getChannelMessages(channelId: string, user: JwtPayload, before?: string) {
     const channel = await this.prisma.channel.findFirst({
-      where: { id: channelId, orgId: user.orgId },
+      where: { AND: [visibleChannels(user), { id: channelId }] },
     });
     if (!channel) throw new NotFoundException('Channel not found');
+
+    const cursor = before
+      ? await this.prisma.message.findFirst({ where: { id: before, channelId }, select: { id: true, createdAt: true } })
+      : null;
+    if (before && !cursor) throw new NotFoundException('Message not found in this channel');
 
     await this.prisma.channelParticipant.upsert({
       where: { channelId_userId: { channelId, userId: user.sub } },
@@ -72,11 +82,12 @@ export class CollaborationService {
       update: {},
     });
 
-    const messages = await this.prisma.message.findMany({
-      where: { channelId },
-      orderBy: { createdAt: 'asc' },
+    const newestFirst = await this.prisma.message.findMany({
+      where: { channelId, ...(cursor && olderThan(cursor)) },
+      orderBy: NEWEST_FIRST,
       take: 50,
     });
+    const messages = newestFirst.reverse();
 
     const participants = await this.prisma.channelParticipant.findMany({
       where: { channelId },
@@ -129,7 +140,7 @@ export class CollaborationService {
 
   async sendMessage(channelId: string, content: string, user: JwtPayload) {
     const channel = await this.prisma.channel.findFirst({
-      where: { id: channelId, orgId: user.orgId },
+      where: { AND: [visibleChannels(user), { id: channelId }] },
     });
     if (!channel) throw new NotFoundException('Channel not found');
 
@@ -159,7 +170,7 @@ export class CollaborationService {
         })
       : null;
 
-    this.events.emitToOrg(user.orgId, 'message:new', {
+    await this.emitToChannel(channel, 'message:new', {
       id: message.id,
       channelId,
       channelName: channel.name,
@@ -175,39 +186,34 @@ export class CollaborationService {
   }
 
   async createChannel(name: string, isPrivate: boolean, user: JwtPayload) {
-    const slug = name.toLowerCase().replace(/\s+/g, '-');
-    const channel = await this.prisma.channel.create({
-      data: {
-        orgId: user.orgId,
-        name: slug,
-        isPrivate,
-        createdBy: user.sub,
-      },
-    });
+    const slug = name.trim().toLowerCase().replace(/\s+/g, '-');
+    if (!slug) throw new BadRequestException('Channel name is required');
 
-    await this.prisma.channelParticipant.create({
-      data: {
-        channelId: channel.id,
-        userId: user.sub,
-        lastReadAt: channel.createdAt,
-      },
-    });
+    const channel = await this.prisma.channel
+      .create({
+        data: {
+          orgId: user.orgId,
+          name: slug,
+          isPrivate,
+          createdBy: user.sub,
+          participants: { create: { userId: user.sub, lastReadAt: new Date() } },
+        },
+      })
+      .catch((err: unknown) => {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+          throw new ConflictException('That channel name is already taken');
+        }
+        throw err;
+      });
 
-    this.events.emitToOrg(user.orgId, 'channel:created', {
-      id: channel.id,
-      name: channel.name,
-      isPrivate: channel.isPrivate,
-      createdBy: user.sub,
-      createdAt: channel.createdAt.toISOString(),
-    });
+    await this.emitToChannel(channel, 'channel:created', this.toCreatedEvent(channel));
 
     return channel;
   }
 
   async markChannelRead(channelId: string, user: JwtPayload) {
     const channel = await this.prisma.channel.findFirst({
-      where: { id: channelId, orgId: user.orgId },
-      select: { id: true },
+      where: { AND: [visibleChannels(user), { id: channelId }] },
     });
     if (!channel) throw new NotFoundException('Channel not found');
 
@@ -251,14 +257,49 @@ export class CollaborationService {
       readerAvatar: emp?.avatarUrl ?? null,
     };
 
-    this.events.emitToOrg(user.orgId, 'channel:read', payload);
+    await this.emitToChannel(channel, 'channel:read', payload);
 
     return { ok: true, ...payload };
   }
 
+  /** Anyone who can see a channel may add a colleague; for a private channel this is what grants access. */
+  async addMember(channelId: string, userId: string, user: JwtPayload) {
+    const channel = await this.prisma.channel.findFirst({
+      where: { AND: [visibleChannels(user), { id: channelId }] },
+    });
+    if (!channel) throw new NotFoundException('Channel not found');
+    const target = await this.prisma.user.findFirst({ where: { id: userId, orgId: user.orgId, isActive: true }, select: { id: true } });
+    if (!target) throw new NotFoundException('User not found');
+
+    const { count } = await this.prisma.channelParticipant.createMany({ data: [{ channelId, userId }], skipDuplicates: true });
+    // Everyone already has the public channels; only a private one is new to the person added.
+    if (count > 0 && channel.isPrivate) this.events.emitToUser(userId, 'channel:created', this.toCreatedEvent(channel));
+    return { success: true };
+  }
+
+  private toCreatedEvent(channel: { id: string; name: string; isPrivate: boolean; createdBy: string; createdAt: Date }) {
+    return {
+      id: channel.id,
+      name: channel.name,
+      isPrivate: channel.isPrivate,
+      createdBy: channel.createdBy,
+      createdAt: channel.createdAt.toISOString(),
+    };
+  }
+
+  /** Private channel events go only to its members; everything else goes to the whole org. */
+  private async emitToChannel(channel: { id: string; orgId: string; isPrivate: boolean; createdBy: string }, event: string, payload: unknown) {
+    if (!channel.isPrivate) {
+      this.events.emitToOrg(channel.orgId, event, payload);
+      return;
+    }
+    const members = await this.prisma.channelParticipant.findMany({ where: { channelId: channel.id }, select: { userId: true } });
+    for (const id of new Set([channel.createdBy, ...members.map((m) => m.userId)])) this.events.emitToUser(id, event, payload);
+  }
+
   async getChannelParticipants(channelId: string, user: JwtPayload) {
     const channel = await this.prisma.channel.findFirst({
-      where: { id: channelId, orgId: user.orgId },
+      where: { AND: [visibleChannels(user), { id: channelId }] },
     });
     if (!channel) throw new NotFoundException('Channel not found');
 
@@ -293,7 +334,7 @@ export class CollaborationService {
 
   async initiateChannelCall(channelId: string, callType: 'audio' | 'video', user: JwtPayload) {
     const channel = await this.prisma.channel.findFirst({
-      where: { id: channelId, orgId: user.orgId },
+      where: { AND: [visibleChannels(user), { id: channelId }] },
     });
     if (!channel) throw new NotFoundException('Channel not found');
 
@@ -341,7 +382,7 @@ export class CollaborationService {
       where: {
         id: callId,
         orgId: user.orgId,
-        channelId: { not: null },
+        channel: visibleChannels(user),
       },
     });
     if (!call) throw new NotFoundException('Call not found');
@@ -370,6 +411,10 @@ export class CollaborationService {
       where: {
         id: callId,
         orgId: user.orgId,
+        OR: [
+          { channel: visibleChannels(user), participants: { some: { userId: user.sub } } },
+          { conversation: ownConversations(user) },
+        ],
       },
     });
     if (!call) throw new NotFoundException('Call not found');
@@ -387,8 +432,8 @@ export class CollaborationService {
       },
     });
 
-    await this.prisma.callParticipant.update({
-      where: { callId_userId: { callId, userId: user.sub } },
+    await this.prisma.callParticipant.updateMany({
+      where: { callId, userId: user.sub },
       data: { leftAt: new Date() },
     });
 
@@ -416,13 +461,12 @@ export class CollaborationService {
   }
 
   async getStats(user: JwtPayload) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = dayWindow(await orgTimeZone(this.prisma, user.orgId));
 
     const [channelCount, messagesToday] = await Promise.all([
-      this.prisma.channel.count({ where: { orgId: user.orgId } }),
+      this.prisma.channel.count({ where: visibleChannels(user) }),
       this.prisma.message.count({
-        where: { channel: { orgId: user.orgId }, createdAt: { gte: today } },
+        where: { channel: visibleChannels(user), createdAt: today },
       }),
     ]);
 

@@ -2,6 +2,7 @@
 
 import { requireAuth } from "@/lib/session";
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import type { AttendanceStatus } from "@/types/domain";
 import { api } from "@/lib/api-client";
 
@@ -11,7 +12,11 @@ type AttendanceCoordinates = {
 };
 
 export type ClockResult = { ok: true } | { ok: false; error: string };
-const failure = (err: unknown, fallback: string): ClockResult => ({ ok: false, error: err instanceof Error ? err.message : fallback });
+
+function failure(err: unknown, fallback: string): ClockResult {
+  unstable_rethrow(err);
+  return { ok: false, error: err instanceof Error ? err.message : fallback };
+}
 
 export type AttendanceRecord = {
   id: string;

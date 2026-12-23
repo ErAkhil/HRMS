@@ -1,40 +1,57 @@
 import { Injectable } from '@nestjs/common';
+import { manageableEmployees } from '../attendance/attendance-scope';
+import { toDate, todayIn } from '../leave/leave-dates';
 import { TIME_OFF, approvableBy } from '../leave/leave-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
+
+/** The team list shows this many people; its totals always count everyone. */
+const TEAM_LIST_SIZE = 50;
 
 @Injectable()
 export class DashboardService {
   constructor(private prisma: PrismaService) {}
 
-  async getManagerData(user: JwtPayload) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+  /** Attendance, leave and due dates are stored as calendar days, so "today" is the company's day, not the server's. */
+  private async today(orgId: string) {
+    const { timezone } = await this.prisma.organization.findUniqueOrThrow({ where: { id: orgId }, select: { timezone: true } });
+    return { timezone, today: toDate(todayIn(timezone)) };
+  }
 
-    const [employees, pendingLeave, taskStats, overdueTasks, pendingReviews] =
+  async getManagerData(user: JwtPayload) {
+    const { today, timezone } = await this.today(user.orgId);
+    // A manager's figures cover their own reports, as attendance and leave do.
+    const team = { AND: [manageableEmployees(user) ?? { id: '__none__' }, { isActive: true }] };
+    const onLeaveToday = { status: 'APPROVED' as const, ...TIME_OFF, startDate: { lte: today }, endDate: { gte: today } };
+    // For HR the whole company, unassigned tasks included.
+    const reportsTasks = user.role === 'MANAGER' ? { assignee: team } : {};
+    const time = (at: Date) => at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: timezone });
+
+    const [employees, teamSize, presentCount, onLeaveCount, pendingLeave, taskStats, overdueTasks, pendingReviews] =
       await Promise.all([
         this.prisma.employee.findMany({
-          where: { orgId: user.orgId, isActive: true },
+          where: team,
           include: {
             department: { select: { name: true } },
-            attendance: {
-              where: { date: { gte: today } },
-              take: 1,
-              orderBy: { date: 'desc' },
-            },
-            leaveRequests: {
-              where: {
-                status: 'APPROVED',
-                ...TIME_OFF,
-                startDate: { lte: today },
-                endDate: { gte: today },
-              },
-              take: 1,
-            },
+            attendance: { where: { date: today }, take: 1 },
+            leaveRequests: { where: onLeaveToday, take: 1 },
           },
-          orderBy: { firstName: 'asc' },
-          take: 50,
+          orderBy: [{ firstName: 'asc' }, { id: 'asc' }],
+          take: TEAM_LIST_SIZE,
         }),
+
+        this.prisma.employee.count({ where: team }),
+
+        // Matches the "Present" and "Remote" labels below.
+        this.prisma.employee.count({
+          where: {
+            ...team,
+            leaveRequests: { none: onLeaveToday },
+            attendance: { some: { date: today, OR: [{ status: 'REMOTE' }, { status: { not: 'LATE' }, checkIn: { not: null } }] } },
+          },
+        }),
+
+        this.prisma.employee.count({ where: { ...team, leaveRequests: { some: onLeaveToday } } }),
 
         this.prisma.leaveRequest.count({
           where: { ...(approvableBy(user) ?? { id: '__none__' }), status: 'PENDING' },
@@ -42,20 +59,21 @@ export class DashboardService {
 
         this.prisma.task.groupBy({
           by: ['status'],
-          where: { orgId: user.orgId },
+          where: { orgId: user.orgId, ...reportsTasks },
           _count: { status: true },
         }),
 
         this.prisma.task.count({
           where: {
             orgId: user.orgId,
+            ...reportsTasks,
             dueDate: { lt: today },
             status: { notIn: ['DONE'] },
           },
         }),
 
         this.prisma.performanceReview.count({
-          where: { reviewee: { orgId: user.orgId }, status: 'PENDING' },
+          where: { reviewee: team, status: 'PENDING' },
         }),
       ]);
 
@@ -74,19 +92,15 @@ export class DashboardService {
       } else if (att?.status === 'REMOTE') {
         status = 'Remote';
         statusColor = 'indigo';
-        checkin = att.checkIn
-          ? new Date(att.checkIn).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-          : '—';
+        checkin = att.checkIn ? time(att.checkIn) : '—';
       } else if (att?.status === 'LATE') {
         status = 'Late';
         statusColor = 'rose';
-        checkin = att.checkIn
-          ? new Date(att.checkIn).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-          : '—';
+        checkin = att.checkIn ? time(att.checkIn) : '—';
       } else if (att?.checkIn) {
         status = 'Present';
         statusColor = 'emerald';
-        checkin = new Date(att.checkIn).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+        checkin = time(att.checkIn);
       } else {
         status = 'Absent';
         statusColor = 'rose';
@@ -104,11 +118,6 @@ export class DashboardService {
       };
     });
 
-    const presentCount = teamMembers.filter(
-      (m) => m.status === 'Present' || m.status === 'Remote',
-    ).length;
-    const onLeaveCount = teamMembers.filter((m) => m.status === 'On Leave').length;
-    const teamSize = teamMembers.length;
     const attendancePct = teamSize > 0 ? Math.round((presentCount / teamSize) * 100) : 0;
 
     const taskMap: Record<string, number> = {};
@@ -128,15 +137,12 @@ export class DashboardService {
   }
 
   async getLeadershipData(user: JwtPayload) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
     const [totalEmployees, departments, payrollRun, pendingLeave, openJobs, taskStats] =
       await Promise.all([
         this.prisma.employee.count({ where: { orgId: user.orgId, isActive: true } }),
         this.prisma.department.findMany({
           where: { org: { id: user.orgId } },
-          include: { _count: { select: { employees: true } } },
+          include: { _count: { select: { employees: { where: { isActive: true } } } } },
         }),
         this.prisma.payrollRun.findFirst({
           where: { orgId: user.orgId },
@@ -167,14 +173,14 @@ export class DashboardService {
   }
 
   async getHrData(user: JwtPayload) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const { today } = await this.today(user.orgId);
 
     const [
       attGroups,
       headcount,
       pendingLeaveCount,
       pendingReviewsCount,
+      openJobsCount,
       jobPostings,
       deptData,
       onboardingRecs,
@@ -189,6 +195,7 @@ export class DashboardService {
       this.prisma.employee.count({ where: { orgId: user.orgId, isActive: true } }),
       this.prisma.leaveRequest.count({ where: { employee: { orgId: user.orgId }, status: 'PENDING' } }),
       this.prisma.performanceReview.count({ where: { reviewee: { orgId: user.orgId }, status: 'PENDING' } }),
+      this.prisma.jobPosting.count({ where: { orgId: user.orgId, isActive: true } }),
       this.prisma.jobPosting.findMany({
         where: { orgId: user.orgId, isActive: true },
         include: { _count: { select: { candidates: true } } },
@@ -237,7 +244,7 @@ export class DashboardService {
       headcount,
       pendingLeaveCount,
       pendingReviewsCount,
-      openJobsCount: jobPostings.length,
+      openJobsCount,
       attendance: {
         present: sm['PRESENT'] ?? 0,
         late: sm['LATE'] ?? 0,

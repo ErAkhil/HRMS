@@ -5,6 +5,11 @@ import type { CreateTaskDto } from './dto/create-task.dto';
 import type { CreateProjectDto } from './dto/create-project.dto';
 import type { UpdateTaskDto } from './dto/update-task.dto';
 import type { TaskStatus } from '@prisma/client';
+import { zonedInstant } from '../attendance/attendance-time';
+import { addDays, todayIn } from '../leave/leave-dates';
+import { orgTimeZone } from '../meetings/org-time-zone';
+import { dueBefore, PENDING_TASK, rankWorkload, taskListScope, taskSummaryScope, WORKLOAD_SHOWN } from './task-summary.logic';
+import { manageableEmployees } from '../attendance/attendance-scope';
 
 @Injectable()
 export class TasksService {
@@ -41,8 +46,10 @@ export class TasksService {
   }
 
   async getOrgTasks(user: JwtPayload) {
+    const where = taskListScope(user);
+    if (!where) return [];
     const rows = await this.prisma.task.findMany({
-      where: { orgId: user.orgId },
+      where,
       include: {
         assignee: { select: { firstName: true, lastName: true, avatarUrl: true } },
         project: { select: { name: true } },
@@ -75,23 +82,30 @@ export class TasksService {
   }
 
   async getTeamWorkload(user: JwtPayload) {
-    const employees = await this.prisma.employee.findMany({
-      where: { orgId: user.orgId, isActive: true },
-      select: {
-        id: true, firstName: true, lastName: true, avatarUrl: true,
-        tasks: { where: { orgId: user.orgId }, select: { status: true } },
-      },
+    const empty = { members: [], teamSize: 0, withTasks: 0 };
+    const scope = manageableEmployees(user);
+    if (!scope) return empty;
+    const team = { ...scope, isActive: true };
+    const [teamSize, counts] = await Promise.all([
+      this.prisma.employee.count({ where: team }),
+      this.prisma.task.groupBy({
+        by: ['assigneeId', 'status'],
+        where: { orgId: user.orgId, assignee: team },
+        _count: { _all: true },
+      }),
+    ]);
+    const ranked = rankWorkload(counts);
+    const top = ranked.slice(0, WORKLOAD_SHOWN);
+    const people = await this.prisma.employee.findMany({
+      where: { orgId: user.orgId, id: { in: top.map((p) => p.id) } },
+      select: { id: true, firstName: true, lastName: true, avatarUrl: true },
     });
-    return employees
-      .map((e) => ({
-        name: `${e.firstName} ${e.lastName}`,
-        avatarUrl: e.avatarUrl,
-        tasks: e.tasks.length,
-        done: e.tasks.filter((t) => t.status === 'DONE').length,
-      }))
-      .filter((e) => e.tasks > 0)
-      .sort((a, b) => b.tasks - a.tasks)
-      .slice(0, 8);
+    const byId = new Map(people.map((p) => [p.id, p]));
+    const members = top.flatMap((p) => {
+      const e = byId.get(p.id);
+      return e ? [{ id: p.id, name: `${e.firstName} ${e.lastName}`, avatarUrl: e.avatarUrl, tasks: p.tasks, done: p.done }] : [];
+    });
+    return { members, teamSize, withTasks: ranked.length };
   }
 
   async createTask(dto: CreateTaskDto, user: JwtPayload) {
@@ -178,44 +192,21 @@ export class TasksService {
   }
 
   async getSummary(user: JwtPayload) {
-    const isHr = ['HR_ADMIN', 'SUPER_ADMIN'].includes(user.role);
-    
-    const where = { orgId: user.orgId };
-    if (!isHr && user.employeeId) {
-      Object.assign(where, { OR: [{ assigneeId: user.employeeId }, { createdById: user.employeeId }] });
-    }
+    const where = taskSummaryScope(user);
+    if (!where) return { pending: 0, completed: 0, overdue: 0, completedToday: 0, total: 0 };
 
-    const [pending, completed, overdue] = await Promise.all([
-      this.prisma.task.count({ where: { ...where, status: 'TODO' } }),
+    const timeZone = await orgTimeZone(this.prisma, user.orgId);
+    const today = todayIn(timeZone);
+    const dayStart = zonedInstant(today, 0, timeZone);
+    const dayEnd = zonedInstant(addDays(today, 1), 0, timeZone);
+
+    const [pending, completed, overdue, completedToday] = await Promise.all([
+      this.prisma.task.count({ where: { AND: [where, PENDING_TASK] } }),
       this.prisma.task.count({ where: { ...where, status: 'DONE' } }),
-      this.prisma.task.count({ 
-        where: { 
-          ...where, 
-          status: { not: 'DONE' },
-          dueDate: { lt: new Date() }
-        } 
-      }),
+      this.prisma.task.count({ where: { AND: [where, PENDING_TASK, dueBefore(today)] } }),
+      this.prisma.task.count({ where: { ...where, status: 'DONE', updatedAt: { gte: dayStart, lt: dayEnd } } }),
     ]);
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-
-    const completedToday = await this.prisma.task.count({
-      where: {
-        ...where,
-        status: 'DONE',
-        updatedAt: { gte: today, lt: tomorrow }
-      }
-    });
-
-    return {
-      pending,
-      completed,
-      overdue,
-      completedToday,
-      total: pending + completed,
-    };
+    return { pending, completed, overdue, completedToday, total: pending + completed };
   }
 }

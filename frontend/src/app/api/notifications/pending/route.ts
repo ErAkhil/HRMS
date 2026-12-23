@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { unstable_rethrow } from "next/navigation";
 import { auth } from "@/auth";
 import { api } from "@/lib/api-client";
 import type { NotificationItem } from "@/lib/actions/notifications";
@@ -15,7 +16,9 @@ export async function GET() {
         .filter((n) => !n.read)
         .map((n) => ({ title: n.title, body: n.description, tag: n.id, data: { url: n.href } })),
     );
-  } catch {
+  } catch (err) {
+    // A 401 from the API makes api-client redirect to sign-out; let Next send that redirect.
+    unstable_rethrow(err);
     return NextResponse.json([], { status: 502 });
   }
 }

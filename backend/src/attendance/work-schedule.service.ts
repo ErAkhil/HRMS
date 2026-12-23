@@ -6,7 +6,7 @@ import { PlanService } from '../plan/plan.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import { AttendanceContextService } from './attendance-context.service';
 import { DEFAULT_SCHEDULE } from './attendance-status.logic';
-import { parseHHMM } from './attendance-time';
+import { scheduleProblem } from './shift-day.logic';
 import type { CreateWorkScheduleDto } from './dto/work-schedule.dto';
 import type { UpdateAttendanceSettingsDto } from './dto/attendance-settings.dto';
 
@@ -34,11 +34,8 @@ export class WorkScheduleService {
   }
 
   private validate(dto: CreateWorkScheduleDto) {
-    const start = parseHHMM(dto.startTime);
-    const end = parseHHMM(dto.endTime);
-    if (start === null || end === null) throw new BadRequestException('Times must be HH:MM');
-    if (end <= start) throw new BadRequestException('The end time must be after the start time (overnight shifts are not supported)');
-    if (dto.breakMinutes >= end - start) throw new BadRequestException('The break must be shorter than the shift');
+    const problem = scheduleProblem(dto);
+    if (problem) throw new BadRequestException(problem);
   }
 
   async save(dto: CreateWorkScheduleDto, user: JwtPayload, ip: string, id?: string) {
@@ -67,7 +64,7 @@ export class WorkScheduleService {
   }
 
   async remove(id: string, user: JwtPayload, ip: string) {
-    const row = await this.prisma.workSchedule.findFirst({ where: { id, orgId: user.orgId }, include: { _count: { select: { employees: true } } } });
+    const row = await this.prisma.workSchedule.findFirst({ where: { id, orgId: user.orgId }, include: { _count: { select: { employees: { where: { isActive: true } } } } } });
     if (!row) throw new NotFoundException('Schedule not found');
     if (row.isDefault) throw new BadRequestException("The default schedule can't be deleted");
     if (row._count.employees) throw new BadRequestException(`${row._count.employees} employee(s) use this schedule. Move them first.`);

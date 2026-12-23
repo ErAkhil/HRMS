@@ -69,7 +69,8 @@ export function CoursesClient({ courses, stats }: Readonly<{ courses: Course[]; 
   function handleEnroll(courseId: string, title: string) {
     startTransition(async () => {
       try {
-        await enrollInCourse(courseId);
+        const result = await enrollInCourse(courseId);
+        if (!result.ok) { setToast(result.error); return; }
         setToast(`Enrolled in "${title}"! Check My Learning for progress.`);
         router.refresh();
       } catch {
@@ -83,7 +84,8 @@ export function CoursesClient({ courses, stats }: Readonly<{ courses: Course[]; 
     if (!enrollmentId || newProgress <= course.progress) return;
     startTransition(async () => {
       try {
-        await updateCourseProgress(enrollmentId, newProgress);
+        const result = await updateCourseProgress(enrollmentId, newProgress);
+        if (!result.ok) { setToast(result.error); return; }
         setToast(newProgress >= 100 ? `"${course.title}" marked as complete!` : `Progress updated to ${newProgress}%`);
         router.refresh();
       } catch {

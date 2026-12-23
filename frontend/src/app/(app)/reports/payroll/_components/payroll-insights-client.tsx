@@ -7,9 +7,10 @@ import type { getPayrollInsights } from "@/lib/actions/payroll";
 type InsightsData = Awaited<ReturnType<typeof getPayrollInsights>> | null;
 
 function fmt(n: number) {
-  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 1_000) return `$${(n / 1_000).toFixed(0)}K`;
-  return `$${n.toFixed(0)}`;
+  if (n >= 10_000_000) return `₹${(n / 10_000_000).toFixed(2)}Cr`;
+  if (n >= 100_000) return `₹${(n / 100_000).toFixed(2)}L`;
+  if (n >= 1_000) return `₹${(n / 1_000).toFixed(0)}K`;
+  return `₹${n.toFixed(0)}`;
 }
 
 function PayrollChart({ trend }: { trend: { label: string; total: number }[] }) {
@@ -43,11 +44,10 @@ function PayrollChart({ trend }: { trend: { label: string; total: number }[] }) 
       </defs>
       {[0, 0.5, 1].map((t) => {
         const y = padY + chartH * (1 - t);
-        const val = Math.round((min + range * t) / 1000);
         return (
           <g key={t}>
             <line x1={padX} y1={y} x2={padX + chartW} y2={y} stroke="#E5E7EB" strokeWidth="1" strokeDasharray="4,4" />
-            <text x={padX - 4} y={y + 4} fontSize="8" fill="#9CA3AF" textAnchor="end">${val}K</text>
+            <text x={padX - 4} y={y + 4} fontSize="8" fill="#9CA3AF" textAnchor="end">{fmt(min + range * t)}</text>
           </g>
         );
       })}
@@ -69,6 +69,7 @@ function PayrollChart({ trend }: { trend: { label: string; total: number }[] }) 
 export function PayrollInsightsClient({ data }: Readonly<{ data: InsightsData }>) {
   const { toast, setToast } = useToast();
 
+  const paidCount = data?.deptCosts.reduce((s, d) => s + d.count, 0) ?? 0;
   const totalDeptGross = data?.deptCosts.reduce((s, d) => s + d.grossTotal, 0) ?? 0;
 
   return (
@@ -86,7 +87,7 @@ export function PayrollInsightsClient({ data }: Readonly<{ data: InsightsData }>
           onClick={() => {
             if (!data?.hasData) { setToast("No payroll data to export"); return; }
             const header = "Period,Gross Total,Net Pay,Deductions";
-            const rows = data.trend.map((t) => `${t.label},${t.total.toFixed(2)},,`);
+            const rows = data.trend.map((t) => `${t.label},${t.total.toFixed(2)},${t.net.toFixed(2)},${t.deductions.toFixed(2)}`);
             const deptHeader = "\n\nDepartment,Employees,Gross Total";
             const deptRows = data.deptCosts.map((d) => `${d.dept},${d.count},${d.grossTotal.toFixed(2)}`);
             const csv = [header, ...rows, deptHeader, ...deptRows].join("\n");
@@ -115,10 +116,10 @@ export function PayrollInsightsClient({ data }: Readonly<{ data: InsightsData }>
           {/* KPI Row */}
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             {[
-              { label: "Total Payroll (Latest)", value: fmt(data.latestTotal), sub: `${data.headcount} employees` },
+              { label: "Total Gross (Latest Run)", value: fmt(data.latestTotal), sub: `${paidCount} employees paid` },
               { label: "Total Net Pay", value: fmt(data.latestNet), sub: "After deductions" },
-              { label: "Total Deductions", value: fmt(data.latestDeductions), sub: "Tax + PF" },
-              { label: "Avg Gross Salary", value: fmt(data.avgSalary), sub: "Per employee" },
+              { label: "Total Deductions", value: fmt(data.latestDeductions), sub: "Tax + PF + other" },
+              { label: "Avg Monthly Gross", value: fmt(data.avgSalary), sub: "Per employee paid" },
             ].map((kpi) => (
               <div key={kpi.label} className="card-p">
                 <p className="text-muted">{kpi.label}</p>

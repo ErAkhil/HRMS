@@ -5,6 +5,7 @@ import { firstNameOf } from "@/lib/greeting";
 import { api } from "@/lib/api-client";
 import { getAiPlanInfo, listAiConversations } from "@/lib/actions/ai-conversations";
 import type { AiConversationSummary, AiPlanInfo } from "@/lib/actions/ai-conversations";
+import { orElse } from "@/lib/or-else";
 
 export const metadata = { title: "AI Assistant" };
 
@@ -12,9 +13,9 @@ export default async function AIPage() {
   const user = await requireAuth();
 
   const [context, profile] = await Promise.all([
-    getAIContext().catch(() => ""),
+    getAIContext().catch(orElse("")),
     user.employeeId
-      ? api.get<{ firstName: string } | null>("/employees/me/profile").catch(() => null)
+      ? api.get<{ firstName: string } | null>("/employees/me/profile").catch(orElse(null))
       : Promise.resolve(null),
   ]);
 
@@ -34,8 +35,8 @@ export default async function AIPage() {
   };
 
   const [planInfo, conversations] = await Promise.all([
-    getAiPlanInfo().catch(() => planInfoFallback),
-    listAiConversations().catch(() => [] as AiConversationSummary[]),
+    getAiPlanInfo().catch(orElse(planInfoFallback)),
+    listAiConversations().catch(orElse([] as AiConversationSummary[])),
   ]);
 
   return (

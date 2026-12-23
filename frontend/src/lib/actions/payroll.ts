@@ -2,7 +2,9 @@
 
 import { requireAuth, requireRole } from "@/lib/session";
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { api } from "@/lib/api-client";
+import type { ActionResult } from "./approval-routing";
 
 export type SerializedPayrollRun = {
   id: string;
@@ -52,7 +54,7 @@ export type PayrollInsights = {
   latestDeductions: number;
   avgSalary: number;
   headcount: number;
-  trend: { label: string; total: number }[];
+  trend: { label: string; total: number; net: number; deductions: number }[];
   deptCosts: { dept: string; count: number; grossTotal: number }[];
 };
 
@@ -85,11 +87,16 @@ export async function getPayslip(id: string) {
   return api.get<unknown>(`/payroll/payslips/${id}`);
 }
 
-export async function runPayroll(month: number, year: number) {
+export async function runPayroll(month: number, year: number): Promise<ActionResult> {
   await requireRole("SUPER_ADMIN", "HR_ADMIN");
-  const result = await api.post<unknown>("/payroll/run", { month, year });
+  try {
+    await api.post<unknown>("/payroll/run", { month, year });
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, error: err instanceof Error ? err.message : "Payroll processing failed" };
+  }
   revalidatePath("/payroll");
-  return result;
+  return { ok: true };
 }
 
 export type PayrollMonthlySummary = {

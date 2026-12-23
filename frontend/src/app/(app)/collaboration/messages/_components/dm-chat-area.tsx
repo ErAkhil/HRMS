@@ -11,6 +11,10 @@ interface Props {
   channel: ChannelItem | null;
   conversation: DmConversation | null;
   messages: AnyMessage[];
+  hasOlder: boolean;
+  loadingOlder: boolean;
+  onLoadOlder: () => void;
+  onShowMembers: () => void;
   input: string;
   onInputChange: (v: string) => void;
   onSend: () => void;
@@ -34,15 +38,17 @@ function isAreaEmpty(mode: "channel" | "dm", channel: ChannelItem | null, conver
 }
 
 export function DmChatArea(props: Readonly<Props>) {
-  const { mode, channel, conversation, messages, input, onInputChange, onSend, onCall, onEmoji, onStartDm, onCallUser } = props;
+  const { mode, channel, conversation, messages, hasOlder, loadingOlder, onLoadOlder, onShowMembers, input, onInputChange, onSend, onCall, onEmoji, onStartDm, onCallUser } = props;
 
   const inputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const [senderPop, setSenderPop] = useState<SenderPopup | null>(null);
 
+  // Keyed on the newest message, so loading older ones doesn't jump to the bottom.
+  const newestId = messages.at(-1)?.id;
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length]);
+  }, [newestId]);
 
   if (isAreaEmpty(mode, channel, conversation)) return <EmptyChatState />;
 
@@ -59,6 +65,10 @@ export function DmChatArea(props: Readonly<Props>) {
       channel={channel}
       conversation={conversation}
       messages={messages}
+      hasOlder={hasOlder}
+      loadingOlder={loadingOlder}
+      onLoadOlder={onLoadOlder}
+      onShowMembers={onShowMembers}
       senderPop={senderPop}
       setSenderPop={setSenderPop}
       bottomRef={bottomRef}

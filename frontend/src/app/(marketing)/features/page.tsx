@@ -1,129 +1,107 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { EVERY_PLAN } from "../_components/plans";
 
 export const metadata: Metadata = { title: "Features — Monja" };
 
-const MODULES = [
+type Module = { icon: string; title: string; plan: string; color: string; border: string; tag: string; features: string[] };
+
+const MODULES: Module[] = [
   {
-    icon: "👥",
-    title: "Employee Management",
-    color: "from-primary-500/20 to-primary-600/10",
-    border: "border-primary-500/30",
-    tag: "text-primary-400",
+    icon: "👥", title: "Employee Management", plan: "Every plan",
+    color: "from-primary-500/20 to-primary-600/10", border: "border-primary-500/30", tag: "text-primary-400",
     features: [
-      "Complete employee profiles with custom fields",
-      "Department and reporting hierarchy management",
-      "Interactive org chart visualization",
-      "Document storage (offer letters, contracts, ID proofs)",
-      "Onboarding and offboarding workflows",
-      "Role-based access control",
+      "Employee profiles and a searchable directory",
+      "Departments and reporting lines",
+      "Interactive org chart",
+      "Four roles: Employee, Manager, HR admin, Super admin",
+      "Onboarding & offboarding checklists (Pro Max)",
+      "Document storage (coming soon)",
     ],
   },
   {
-    icon: "💰",
-    title: "Payroll & Compensation",
-    color: "from-emerald-500/20 to-emerald-600/10",
-    border: "border-emerald-500/30",
-    tag: "text-emerald-400",
+    icon: "📅", title: "Attendance & Leave", plan: "Every plan",
+    color: "from-amber-500/20 to-amber-600/10", border: "border-amber-500/30", tag: "text-amber-400",
     features: [
-      "Automated monthly payroll runs",
-      "CTC breakdown with PF, ESI, TDS components",
+      "Browser clock-in with an optional location check",
+      "Work schedules, shifts and an attendance heatmap",
+      "Leave policies, half days and work from home",
+      "Company holidays and restricted holidays",
+      "Team leave calendar and manager approvals",
+      "Corrections, On Duty and comp-off (Pro)",
+    ],
+  },
+  {
+    icon: "💰", title: "Payroll & Expenses", plan: "Pro and up",
+    color: "from-emerald-500/20 to-emerald-600/10", border: "border-emerald-500/30", tag: "text-emerald-400",
+    features: [
+      "Monthly payroll runs from annual CTC",
+      "PF and income tax deductions worked out",
+      "Prorated pay for joiners, leavers and unpaid leave",
       "Downloadable payslips for employees",
-      "Expense and reimbursement management",
-      "Salary revision history",
-      "Compliance-ready statutory reports",
+      "Expense claims and reimbursements",
+      "Payroll reports and CSV export (Pro+)",
     ],
   },
   {
-    icon: "📅",
-    title: "Attendance & Leave",
-    color: "from-amber-500/20 to-amber-600/10",
-    border: "border-amber-500/30",
-    tag: "text-amber-400",
+    icon: "🎯", title: "Performance & Learning", plan: "Pro and up",
+    color: "from-rose-500/20 to-rose-600/10", border: "border-rose-500/30", tag: "text-rose-400",
     features: [
-      "Clock-in / clock-out with location support",
-      "Live attendance status dashboard",
-      "Flexible leave policies (annual, sick, casual)",
-      "Manager approval workflows",
-      "Calendar view with team availability",
-      "Holiday and shift management",
+      "Goals and KPIs per employee",
+      "Scheduled reviews, including 360° feedback",
+      "Tasks, projects and Kanban boards",
+      "Multi-step leave approval chains and handover",
+      "Learning courses and certifications (Pro+)",
+      "Performance analytics (Pro+)",
     ],
   },
   {
-    icon: "🤖",
-    title: "AI-Powered Insights",
-    color: "from-violet-500/20 to-violet-600/10",
-    border: "border-violet-500/30",
-    tag: "text-violet-400",
+    icon: "🧲", title: "Recruitment", plan: "Pro+ and up",
+    color: "from-sky-500/20 to-sky-600/10", border: "border-sky-500/30", tag: "text-sky-400",
     features: [
-      "Natural language chat with your HR data",
-      "Attrition risk prediction per employee",
-      "Automated anomaly detection in attendance",
-      "Smart payroll discrepancy alerts",
-      "AI-generated performance summaries",
-      "Suggested actions and recommendations",
+      "Job postings for every open role",
+      "Candidate profiles",
+      "A pipeline board that shows each candidate's stage",
+      "Workforce, headcount and attrition reports",
     ],
   },
   {
-    icon: "💬",
-    title: "Team Collaboration",
-    color: "from-sky-500/20 to-sky-600/10",
-    border: "border-sky-500/30",
-    tag: "text-sky-400",
+    icon: "💬", title: "Team Collaboration", plan: "Pro Max",
+    color: "from-sky-500/20 to-primary-600/10", border: "border-sky-500/30", tag: "text-sky-400",
     features: [
-      "Channels for teams, projects, and announcements",
-      "Direct messages and group threads",
-      "Integrated video meeting scheduling",
-      "File sharing and pinned resources",
-      "Task boards with Kanban and list views",
-      "Company news and announcements feed",
+      "Channels for teams and projects",
+      "Direct messages",
+      "Voice and video calls",
+      "Scheduled meetings",
     ],
   },
   {
-    icon: "🎯",
-    title: "Performance & Growth",
-    color: "from-rose-500/20 to-rose-600/10",
-    border: "border-rose-500/30",
-    tag: "text-rose-400",
+    icon: "🤖", title: "AI Assistant", plan: "Pro Max",
+    color: "from-violet-500/20 to-violet-600/10", border: "border-violet-500/30", tag: "text-violet-400",
     features: [
-      "OKR and goal tracking per employee",
-      "360° peer review cycles",
-      "Manager-led performance appraisals",
-      "Learning courses and certification tracking",
-      "Career development path planner",
-      "Leaderboards and recognition badges",
+      "Ask questions about your HR data in plain language",
+      "Works with your own sign-in and permissions",
+      "Saved conversation history",
     ],
   },
   {
-    icon: "📊",
-    title: "Dashboards & Reports",
-    color: "from-primary-500/20 to-violet-600/10",
-    border: "border-primary-500/30",
-    tag: "text-primary-400",
+    icon: "🔒", title: "Security & Admin", plan: "Every plan",
+    color: "from-slate-500/20 to-slate-600/10", border: "border-slate-500/30", tag: "text-slate-400",
     features: [
-      "Role-specific dashboards (HR, Manager, Leadership)",
-      "Headcount and attrition analytics",
-      "Payroll cost trend charts",
-      "Attendance and leave heatmaps",
-      "Custom report builder (export to PDF/CSV)",
-      "Real-time KPI cards with drill-down",
+      "Privacy by role, checked on every request",
+      "Audit log of key changes",
+      "Sign out of every device at once",
+      "Google sign-in",
+      "Email log of messages sent by Monja",
     ],
   },
-  {
-    icon: "🔒",
-    title: "Security & Admin",
-    color: "from-slate-500/20 to-slate-600/10",
-    border: "border-slate-500/30",
-    tag: "text-slate-400",
-    features: [
-      "Google OAuth single sign-on",
-      "Fine-grained role-based permissions",
-      "Full audit log of all user actions",
-      "Organization-level data isolation",
-      "Data export and deletion (GDPR)",
-      "99.9% uptime SLA with Supabase",
-    ],
-  },
+];
+
+const INDIA = [
+  { title: "Salaries as annual CTC", desc: "Enter the yearly figure your offer letters use; Monja works out monthly pay and PF." },
+  { title: "Your time zone, your work week", desc: "Attendance cut-offs, leave day counts and reminders follow your company's own settings." },
+  { title: "Leave types Indian teams use", desc: "Annual, sick and casual leave, work from home, restricted holidays and comp-off out of the box." },
+  { title: "Holidays that count", desc: "Leave requests skip your weekends and company holidays, so balances stay right." },
 ];
 
 export default function FeaturesPage() {
@@ -146,7 +124,7 @@ export default function FeaturesPage() {
             </span>
           </h1>
           <p className="mx-auto mt-6 max-w-2xl text-lg text-slate-400 leading-relaxed">
-            From day-one onboarding to retirement, Monja covers the complete employee lifecycle with intelligent automation across every HR function.
+            Every feature below works in Monja today, and each card shows the plan it comes with. Anything still being built is marked “coming soon”.
           </p>
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
             <Link href="/register/company" className="rounded-xl bg-primary-600 px-8 py-3.5 text-sm font-semibold text-white shadow-lg shadow-primary-500/30 hover:bg-primary-700 transition-all hover:-translate-y-0.5">
@@ -165,7 +143,10 @@ export default function FeaturesPage() {
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {MODULES.map((m) => (
               <div key={m.title} className={`rounded-2xl border ${m.border} bg-gradient-to-br ${m.color} p-6 hover:-translate-y-1 transition-transform`}>
-                <div className="mb-3 text-3xl">{m.icon}</div>
+                <div className="mb-3 flex items-start justify-between gap-2">
+                  <span className="text-3xl">{m.icon}</span>
+                  <span className="rounded-full border border-white/10 bg-slate-950/40 px-2.5 py-0.5 text-xs font-medium text-slate-300">{m.plan}</span>
+                </div>
                 <h3 className="mb-4 text-base font-semibold text-white">{m.title}</h3>
                 <ul className="space-y-2">
                   {m.features.map((f) => (
@@ -183,11 +164,44 @@ export default function FeaturesPage() {
         </div>
       </section>
 
+      {/* Made for India */}
+      <section className="py-20 bg-slate-900/30 border-t border-white/5">
+        <div className="mx-auto max-w-6xl px-6">
+          <div className="text-center mb-12">
+            <p className="text-sm font-semibold uppercase tracking-wider text-primary-400 mb-3">Made for companies in India</p>
+            <h2 className="text-3xl font-bold text-white">Works the way your HR team already does</h2>
+          </div>
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            {INDIA.map((item) => (
+              <div key={item.title} className="rounded-2xl border border-white/10 bg-slate-900 p-6">
+                <h3 className="mb-2 font-semibold text-white">{item.title}</h3>
+                <p className="text-sm text-slate-400 leading-relaxed">{item.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Every plan */}
+      <section className="py-20 border-t border-white/5">
+        <div className="mx-auto max-w-4xl px-6">
+          <h2 className="text-3xl font-bold text-white text-center mb-10">Included on every plan, even Basic</h2>
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {EVERY_PLAN.map((item) => (
+              <li key={item} className="flex gap-3 rounded-xl border border-white/10 bg-slate-900 p-4 text-sm text-slate-300">
+                <span className="text-emerald-400">✓</span>
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
       {/* CTA */}
       <section className="py-24 bg-gradient-to-r from-primary-900/50 via-violet-900/30 to-primary-900/50 border-y border-white/5">
         <div className="mx-auto max-w-4xl px-6 text-center">
           <h2 className="text-3xl font-bold text-white mb-4">Ready to see it in action?</h2>
-          <p className="text-slate-400 mb-8">Register your company and get all features free on the Basic plan — forever.</p>
+          <p className="text-slate-400 mb-8">Register your company and start free on the Basic plan. See what&rsquo;s coming next on our <Link href="/roadmap" className="text-primary-400 hover:underline">roadmap</Link>.</p>
           <Link href="/register/company" className="rounded-xl bg-primary-600 px-8 py-3.5 text-sm font-semibold text-white shadow-lg hover:bg-primary-700 transition-all hover:-translate-y-0.5">
             Get Started Free →
           </Link>

@@ -3,13 +3,15 @@ import { Throttle } from '@nestjs/throttler';
 import { PayrollService } from './payroll.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { MinPlan, PlanGuard } from '../plan/plan.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RunPayrollDto } from './dto/run-payroll.dto';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Controller('payroll')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, PlanGuard)
+@MinPlan('PRO')
 export class PayrollController {
   private readonly payroll: PayrollService;
   constructor(payroll: PayrollService) { this.payroll = payroll; }
@@ -29,6 +31,7 @@ export class PayrollController {
   }
 
   @Get('insights')
+  @MinPlan('PRO_PLUS')
   @Roles('HR_ADMIN', 'SUPER_ADMIN')
   @Throttle({ default: { ttl: 60_000, limit: 15 } })
   getInsights(@CurrentUser() user: JwtPayload) {

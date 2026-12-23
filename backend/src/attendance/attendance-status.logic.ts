@@ -1,5 +1,5 @@
 import type { AttendanceStatus, HalfDayPeriod } from '@prisma/client';
-import { parseHHMM } from './attendance-time';
+import { shiftBounds } from './attendance-time';
 
 export type ScheduleRule = {
   name: string;
@@ -20,13 +20,12 @@ export const DEFAULT_SCHEDULE: ScheduleRule = {
   earlyGraceMinutes: 15,
 };
 
-/** Minutes past midnight in the org's time zone. */
+/** Minutes from the start of the shift's day in the org's time zone; 1440 and later is the next day. */
 export type ExpectedDay = { start: number; end: number; breakAllowance: number; target: number };
 
 /** halfOff is the half of the day taken as leave: the other half is expected, with no break allowance. */
 export function expectedDay(rule: ScheduleRule, halfOff: HalfDayPeriod | null): ExpectedDay {
-  const start = parseHHMM(rule.startTime) ?? 540;
-  const end = parseHHMM(rule.endTime) ?? 1080;
+  const { start, end } = shiftBounds(rule);
   const target = Math.max(0, end - start - rule.breakMinutes);
   if (!halfOff) return { start, end, breakAllowance: rule.breakMinutes, target };
   const mid = start + Math.round((end - start) / 2);
@@ -62,6 +61,26 @@ export function checkInStatus(opts: { remote: boolean; lateMinutes: number }): A
   return opts.lateMinutes > 0 ? 'LATE' : 'PRESENT';
 }
 
+/** Why a day's existing record rules out clocking in, or null. A status set without a check-in blocks it only for leave. */
+export function checkInProblem(existing: { status: AttendanceStatus; checkIn: Date | null } | null): string | null {
+  if (existing?.status === 'ON_LEAVE') return 'You are on approved leave today';
+  return existing?.checkIn ? 'Already checked in today' : null;
+}
+
+/**
+ * Off-site duty has no set hours, and a half day set by hand doesn't say which half,
+ * so neither can be judged late or early.
+ */
+export function hasPunctuality(status: AttendanceStatus | undefined, halfOff: HalfDayPeriod | null) {
+  return status !== 'ON_DUTY' && (status !== 'HALF_DAY' || halfOff !== null);
+}
+
+/** On Duty, a half day and remote work set by a manager survive clocking in; an absence or plain presence doesn't. */
+export function statusAfterCheckIn(existing: AttendanceStatus | undefined, opts: { remote: boolean; lateMinutes: number }): AttendanceStatus {
+  if (existing === 'ON_DUTY' || existing === 'HALF_DAY') return existing;
+  return checkInStatus({ ...opts, remote: opts.remote || existing === 'REMOTE' });
+}
+
 export function checkOutStatus(opts: { current: AttendanceStatus; worked: number; minHours: number; halfDayLeave: boolean }): AttendanceStatus {
   const { current } = opts;
   if (current === 'ON_LEAVE' || current === 'ON_DUTY' || current === 'ABSENT') return current;
@@ -78,6 +97,18 @@ export function compOffDaysFor(worked: number, fullDayMinutes: number, halfDayMi
 }
 
 export type DayLeave = { approvedFull: boolean; pendingFull: boolean; half: boolean };
+
+/** Someone's leave on one day. Two different halves add up to the whole day, held while either is undecided. */
+export function dayLeaveOf(rows: { approved: boolean; halfDay: boolean; halfDayPeriod: HalfDayPeriod | null }[]): DayLeave {
+  const full = rows.filter((r) => !r.halfDay);
+  const halves = rows.filter((r) => r.halfDay);
+  const wholeDay = (half: typeof rows) => new Set(half.map((r) => r.halfDayPeriod)).size === 2;
+  return {
+    approvedFull: full.some((r) => r.approved) || wholeDay(halves.filter((r) => r.approved)),
+    pendingFull: full.some((r) => !r.approved) || wholeDay(halves),
+    half: halves.length > 0,
+  };
+}
 
 /**
  * What the day-end job records for someone with no attendance on a working day.

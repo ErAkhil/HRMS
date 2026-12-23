@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { requireAuth, requireRole } from "@/lib/session";
 import { api } from "@/lib/api-client";
@@ -31,7 +32,11 @@ export type LeaveSettings = {
 export type Holiday = { id: string; date: string; name: string; optional: boolean };
 export type SettingsResult = { ok: true } | { ok: false; error: string };
 
-const message = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
+/** Lets the sign-out redirect of an expired session through instead of turning it into a message. */
+function message(err: unknown, fallback: string) {
+  unstable_rethrow(err);
+  return err instanceof Error ? err.message : fallback;
+}
 
 export async function getLeaveSettings(): Promise<LeaveSettings> {
   await requireAuth();

@@ -3,6 +3,7 @@
 import Image from "next/image";
 import type { ChannelItem } from "@/lib/actions/messages";
 import type { DmConversation, DmUser } from "@/lib/actions/dm";
+import { ChannelIcon } from "../../_components/channel-icon";
 
 export type SidebarMode = "channel" | "dm";
 
@@ -60,7 +61,7 @@ function ChannelItem({ channel, isActive, onSelect }: Readonly<{ channel: Channe
       className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors ${isActive ? "bg-primary-50 dark:bg-primary-900/20" : "hover:bg-gray-2 dark:hover:bg-dark-3"}`}
     >
       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-100 text-sm font-bold text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">
-        #
+        <ChannelIcon isPrivate={channel.isPrivate} />
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between">

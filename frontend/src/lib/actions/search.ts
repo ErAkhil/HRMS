@@ -19,7 +19,8 @@ export type SearchResultItem = {
   type: SearchResultType;
   title: string;
   subtitle: string;
-  href: string;
+  /** Null when this person may not open the page. */
+  href: string | null;
   avatarUrl?: string | null;
 };
 
@@ -63,7 +64,7 @@ export interface AISearchResult {
   title: string;
   description: string;
   relevance: number;
-  href: string;
+  href: string | null;
   tags?: string[];
 }
 

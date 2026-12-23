@@ -31,14 +31,14 @@ export default function RegisterCompanyPage() {
             </span>
           </h2>
           <p className="text-slate-400 leading-relaxed">
-            Create your organization account and get access to the full Monja platform. Free forever on the Basic plan.
+            Create your company workspace and try every Monja feature free for 14 days.
           </p>
           <ul className="space-y-3">
             {[
+              "14-day free trial of every feature",
               "No credit card required",
-              "Unlimited employees on paid plans",
-              "AI-powered HR automation",
-              "Setup in under 5 minutes",
+              "Leave, attendance, payroll and performance in one place",
+              "A General department and #general channel ready on day one",
             ].map((item) => (
               <li key={item} className="flex items-center gap-2.5 text-sm text-slate-300">
                 <svg className="h-4 w-4 shrink-0 text-emerald-400" viewBox="0 0 24 24" fill="none">
@@ -71,7 +71,7 @@ export default function RegisterCompanyPage() {
           <div className="mb-8">
             <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Create your organization</h1>
             <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
-              Set up your workspace in minutes. You&apos;ll be the organization Admin.
+              Set up your workspace in minutes. You&apos;ll be its admin, and we&apos;ll confirm your email with a code.
             </p>
           </div>
 

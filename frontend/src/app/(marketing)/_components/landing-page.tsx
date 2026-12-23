@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { LandingWhy } from "./landing-why";
+import { PlanCards } from "./plan-cards";
 
 const FEATURES = [
   {
@@ -11,21 +13,21 @@ const FEATURES = [
   {
     icon: "💰",
     title: "Payroll & Compensation",
-    desc: "Automated payroll processing, payslips, reimbursements, and real-time compensation analytics.",
+    desc: "Monthly pay from annual CTC with PF worked out, downloadable payslips, and expense reimbursements.",
     color: "from-emerald-500/20 to-emerald-600/10",
     border: "border-emerald-500/30",
   },
   {
     icon: "📅",
     title: "Attendance & Leave",
-    desc: "Smart attendance tracking, flexible leave policies, calendar views, and manager approval workflows.",
+    desc: "Browser clock-in with work schedules, flexible leave policies, holidays, a team calendar, and manager approvals.",
     color: "from-amber-500/20 to-amber-600/10",
     border: "border-amber-500/30",
   },
   {
     icon: "🤖",
-    title: "AI-Powered Insights",
-    desc: "Get intelligent recommendations, predict attrition, automate repetitive tasks, and chat with your HR data.",
+    title: "AI Assistant",
+    desc: "Ask questions about your HR data in plain language. It works with your sign-in, so it only sees what you are allowed to see.",
     color: "from-violet-500/20 to-violet-600/10",
     border: "border-violet-500/30",
   },
@@ -39,59 +41,9 @@ const FEATURES = [
   {
     icon: "🎯",
     title: "Performance & Growth",
-    desc: "OKR tracking, 360° reviews, goal setting, learning courses, and career development paths.",
+    desc: "Goals, performance reviews, learning courses, and certification tracking.",
     color: "from-rose-500/20 to-rose-600/10",
     border: "border-rose-500/30",
-  },
-];
-
-const STATS = [
-  { value: "500+", label: "Companies trust Monja" },
-  { value: "50K+", label: "Employees managed" },
-  { value: "99.9%", label: "Uptime SLA" },
-  { value: "4.9/5", label: "Customer satisfaction" },
-];
-
-const PLANS = [
-  {
-    name: "Basic",
-    price: "Free",
-    period: "",
-    desc: "Perfect for small teams getting started",
-    features: ["Up to 10 employees", "Core HR features", "Basic payroll", "Email support"],
-    cta: "Start Free",
-    href: "/register/company",
-    highlight: false,
-  },
-  {
-    name: "Pro",
-    price: "₹2,499",
-    period: "/mo",
-    desc: "Everything you need to scale your team",
-    features: ["Up to 100 employees", "All Basic features", "Leave management", "Performance reviews & OKRs", "Priority support"],
-    cta: "Get Pro",
-    href: "/register/company",
-    highlight: false,
-  },
-  {
-    name: "Pro+",
-    price: "₹4,999",
-    period: "/mo",
-    desc: "Advanced tools for data-driven HR teams",
-    features: ["Up to 500 employees", "All Pro features", "Recruitment pipeline", "Learning & certifications", "Workforce reports & analytics"],
-    cta: "Get Pro+",
-    href: "/register/company",
-    highlight: true,
-  },
-  {
-    name: "Pro Max",
-    price: "₹8,999",
-    period: "/mo",
-    desc: "Enterprise-grade for large organizations",
-    features: ["Unlimited employees", "All Pro+ features", "AI insights & chat", "Team collaboration", "Onboarding workflows", "SSO & dedicated support"],
-    cta: "Contact Sales",
-    href: "/contact",
-    highlight: false,
   },
 ];
 
@@ -195,20 +147,6 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* Stats */}
-      <section className="border-y border-white/5 bg-slate-900/50 py-12">
-        <div className="mx-auto max-w-7xl px-6">
-          <div className="grid grid-cols-2 gap-8 sm:grid-cols-4">
-            {STATS.map((s) => (
-              <div key={s.label} className="text-center">
-                <p className="text-3xl font-extrabold text-white">{s.value}</p>
-                <p className="mt-1 text-sm text-slate-400">{s.label}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* Features */}
       <section id="features" className="py-24">
         <div className="mx-auto max-w-7xl px-6">
@@ -216,7 +154,7 @@ export function LandingPage() {
             <p className="text-sm font-semibold uppercase tracking-wider text-primary-400 mb-3">Everything in one place</p>
             <h2 className="text-4xl font-bold text-white">All the tools your HR team needs</h2>
             <p className="mt-4 text-slate-400 max-w-2xl mx-auto">
-              From hiring to retirement, Monja covers the entire employee journey with intelligent automation and real-time insights.
+              From hiring to exit, Monja covers the whole employee journey. Start with the basics for free and unlock more as you grow.
             </p>
           </div>
 
@@ -232,6 +170,8 @@ export function LandingPage() {
         </div>
       </section>
 
+      <LandingWhy />
+
       {/* How it works */}
       <section className="py-24 bg-slate-900/30">
         <div className="mx-auto max-w-7xl px-6">
@@ -242,8 +182,8 @@ export function LandingPage() {
           <div className="grid gap-8 md:grid-cols-3">
             {[
               { step: "01", title: "Register your company", desc: "Create your organization account with your company name and admin email — takes under 2 minutes." },
-              { step: "02", title: "Invite your team", desc: "Add employees, set up departments, and configure roles. Import from CSV or add them one by one." },
-              { step: "03", title: "Start managing smarter", desc: "Run payroll, track attendance, manage leave, and let AI handle the repetitive work for you." },
+              { step: "02", title: "Add your team", desc: "Add employees, departments and managers. Each person gets their own login, and a Get started checklist shows what is left. CSV import is coming soon." },
+              { step: "03", title: "Run everyday HR", desc: "Track attendance and leave from day one, then add payroll, reviews, hiring and the AI assistant as you grow." },
             ].map((s) => (
               <div key={s.step} className="relative pl-16">
                 <div className="absolute left-0 top-0 flex h-12 w-12 items-center justify-center rounded-xl bg-primary-600/20 border border-primary-500/30">
@@ -266,39 +206,10 @@ export function LandingPage() {
             <p className="mt-4 text-slate-400">Start free. Upgrade as you grow. No hidden fees.</p>
           </div>
 
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {PLANS.map((plan) => (
-              <div key={plan.name} className={`relative rounded-2xl p-8 ${plan.highlight ? "bg-primary-600 border-2 border-primary-400 shadow-2xl shadow-primary-500/30" : "border border-white/10 bg-slate-900"}`}>
-                {plan.highlight && (
-                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-white px-4 py-1 text-xs font-bold text-primary-600">
-                    MOST POPULAR
-                  </div>
-                )}
-                <p className="text-sm font-semibold text-slate-400 mb-1">{plan.name}</p>
-                <div className="flex items-end gap-1 mb-2">
-                  <span className="text-4xl font-extrabold text-white">{plan.price}</span>
-                  {plan.period && <span className="text-slate-400 mb-1">{plan.period}</span>}
-                </div>
-                <p className={`text-sm mb-6 ${plan.highlight ? "text-primary-100" : "text-slate-400"}`}>{plan.desc}</p>
-                <ul className="space-y-3 mb-8">
-                  {plan.features.map((f) => (
-                    <li key={f} className="flex items-center gap-2.5 text-sm">
-                      <svg className={`h-4 w-4 shrink-0 ${plan.highlight ? "text-white" : "text-primary-400"}`} viewBox="0 0 24 24" fill="none">
-                        <path d="M5 13l4 4L19 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                      <span className={plan.highlight ? "text-white" : "text-slate-300"}>{f}</span>
-                    </li>
-                  ))}
-                </ul>
-                <Link
-                  href={plan.href}
-                  className={`block rounded-xl py-3 text-center text-sm font-semibold transition-all ${plan.highlight ? "bg-white text-primary-600 hover:bg-primary-50" : "border border-white/20 text-white hover:bg-white/10"}`}
-                >
-                  {plan.cta}
-                </Link>
-              </div>
-            ))}
-          </div>
+          <PlanCards />
+          <p className="mt-6 text-center text-sm text-slate-500">
+            Compare every plan on the <Link href="/pricing" className="text-primary-400 hover:underline">pricing page</Link>.
+          </p>
         </div>
       </section>
 
@@ -309,7 +220,7 @@ export function LandingPage() {
             Ready to transform how you manage your people?
           </h2>
           <p className="text-slate-400 mb-8 text-lg">
-            Join 500+ companies using Monja to build better workplaces.
+            Bring your people, leave, payroll and performance into one place.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-4">
             <Link href="/register/company" className="rounded-xl bg-primary-600 px-8 py-3.5 text-sm font-semibold text-white shadow-lg hover:bg-primary-700 transition-all hover:-translate-y-0.5">

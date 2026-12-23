@@ -9,32 +9,32 @@ const SECTIONS = [
 
 - **Account information**: Name, email address, password (hashed), organization name, and role.
 - **Employee data**: Information entered by HR administrators, including employee names, contact details, employment details, payroll data, and attendance records.
-- **Usage data**: Log data including IP address, browser type, pages visited, and actions taken within the platform.
-- **Payment information**: Billing details for paid plans (processed via our payment provider; we do not store card numbers).`,
+- **Usage data**: The IP address and time of key actions, such as sign-ins and changes recorded in your company's audit log.
+- **Attendance location**: When you clock in or out and your browser shares your location, we store it with the attendance record. Your company can require this.
+- **Idle tracking (Pro Max only)**: If your company turns it on, time away from the portal while clocked in. It stays off for you until you acknowledge a notice.
+- **Payment information**: Online payment is not live yet. When it is, payments will be handled by a payment provider and we will not store card numbers.`,
   },
   {
     title: "2. How we use your information",
     content: `We use the information we collect to:
 
 - Provide, operate, and improve the Monja platform
-- Process transactions and send billing-related communications
 - Send service updates, security alerts, and administrative messages
 - Respond to support requests and inquiries
-- Analyze usage patterns to improve product features
 - Comply with legal obligations
 
 We do not sell your personal data to third parties. We do not use your employee data for advertising purposes.`,
   },
   {
     title: "3. Data storage and security",
-    content: `All data is stored on Supabase (PostgreSQL) with strict row-level security policies ensuring each organization's data is completely isolated from others.
+    content: `All data is stored on Supabase (PostgreSQL). Every request is checked against the user's organization and role, so each organization's data is kept separate from others.
 
 We implement industry-standard security measures including:
-- Encryption in transit (TLS 1.3) and at rest (AES-256)
-- Multi-factor authentication support
-- Regular security audits and penetration testing
-- Automated backups with 30-day retention
-- Role-based access control within your organization`,
+- Encryption in transit (HTTPS) and at rest by our database host
+- Passwords stored as secure hashes, never as plain text
+- Repeated sign-in attempts slowed down to stop password guessing
+- Role-based access control within your organization
+- An audit log of key changes that your admins can review`,
   },
   {
     title: "4. Data sharing",
@@ -70,7 +70,7 @@ To exercise these rights, contact us at privacy@monja.app. We will respond withi
   },
   {
     title: "7. Cookies",
-    content: `We use cookies and similar tracking technologies to maintain your session, remember your preferences, and analyze platform usage. See our Cookie Policy for full details. You can control cookies through your browser settings, though disabling them may affect platform functionality.`,
+    content: `We use a few cookies and browser storage values to keep you signed in and remember your display settings. We don't use analytics or advertising cookies. See our Cookie Policy for full details. You can control cookies through your browser settings, though disabling them may affect platform functionality.`,
   },
   {
     title: "8. Children's privacy",
@@ -86,8 +86,7 @@ To exercise these rights, contact us at privacy@monja.app. We will respond withi
 
 **Monja Technologies**
 Privacy Team
-Email: privacy@monja.app
-Address: Bangalore, Karnataka, India`,
+Email: privacy@monja.app`,
   },
 ];
 
@@ -100,7 +99,7 @@ export default function PrivacyPage() {
           <p className="text-sm font-semibold uppercase tracking-wider text-primary-400 mb-3">Legal</p>
           <h1 className="text-4xl font-extrabold tracking-tight mb-4">Privacy Policy</h1>
           <p className="text-slate-400">
-            Last updated: <span className="text-slate-300">May 1, 2026</span>
+            Last updated: <span className="text-slate-300">December 2026</span>
           </p>
           <p className="mt-4 text-slate-400 leading-relaxed">
             Monja Technologies (&ldquo;Monja&rdquo;, &ldquo;we&rdquo;, &ldquo;us&rdquo;, or &ldquo;our&rdquo;) is committed to protecting your privacy. This policy explains how we collect, use, and safeguard information when you use the Monja HRMS platform.

@@ -1,5 +1,8 @@
 "use client";
 
+import { PersonPicker, type PickedPerson } from "./person-picker";
+import { ActionError } from "./seat-notice";
+
 interface Department { id: string; name: string; }
 
 interface FormData {
@@ -11,14 +14,18 @@ interface FormData {
 interface Props {
   departments: Department[];
   formData: FormData;
-  formError: string | null;
+  formError: { error: string; seatLimit?: boolean } | null;
+  invite: boolean;
+  onInviteChange: (invite: boolean) => void;
+  manager: PickedPerson | null;
+  onManagerChange: (manager: PickedPerson | null) => void;
   isPending: boolean;
   onFieldChange: (field: keyof FormData, value: string) => void;
   onSubmit: () => void;
   onClose: () => void;
 }
 
-export function AddEmployeeModal({ departments, formData, formError, isPending, onFieldChange, onSubmit, onClose }: Readonly<Props>) {
+export function AddEmployeeModal({ departments, formData, formError, invite, onInviteChange, manager, onManagerChange, isPending, onFieldChange, onSubmit, onClose }: Readonly<Props>) {
   const inputClass = "input-field";
   const selectClass = "input-field appearance-none";
   const labelClass = "label-field";
@@ -36,9 +43,7 @@ export function AddEmployeeModal({ departments, formData, formError, isPending, 
         </div>
 
         <div className="p-6">
-          {formError && (
-            <div className="mb-4 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:bg-rose-900/20 dark:text-rose-400">{formError}</div>
-          )}
+          {formError && <div className="mb-4"><ActionError error={formError.error} seatLimit={formError.seatLimit} /></div>}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
@@ -92,8 +97,15 @@ export function AddEmployeeModal({ departments, formData, formError, isPending, 
                 <option value="HR_ADMIN">HR Admin</option>
               </select>
             </div>
+            <div className="sm:col-span-2">
+              <PersonPicker inputId="new-employee-manager" label="Reports to" selected={manager} onSelect={onManagerChange} emptyText="No manager" removeText="Remove manager" needsApprover />
+            </div>
           </div>
           <p className="mt-3 text-[11px] text-dark-5 dark:text-dark-6">A login account will be created automatically. You will see the temporary password after saving.</p>
+          <label className="mt-3 flex items-center gap-2 text-sm text-dark dark:text-white">
+            <input type="checkbox" checked={invite} onChange={(e) => onInviteChange(e.target.checked)} />
+            Send an invitation email now
+          </label>
 
           <div className="mt-6 flex items-center justify-end gap-3">
             <button onClick={onClose} className="btn-secondary" disabled={isPending}>Cancel</button>

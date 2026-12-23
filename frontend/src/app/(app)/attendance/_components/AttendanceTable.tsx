@@ -96,7 +96,7 @@ export function AttendanceTable({ records, myStatus }: Readonly<Props>) {
         </div>
       )}
 
-      {myStatus && (
+      {myStatus?.checkIn && (
         <div className="border-t border-gray-2 dark:border-dark-3 bg-primary-50 dark:bg-primary-900/10 px-5 py-3">
           <p className="text-xs font-medium text-primary-600 dark:text-primary-300">
             Your session today: In {fmt(myStatus.checkIn)}

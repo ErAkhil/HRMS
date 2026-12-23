@@ -1,11 +1,15 @@
+import type { ReactNode } from "react";
+
 interface Props {
+  /** Notes under the credentials, such as whether an invitation went out. */
+  children?: ReactNode;
   email: string;
   password: string;
   title?: string;
   onDone: () => void;
 }
 
-export function TempPasswordModal({ email, password, title = "Employee Created", onDone }: Readonly<Props>) {
+export function TempPasswordModal({ email, password, title = "Employee Created", onDone, children }: Readonly<Props>) {
   return (
     <div className="modal-overlay">
       <div className="modal-panel w-full max-w-sm p-6">
@@ -26,6 +30,7 @@ export function TempPasswordModal({ email, password, title = "Employee Created",
             <p className="mt-0.5 font-mono text-sm font-semibold text-dark dark:text-white">{password}</p>
           </div>
         </div>
+        {children && <div className="mt-4 space-y-2">{children}</div>}
         <button onClick={onDone} className="btn-primary mt-5 w-full py-2">Done</button>
       </div>
     </div>

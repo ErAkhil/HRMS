@@ -10,12 +10,11 @@ backend/node_modules
 .next
 backend/dist
 
-# Dev / local env files (injected at runtime via --env-file)
+# Dev / local env files (injected at runtime via env_file). NEXT_PUBLIC_* values the browser
+# needs come in as build args instead (see Dockerfile and docker-compose.yml).
 .env
-.env.local
-.env.development
-.env.development.local
-backend/.env.development
+.env.*
+!.env.example
 
 # Logs
 logs

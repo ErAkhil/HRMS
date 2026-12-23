@@ -1,5 +1,5 @@
 import {
-  DEFAULT_SCHEDULE, checkInStatus, checkOutStatus, compOffDaysFor, earlyBy, expectedDay, lateBy, noShowOutcome, overBreakBy, workedMinutes,
+  DEFAULT_SCHEDULE, checkInStatus, checkOutStatus, compOffDaysFor, dayLeaveOf, earlyBy, expectedDay, lateBy, noShowOutcome, overBreakBy, workedMinutes,
 } from './attendance-status.logic';
 import { minutesOfDay, parseHHMM, zonedInstant } from './attendance-time';
 import { matchCompOffs } from '../leave/comp-off.logic';
@@ -73,6 +73,18 @@ describe('statuses', () => {
     expect(noShowOutcome({ approvedFull: true, pendingFull: false, half: false })).toBe('ON_LEAVE');
     expect(noShowOutcome({ approvedFull: false, pendingFull: true, half: false })).toBeNull();
     expect(noShowOutcome({ approvedFull: false, pendingFull: false, half: true })).toBe('ABSENT');
+  });
+
+  it('adds two halves up to a whole day, held while one is undecided', () => {
+    const half = (halfDayPeriod: 'FIRST' | 'SECOND', approved: boolean) => ({ approved, halfDay: true, halfDayPeriod });
+    const outcome = (...rows: Parameters<typeof dayLeaveOf>[0]) => noShowOutcome(dayLeaveOf(rows));
+    expect(outcome()).toBe('ABSENT');
+    expect(outcome(half('FIRST', true))).toBe('ABSENT');
+    expect(outcome(half('FIRST', true), half('SECOND', true))).toBe('ON_LEAVE');
+    expect(outcome(half('FIRST', true), half('SECOND', false))).toBeNull();
+    expect(outcome(half('FIRST', false), half('SECOND', false))).toBeNull();
+    expect(outcome({ approved: true, halfDay: false, halfDayPeriod: null })).toBe('ON_LEAVE');
+    expect(outcome({ approved: false, halfDay: false, halfDayPeriod: null })).toBeNull();
   });
 });
 

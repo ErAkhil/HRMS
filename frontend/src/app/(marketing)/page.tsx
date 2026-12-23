@@ -5,7 +5,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Monja — AI-First Workplace Platform",
-  description: "Enterprise HRMS + Collaboration platform. Manage people, communicate in real time, and drive productivity with AI-powered automation — all in one place.",
+  description: "People, attendance, leave, payroll and teamwork in one place for growing companies in India. Start free on the Basic plan.",
 };
 
 export default async function MarketingRootPage() {

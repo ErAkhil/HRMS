@@ -1,7 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { unstable_rethrow } from "next/navigation";
+import { Toast } from "@/components/ui/toast";
+import { useToast } from "@/hooks/use-toast";
 import { getCalendarData } from "@/lib/actions/reports";
+import { leaveTypeLabel } from "@/lib/leave-format";
 
 type LeaveEvent = {
   id: string;
@@ -85,6 +89,7 @@ export function CalendarClient({
   const [year, setYear] = useState(currentYear);
   const [data, setData] = useState<CalendarData>(initialData);
   const [loading, setLoading] = useState(false);
+  const { toast, setToast } = useToast();
 
   const calDays = buildCalendarDays(month, year);
   const today = new Date();
@@ -95,17 +100,23 @@ export function CalendarClient({
     if (m < 0) { m = 11; y--; }
     if (m > 11) { m = 0; y++; }
     setLoading(true);
-    const newData = await getCalendarData(m, y);
-    setData(newData);
-    setMonth(m);
-    setYear(y);
-    setLoading(false);
+    try {
+      setData(await getCalendarData(m, y));
+      setMonth(m);
+      setYear(y);
+    } catch (err) {
+      unstable_rethrow(err);
+      setToast("Could not load that month. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   const totalEvents = data.leaveEvents.length + data.taskEvents.length;
 
   return (
     <div className="space-y-5">
+      <Toast message={toast} />
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -173,7 +184,7 @@ export function CalendarClient({
                           return (
                             <div
                               key={ev.id}
-                              title={`${ev.title} — ${ev.leaveType} leave (${ev.status})`}
+                              title={`${ev.title} — ${leaveTypeLabel(ev.leaveType)} (${ev.status})`}
                               className={`truncate rounded px-1 py-0.5 text-[10px] font-medium text-white ${LEAVE_STATUS_BG[ev.status] ?? "bg-gray-400"}`}
                             >
                               {ev.title}
@@ -235,7 +246,7 @@ export function CalendarClient({
                       <div>
                         <p className="text-sm font-medium text-dark dark:text-white">{ev.title}</p>
                         <p className="text-xs text-dark-5 dark:text-dark-6">
-                          {ev.leaveType.toLowerCase()} ·{" "}
+                          {leaveTypeLabel(ev.leaveType)} ·{" "}
                           {new Date(ev.startDate).toLocaleDateString("en-US", { month: "short", day: "numeric" })} –{" "}
                           {new Date(ev.endDate).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
                         </p>

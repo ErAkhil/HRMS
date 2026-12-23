@@ -2,22 +2,38 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import compression from 'compression';
+import { json, type NextFunction, type Request, type Response } from 'express';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { LoggerService } from './common/logger/logger.service';
+import { RedisIoAdapter } from './redis/redis-io.adapter';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
   const logger = new LoggerService();
   app.useLogger(logger);
+  app.enableShutdownHooks();
+  app.useWebSocketAdapter(new RedisIoAdapter(app));
+  // How many proxies, such as nginx, stand in front. Too high a number would let callers fake their address.
+  app.set('trust proxy', Number(process.env.TRUST_PROXY ?? 0));
+  if (process.env.NODE_ENV === 'production' && !process.env.INTERNAL_API_KEY) {
+    logger.warn('INTERNAL_API_KEY is not set, so everyone using the web app shares the same sign-in limits');
+  }
 
   // Security headers
   app.use(helmet({
     crossOriginEmbedderPolicy: false, // Required for Swagger UI
     contentSecurityPolicy: false,     // Managed at the reverse-proxy level
   }));
+
+  // Only the CSV import needs big bodies (2,000 rows); everything else keeps the 100 KB default. Parsed here first,
+  // so the default parser that Nest adds later skips these requests. Wrapped because Nest leaves out its own JSON
+  // parser for every route if it finds a middleware named "jsonParser" already registered.
+  const importJson = json({ limit: '6mb' });
+  app.use('/api/v1/employees/import', (req: Request, res: Response, next: NextFunction) => importJson(req, res, next));
 
   // Gzip responses
   app.use(compression());

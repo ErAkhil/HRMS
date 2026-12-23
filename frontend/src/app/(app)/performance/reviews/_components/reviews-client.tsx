@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
-import { createReviewCycle } from "@/lib/actions/performance";
+import { ScoreReviewModal } from "../../_components/score-review-modal";
+import { CreateCycleModal } from "./create-cycle-modal";
 
 type Review = {
   id: string;
@@ -17,6 +18,8 @@ type Review = {
   score: number | null;
   status: string;
   completedAt: string | null;
+  canScore: boolean;
+  employeeNotes: string | null;
 };
 
 type FilterStatus = "All" | "PENDING" | "COMPLETED";
@@ -79,34 +82,12 @@ function getActivePeriodData(reviews: readonly Review[]) {
   };
 }
 
-function pluralizeReview(count: number): string {
-  return `review${count === 1 ? "" : "s"}`;
-}
-
 export function ReviewsClient({ reviews }: Readonly<{ reviews: Review[] }>) {
   const router = useRouter();
   const { toast, setToast } = useToast();
   const [showModal, setShowModal] = useState(false);
   const [filterStatus, setFilterStatus] = useState<FilterStatus>("All");
-  const [cycleName, setCycleName] = useState("");
-  const [reviewType, setReviewType] = useState("Quarterly");
-  const [isPending, startTransition] = useTransition();
-
-  function handleCreate() {
-    if (!cycleName.trim()) { setToast("Cycle name is required"); return; }
-    startTransition(async () => {
-      try {
-        const result = await createReviewCycle({ period: cycleName.trim(), type: reviewType });
-        setShowModal(false);
-        setCycleName("");
-        setReviewType("Quarterly");
-        setToast(`Review cycle created — ${result.created} ${pluralizeReview(result.created)} scheduled`);
-        router.refresh();
-      } catch (err) {
-        setToast(err instanceof Error ? err.message : "Failed to create review cycle");
-      }
-    });
-  }
+  const [scoring, setScoring] = useState<Review | null>(null);
 
   const filtered = reviews.filter((review) => filterStatus === "All" || review.status === filterStatus);
   const { pending, completed, avgScore } = getReviewStats(reviews);
@@ -204,12 +185,13 @@ export function ReviewsClient({ reviews }: Readonly<{ reviews: Review[] }>) {
                 <th className="th">Reviewer</th>
                 <th className="th">Score</th>
                 <th className="th">Status</th>
+                <th className="th"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="td py-10 text-center text-dark-5 dark:text-dark-6">No reviews found.</td>
+                  <td colSpan={6} className="td py-10 text-center text-dark-5 dark:text-dark-6">No reviews found.</td>
                 </tr>
               ) : (
                 filtered.map((r) => (
@@ -233,6 +215,11 @@ export function ReviewsClient({ reviews }: Readonly<{ reviews: Review[] }>) {
                     <td className="td">
                       <span className={STATUS_BADGE[r.status] ?? STATUS_BADGE.PENDING}>{r.status}</span>
                     </td>
+                    <td className="td text-right">
+                      {r.canScore && (
+                        <button type="button" onClick={() => setScoring(r)} aria-label={`Score ${r.revieweeName}, ${r.period}`} className="btn-primary py-1.5 text-xs">Score</button>
+                      )}
+                    </td>
                   </tr>
                 ))
               )}
@@ -241,40 +228,8 @@ export function ReviewsClient({ reviews }: Readonly<{ reviews: Review[] }>) {
         </div>
       </div>
 
-      {/* Modal */}
-      {showModal && (
-        <div className="modal-overlay">
-          <div className="modal-panel w-full max-w-md p-6">
-            <div className="modal-header mb-5 flex items-center justify-between">
-              <h2 className="section-title">Create Review Cycle</h2>
-              <button onClick={() => setShowModal(false)} className="flex h-8 w-8 items-center justify-center rounded-lg text-dark-5 hover:bg-gray-2 dark:text-dark-6 dark:hover:bg-dark-3">
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none"><path d="M6 18L18 6M6 6l12 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
-              </button>
-            </div>
-            <div className="space-y-4">
-              <div>
-                <label htmlFor="cycle-name" className="label-field mb-1.5">Cycle Name <span className="text-rose-500">*</span></label>
-                <input id="cycle-name" type="text" value={cycleName} onChange={(e) => setCycleName(e.target.value)} placeholder="e.g. Q3 2026 Review" className="input-field h-9 w-full" />
-              </div>
-              <div>
-                <label htmlFor="review-type" className="label-field mb-1.5">Type</label>
-                <select id="review-type" value={reviewType} onChange={(e) => setReviewType(e.target.value)} className="input-field h-9 w-full">
-                  <option value="Annual">Annual</option>
-                  <option value="Mid-year">Mid-year</option>
-                  <option value="Quarterly">Quarterly</option>
-                </select>
-              </div>
-              <p className="text-xs text-dark-5 dark:text-dark-6">This will create a pending review for every active employee, assigned to their manager.</p>
-            </div>
-            <div className="mt-6 flex justify-end gap-3">
-              <button onClick={() => setShowModal(false)} className="btn-secondary" disabled={isPending}>Cancel</button>
-              <button onClick={handleCreate} disabled={isPending} className="btn-primary disabled:opacity-60">
-                {isPending ? "Creating…" : "Create"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {showModal && <CreateCycleModal onClose={() => setShowModal(false)} setToast={setToast} />}
+      {scoring && <ScoreReviewModal review={scoring} onClose={() => setScoring(null)} onScored={setToast} />}
 
       <Toast message={toast} />
     </div>

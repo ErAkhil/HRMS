@@ -1,11 +1,12 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import type { AttendanceStatus } from '@prisma/client';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import type { AttendanceStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../events/events.gateway';
 import { TIME_OFF } from '../leave/leave-scope';
-import { isDayKey, toDate, todayIn } from '../leave/leave-dates';
+import { addDays, isDayKey, toDate, todayIn, type DayKey } from '../leave/leave-dates';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import { AttendanceContextService } from './attendance-context.service';
+import { manageableEmployees } from './attendance-scope';
 
 // On Duty is work done away from the desk, so it counts as present.
 const WORKED: AttendanceStatus[] = ['PRESENT', 'LATE', 'REMOTE', 'HALF_DAY', 'ON_DUTY'];
@@ -26,13 +27,21 @@ export class AttendanceService {
   private async today(orgId: string) {
     const ctx = await this.context.forOrg(orgId);
     const day = todayIn(ctx.timezone);
-    return { ctx, day, date: toDate(day) };
+    return { ctx, day, date: toDate(day), current: this.currentRecords(orgId, day) };
+  }
+
+  /** Today's records, plus sessions still open from yesterday: an overnight shift is filed under the day it began. */
+  private currentRecords(orgId: string, day: DayKey): Prisma.AttendanceRecordWhereInput {
+    return {
+      employee: { orgId },
+      OR: [{ date: toDate(day) }, { date: toDate(addDays(day, -1)), checkIn: { not: null }, checkOut: null }],
+    };
   }
 
   async getTodayAttendance(user: JwtPayload) {
-    const { date } = await this.today(user.orgId);
+    const { current } = await this.today(user.orgId);
     const rows = await this.prisma.attendanceRecord.findMany({
-      where: { employee: { orgId: user.orgId }, date },
+      where: current,
       include: {
         employee: {
           select: { id: true, firstName: true, lastName: true, avatarUrl: true, title: true, department: { select: { name: true } } },
@@ -40,6 +49,7 @@ export class AttendanceService {
       },
       orderBy: { checkIn: 'asc' },
     });
+    const located = await this.locationsShownTo(user, rows.map((r) => r.employeeId));
 
     return rows.map((r) => ({
       id: r.id,
@@ -47,10 +57,10 @@ export class AttendanceService {
       date: r.date.toISOString(),
       checkIn: r.checkIn?.toISOString() ?? null,
       checkOut: r.checkOut?.toISOString() ?? null,
-      checkInLatitude: r.checkInLatitude,
-      checkInLongitude: r.checkInLongitude,
-      checkOutLatitude: r.checkOutLatitude,
-      checkOutLongitude: r.checkOutLongitude,
+      checkInLatitude: located.has(r.employeeId) ? r.checkInLatitude : null,
+      checkInLongitude: located.has(r.employeeId) ? r.checkInLongitude : null,
+      checkOutLatitude: located.has(r.employeeId) ? r.checkOutLatitude : null,
+      checkOutLongitude: located.has(r.employeeId) ? r.checkOutLongitude : null,
       status: r.status,
       hoursWorked: r.hoursWorked ? Number(r.hoursWorked) : null,
       breakMinutes: r.breakMinutes,
@@ -62,14 +72,23 @@ export class AttendanceService {
     }));
   }
 
+  /** Clock-in coordinates can be someone's home, so only they and whoever manages them see these. */
+  private async locationsShownTo(user: JwtPayload, employeeIds: string[]) {
+    const scope = manageableEmployees(user);
+    const managed = scope
+      ? await this.prisma.employee.findMany({ where: { AND: [scope, { id: { in: employeeIds } }] }, select: { id: true } })
+      : [];
+    return new Set([user.employeeId, ...managed.map((e) => e.id)]);
+  }
+
   /** Absences are only recorded once the day is over, so today counts who hasn't clocked in yet instead. */
   async getStats(user: JwtPayload) {
-    const { ctx, day, date } = await this.today(user.orgId);
+    const { ctx, day, date, current } = await this.today(user.orgId);
     const [total, groups, onLeaveToday, working] = await Promise.all([
       this.prisma.employee.count({ where: { orgId: user.orgId, isActive: true } }),
       this.prisma.attendanceRecord.groupBy({
         by: ['status'],
-        where: { employee: { orgId: user.orgId }, date },
+        where: current,
         _count: true,
       }),
       this.prisma.leaveRequest.findMany({
@@ -149,8 +168,8 @@ export class AttendanceService {
 
   async getMyTodayStatus(user: JwtPayload) {
     if (!user.employeeId) return null;
-    const { date } = await this.today(user.orgId);
-    return this.prisma.attendanceRecord.findUnique({ where: { employeeId_date: { employeeId: user.employeeId, date } } });
+    const { record } = await this.context.currentDay(user.employeeId, await this.context.forOrg(user.orgId));
+    return record;
   }
 
   async getSummary(month: number, year: number, user: JwtPayload) {
@@ -162,9 +181,14 @@ export class AttendanceService {
     });
   }
 
-  async updateStatus(employeeId: string, date: string, status: AttendanceStatus, orgId: string) {
-    const employee = await this.prisma.employee.findFirst({ where: { id: employeeId, orgId }, select: { orgId: true } });
-    if (!employee) throw new NotFoundException('Employee not found');
+  async updateStatus(employeeId: string, date: string, status: AttendanceStatus, user: JwtPayload) {
+    const scope = manageableEmployees(user);
+    if (!scope) throw new ForbiddenException();
+    if (user.role === 'MANAGER' && employeeId === user.employeeId) {
+      throw new ForbiddenException('You cannot change your own attendance; request a correction instead');
+    }
+    const employee = await this.prisma.employee.findFirst({ where: { AND: [scope, { id: employeeId }] }, select: { orgId: true } });
+    if (!employee) throw new NotFoundException('Employee not found, or not in your team');
     if (status === 'ON_DUTY') throw new BadRequestException('Use Mark On Duty, which records the reason');
     // Accept a bare day or an ISO timestamp; either way only the calendar day matters.
     const d = toDate(isDayKey(date) ? date : date.slice(0, 10));

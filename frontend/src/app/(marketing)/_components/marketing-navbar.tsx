@@ -23,8 +23,8 @@ export function MarketingNavbar() {
         <div className="hidden items-center gap-8 md:flex">
           <Link href="/features" className="text-sm text-slate-300 hover:text-white transition-colors">Features</Link>
           <Link href="/pricing" className="text-sm text-slate-300 hover:text-white transition-colors">Pricing</Link>
-          <Link href="/about" className="text-sm text-slate-300 hover:text-white transition-colors">Customers</Link>
-          <Link href="/blog" className="text-sm text-slate-300 hover:text-white transition-colors">Blog</Link>
+          <Link href="/about" className="text-sm text-slate-300 hover:text-white transition-colors">About</Link>
+          <Link href="/blog" className="text-sm text-slate-300 hover:text-white transition-colors">Guides</Link>
         </div>
 
         {/* Desktop CTA */}
@@ -64,8 +64,8 @@ export function MarketingNavbar() {
           <div className="flex flex-col gap-4 pt-4">
             <Link href="/features" className="text-sm text-slate-300 hover:text-white" onClick={() => setMobileOpen(false)}>Features</Link>
             <Link href="/pricing" className="text-sm text-slate-300 hover:text-white" onClick={() => setMobileOpen(false)}>Pricing</Link>
-            <Link href="/about" className="text-sm text-slate-300 hover:text-white" onClick={() => setMobileOpen(false)}>Customers</Link>
-            <Link href="/blog" className="text-sm text-slate-300 hover:text-white" onClick={() => setMobileOpen(false)}>Blog</Link>
+            <Link href="/about" className="text-sm text-slate-300 hover:text-white" onClick={() => setMobileOpen(false)}>About</Link>
+            <Link href="/blog" className="text-sm text-slate-300 hover:text-white" onClick={() => setMobileOpen(false)}>Guides</Link>
             <hr className="border-white/10" />
             <Link href="/login" className="text-sm font-medium text-slate-300 hover:text-white" onClick={() => setMobileOpen(false)}>Sign In</Link>
             <Link href="/register/user" className="rounded-lg border border-white/20 px-4 py-2.5 text-center text-sm font-medium text-white hover:bg-white/10" onClick={() => setMobileOpen(false)}>Register as User</Link>

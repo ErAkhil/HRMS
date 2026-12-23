@@ -1,10 +1,11 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import type { AttendanceRecord, IdlePeriod } from '@prisma/client';
+import type { AttendanceRecord, IdlePeriod, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { JwtPayload } from '../../auth/types/jwt-payload.type';
 import { addDays, isDayKey, toDate, toKey, todayIn } from '../../leave/leave-dates';
-import { AttendanceContextService } from '../attendance-context.service';
+import { AttendanceContextService, type AttendanceOrgContext } from '../attendance-context.service';
 import { checkOutStatus, workedMinutes } from '../attendance-status.logic';
+import { CompOffService } from '../comp-off.service';
 import { IdleAlertsService } from './idle-alerts.service';
 import {
   MAX_BEAT_GAP_MS, answerProblem, clipToSession, isDeducted, minutesOf, overlaps, remainder, totals, type Span,
@@ -30,6 +31,7 @@ export class IdleService {
     private readonly prisma: PrismaService,
     private readonly context: AttendanceContextService,
     private readonly alerts: IdleAlertsService,
+    private readonly compOffs: CompOffService,
   ) {}
 
   async config(user: JwtPayload) {
@@ -67,9 +69,9 @@ export class IdleService {
     const on = await this.active(user);
     if (!on) return { gap: null };
     const ctx = await this.context.forOrg(user.orgId);
-    const record = await this.prisma.attendanceRecord.findUnique({ where: { employeeId_date: { employeeId: on.employeeId, date: toDate(todayIn(ctx.timezone)) } } });
-    if (!record?.checkIn || record.checkOut) return { gap: null };
     const now = new Date();
+    const { record } = await this.context.currentDay(on.employeeId, ctx, now);
+    if (!record?.checkIn || record.checkOut) return { gap: null };
     const previous = record.lastBeatAt;
     // Conditional on the previous beat, so when several tabs beat at once only one of them reports the gap.
     const { count } = await this.prisma.attendanceRecord.updateMany({ where: { id: record.id, lastBeatAt: previous }, data: { lastBeatAt: now } });
@@ -122,6 +124,7 @@ export class IdleService {
     if (!span || minutesOf(span) < 1) throw new BadRequestException('You were not clocked in then');
     const deducted = isDeducted(dto.category);
     const minutes = minutesOf(span);
+    const halfDayLeave = (await this.context.approvedLeaveOn(on.employeeId, toKey(record.date))).halfOff !== null;
 
     const created = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'idle:' + record.id}))`;
@@ -135,7 +138,7 @@ export class IdleService {
       });
       if (deducted) {
         const updated = await tx.attendanceRecord.update({ where: { id: record.id }, data: { idleMinutes: { increment: minutes } } });
-        if (updated.checkOut) await this.rework(tx, updated, ctx.minHours);
+        if (updated.checkOut) await this.rework(tx, updated, ctx, halfDayLeave);
       }
       return row;
     });
@@ -143,20 +146,22 @@ export class IdleService {
     return { id: created.id, minutes, deducted };
   }
 
-  /** An answer after clock-out changes a closed day: worked hours (and a half-day status) follow it. */
-  private async rework(tx: Pick<PrismaService, 'attendanceRecord'>, r: AttendanceRecord, minHours: number) {
+  /** An answer after clock-out changes a closed day: worked hours, a half-day status and any comp-off follow it. */
+  private async rework(tx: Prisma.TransactionClient, r: AttendanceRecord, ctx: AttendanceOrgContext, halfDayLeave: boolean) {
     if (!r.checkIn || !r.checkOut) return;
+    const day = toKey(r.date);
     const worked = workedMinutes(r.checkIn, r.checkOut, r.breakMinutes + r.idleMinutes);
     await tx.attendanceRecord.update({
       where: { id: r.id },
-      data: { hoursWorked: Math.round((worked / 60) * 100) / 100, status: checkOutStatus({ current: r.status, worked, minHours, halfDayLeave: false }) },
+      data: { hoursWorked: Math.round((worked / 60) * 100) / 100, status: checkOutStatus({ current: r.status, worked, minHours: ctx.minHours, halfDayLeave }) },
     });
+    await this.compOffs.syncDay(ctx, r.employeeId, day, tx);
   }
 
   async mine(user: JwtPayload, date?: string) {
     if (!user.employeeId) return { periods: [], deductedMinutes: 0, workMinutes: 0, skippedMinutes: 0 };
     if (date !== undefined && !isDayKey(date)) throw new BadRequestException('Choose a valid date');
-    const day = date ?? todayIn((await this.context.forOrg(user.orgId)).timezone);
+    const day = date ?? (await this.context.currentDay(user.employeeId, await this.context.forOrg(user.orgId))).day;
     const periods = await this.prisma.idlePeriod.findMany({ where: { employeeId: user.employeeId, orgId: user.orgId, date: toDate(day) }, orderBy: { start: 'asc' } });
     return { periods: periods.map(periodView), ...totals(periods) };
   }

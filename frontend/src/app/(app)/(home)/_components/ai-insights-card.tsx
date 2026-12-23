@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getInsightsData } from "@/lib/actions/ai-context";
+import { orElse } from "@/lib/or-else";
 
 const COLOR_MAP = {
   positive: "bg-emerald-light text-emerald-dark dark:bg-emerald-dark/20 dark:text-emerald",
@@ -134,7 +135,7 @@ function InsightsFooter() {
 
 export async function AIInsightsCard() {
   const { overdueTasks, pendingTasks, annualLeaveRemaining, checkedIn } =
-    await getInsightsData().catch(() => ({
+    await getInsightsData().catch(orElse({
       overdueTasks: 0,
       pendingTasks: 0,
       annualLeaveRemaining: null as number | null,

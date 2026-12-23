@@ -1,3 +1,4 @@
+import { DEFAULT_SCHEDULE, expectedDay, workedMinutes } from './attendance-status.logic';
 import { csvCell, csvLine, summarize, type PayrollDay } from './payroll-export.logic';
 
 const day = (d: string, over: Partial<PayrollDay> = {}): PayrollDay => ({
@@ -31,6 +32,22 @@ describe('payroll summarize', () => {
     });
     expect(s.overtimeHours).toBe(6);
     expect(s).toMatchObject({ compOffDays: 0.5, regularizedDays: 1, autoClockOuts: 1, absentDays: 0, idleHours: 0.5 });
+  });
+});
+
+describe('payroll for overnight shifts', () => {
+  it('counts expected, worked and overtime hours on the day the shift started', () => {
+    const night = { ...DEFAULT_SCHEDULE, startTime: '22:00', endTime: '06:00' };
+    // 22:00 on the 31st to 07:00 on the 1st, in UTC, with an hour's break.
+    const worked = workedMinutes(new Date('2026-12-31T22:00:00Z'), new Date('2027-01-01T07:00:00Z'), 60);
+    const s = summarize({
+      workingDays: ['2026-12-30', '2026-12-31'],
+      days: [day('2026-12-30', { worked: 420 }), day('2026-12-31', { worked })],
+      leave: new Map(),
+      target: (half) => expectedDay(night, half).target,
+      compOffDays: 0,
+    });
+    expect(s).toMatchObject({ presentDays: 2, expectedHours: 14, workedHours: 15, overtimeHours: 1 });
   });
 });
 

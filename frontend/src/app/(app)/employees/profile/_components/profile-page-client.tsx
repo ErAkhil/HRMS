@@ -1,13 +1,13 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { deactivateEmployee, resetEmployeePassword, type EmployeeProfile } from "@/lib/actions/employees";
+import { resetEmployeePassword, type EmployeeProfile } from "@/lib/actions/employees";
 import { TempPasswordModal } from "../../_components/temp-password-modal";
 import { type SerializedReview } from "@/lib/actions/performance";
 import { ProfileHeroCard } from "./profile-hero-card";
 import { EditProfileModal } from "./edit-profile-modal";
+import { DeactivateModal } from "./deactivate-modal";
 import { OverviewTab } from "./tabs/overview-tab";
 import { PerformanceTab } from "./tabs/performance-tab";
 import { LeaveTab } from "./tabs/leave-tab";
@@ -27,25 +27,20 @@ interface Props {
   departments: { id: string; name: string }[];
   reviews: SerializedReview[];
   canManage: boolean;
+  /** May reset this person's password and deactivate them. */
+  canManageLogin: boolean;
   isSelf: boolean;
+  canSeeReviews: boolean;
 }
 
-export function ProfilePageClient({ employee, departments, reviews, canManage, isSelf }: Readonly<Props>) {
-  const router = useRouter();
+export function ProfilePageClient({ employee, departments, reviews, canManage, canManageLogin, isSelf, canSeeReviews }: Readonly<Props>) {
   const [activeTab, setActiveTab] = useState<Tab>("overview");
   const [showEdit, setShowEdit] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
+  const [showDeactivate, setShowDeactivate] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [credentials, setCredentials] = useState<{ email: string; password: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-
-  function handleDeactivate() {
-    if (!confirm(`Deactivate ${employee.firstName} ${employee.lastName}? They will lose access immediately.`)) return;
-    startTransition(async () => {
-      await deactivateEmployee(employee.id);
-      router.push("/employees");
-    });
-  }
 
   function handleResetPassword() {
     if (!confirm(`Reset the password for ${employee.firstName} ${employee.lastName}? Their current password will stop working.`)) return;
@@ -65,7 +60,7 @@ export function ProfilePageClient({ employee, departments, reviews, canManage, i
           <span>/</span>
           <span className="text-dark dark:text-white">{employee.firstName} {employee.lastName}</span>
         </nav>
-        {canManage && (
+        {canManage && (isSelf || !employee.isOwner) && (
         <div className="flex items-center gap-2">
           <button
             onClick={() => setShowEdit(true)}
@@ -73,6 +68,7 @@ export function ProfilePageClient({ employee, departments, reviews, canManage, i
           >
             Edit Profile
           </button>
+          {(isSelf || canManageLogin) && (
           <div className="relative">
             <button
               onClick={() => setShowMenu((v) => !v)}
@@ -82,7 +78,7 @@ export function ProfilePageClient({ employee, departments, reviews, canManage, i
             </button>
             {showMenu && (
               <div className="absolute right-0 top-10 z-20 w-48 overflow-hidden rounded-xl border border-gray-3 bg-white shadow-floating dark:border-dark-3 dark:bg-dark-2" onMouseLeave={() => setShowMenu(false)}>
-                {!isSelf && (
+                {canManageLogin && (
                   <button
                     onClick={() => { setShowMenu(false); handleResetPassword(); }}
                     disabled={isPending}
@@ -91,9 +87,9 @@ export function ProfilePageClient({ employee, departments, reviews, canManage, i
                     Reset Password
                   </button>
                 )}
-                {!isSelf && (
+                {canManageLogin && (
                   <button
-                    onClick={() => { setShowMenu(false); handleDeactivate(); }}
+                    onClick={() => { setShowMenu(false); setActionError(null); setShowDeactivate(true); }}
                     disabled={isPending}
                     className="block w-full px-4 py-2.5 text-left text-sm text-rose-600 hover:bg-gray-2 dark:hover:bg-dark-3 disabled:opacity-50"
                   >
@@ -108,6 +104,7 @@ export function ProfilePageClient({ employee, departments, reviews, canManage, i
               </div>
             )}
           </div>
+          )}
         </div>
         )}
       </div>
@@ -120,7 +117,7 @@ export function ProfilePageClient({ employee, departments, reviews, canManage, i
 
       <div className="rounded-xl bg-white shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
         <div className="flex gap-6 overflow-x-auto border-b border-gray-3 px-6 dark:border-dark-3">
-          {TABS.map(({ key, label }) => (
+          {TABS.filter((tab) => canSeeReviews || tab.key !== "performance").map(({ key, label }) => (
             <button
               key={key}
               onClick={() => setActiveTab(key)}
@@ -136,7 +133,7 @@ export function ProfilePageClient({ employee, departments, reviews, canManage, i
         </div>
         <div className="p-6">
           {activeTab === "overview" && (
-            <OverviewTab employee={employee} onGoToPerformance={() => setActiveTab("performance")} onGoToLeave={() => setActiveTab("leave")} />
+            <OverviewTab employee={employee} onGoToPerformance={canSeeReviews ? () => setActiveTab("performance") : undefined} onGoToLeave={() => setActiveTab("leave")} />
           )}
           {activeTab === "performance" && <PerformanceTab reviews={reviews} />}
           {activeTab === "leave" && <LeaveTab leaveBalances={employee.leaveBalances} />}
@@ -151,6 +148,8 @@ export function ProfilePageClient({ employee, departments, reviews, canManage, i
           onClose={() => setShowEdit(false)}
         />
       )}
+
+      {showDeactivate && <DeactivateModal employee={employee} onClose={() => setShowDeactivate(false)} />}
 
       {credentials && (
         <TempPasswordModal

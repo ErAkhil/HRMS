@@ -5,11 +5,13 @@ import { PlanService } from '../plan/plan.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import { ApprovalChainsService } from './approval-chains.service';
 import { DelegationService, type Handover } from './delegation.service';
+import { decidableWhere } from './leave-list.logic';
+import { lockLeaveOf } from './leave-attendance.service';
 import { advance, currentLevel, type ApproverMap, type Level } from './approval-routing.logic';
 
 type Person = { id: string; role: UserRole; email: string; name: string; isActive: boolean; employeeId: string | null };
 
-/** Everyone who could approve in an org, loaded once per call and shared across requests. */
+/** The people involved in one or more requests, loaded once per call. */
 export type OrgPeople = {
   byId: Map<string, Person>;
   userOfEmployee: Map<string, string>;
@@ -22,6 +24,9 @@ export type RoutedRequest = Pick<LeaveRequest, 'id' | 'employeeId' | 'status'> &
   approvals: LeaveApproval[];
 };
 
+type RoutedPeople = Pick<RoutedRequest, 'employeeId' | 'employee'> & { approvals: Pick<Level, 'kind' | 'role' | 'userId'>[] };
+
+const unique = <T>(ids: (T | null | undefined)[]) => [...new Set(ids.filter((id): id is T => id != null))];
 const isAdminRole = (role: UserRole) => role === 'HR_ADMIN' || role === 'SUPER_ADMIN';
 const ROLE_LABEL: Record<UserRole, string> = { EMPLOYEE: 'Employee', MANAGER: 'A manager', HR_ADMIN: 'HR admin', SUPER_ADMIN: 'Super admin' };
 
@@ -34,14 +39,42 @@ export class LeaveApprovalsService {
     private readonly delegations: DelegationService,
   ) {}
 
-  async people(orgId: string): Promise<OrgPeople> {
-    const [users, handovers] = await Promise.all([
-      this.prisma.user.findMany({
-        where: { orgId },
-        select: { id: true, role: true, email: true, isActive: true, employee: { select: { id: true, firstName: true, lastName: true, isActive: true } } },
-      }),
-      this.delegations.active(orgId),
-    ]);
+  /** Handovers in force today that make `user` a stand-in. */
+  handoversTo(user: JwtPayload) {
+    return this.delegations.active(user.orgId, user.sub);
+  }
+
+  /** Filters for the pending requests a non-admin may decide; see decidableWhere(). */
+  async decidableBy(user: JwtPayload, handovers: Handover[]) {
+    const { byId } = await this.load(user.orgId, { id: { in: [user.sub, ...handovers.flatMap((h) => [h.fromUserId, h.createdBy])] } }, handovers);
+    return decidableWhere(user.sub, byId, handovers);
+  }
+
+  /**
+   * The people needed to describe() these requests to `user`: everyone named in them, and those the user stands in for.
+   * It doesn't hold every approver, so use approversOf() for decide() and waitingOn().
+   */
+  async peopleIn(user: JwtPayload, requests: RoutedRequest[], handovers: Handover[]) {
+    const ids = [user.sub, ...handovers.map((h) => h.fromUserId), ...requests.flatMap((r) => r.approvals.flatMap((a) => [a.userId, a.decidedBy, a.onBehalfOf]))];
+    const employeeIds = requests.flatMap((r) => [r.employeeId, r.employee.managerId]);
+    return this.load(user.orgId, { OR: [{ id: { in: unique(ids) } }, { employee: { id: { in: unique(employeeIds) } } }] }, handovers);
+  }
+
+  /** Everyone who could approve one request at any of its levels, plus `viewerId`. */
+  async approversOf(orgId: string, req: RoutedPeople, viewerId?: string) {
+    const handovers = await this.delegations.active(orgId);
+    const ids = [viewerId, ...req.approvals.map((l) => l.userId), ...handovers.flatMap((h) => [h.fromUserId, h.toUserId])];
+    const roles: (UserRole | null)[] = ['HR_ADMIN', 'SUPER_ADMIN', ...req.approvals.map((l) => (l.kind === 'ROLE' ? l.role : null))];
+    return this.load(orgId, {
+      OR: [{ id: { in: unique(ids) } }, { employee: { id: { in: unique([req.employeeId, req.employee.managerId]) } } }, { role: { in: unique(roles) } }],
+    }, handovers);
+  }
+
+  private async load(orgId: string, who: Prisma.UserWhereInput, handovers: Handover[]): Promise<OrgPeople> {
+    const users = await this.prisma.user.findMany({
+      where: { orgId, ...who },
+      select: { id: true, role: true, email: true, isActive: true, employee: { select: { id: true, firstName: true, lastName: true, isActive: true } } },
+    });
     const byId = new Map<string, Person>();
     const userOfEmployee = new Map<string, string>();
     for (const u of users) {
@@ -81,7 +114,7 @@ export class LeaveApprovalsService {
     return new Map(levels.map((l) => [l.level, this.resolve(l, req, p).all]));
   }
 
-  /** Whether `user` may decide this request now, and whose approval they stand in for. */
+  /** Whether `user` may decide this request now, and whose approval they stand in for. Keep decidableWhere() in step with this. */
   access(req: RoutedRequest, user: JwtPayload, p: OrgPeople) {
     const none = { canDecide: false, level: null as number | null, coveringFor: null as string | null };
     if (req.status !== 'PENDING') return none;
@@ -102,11 +135,45 @@ export class LeaveApprovalsService {
     return { canDecide: true, level, coveringFor: DelegationService.coveringFor(user.sub, who.base, p.handovers) };
   }
 
+  private emails(ids: string[], p: OrgPeople) {
+    return ids.map((id) => p.byId.get(id)?.email).filter((e): e is string => !!e);
+  }
+
+  /**
+   * Who is asked first when there is no chain: the manager, otherwise HR, otherwise a super admin.
+   * Fewer people than may decide, so HR isn't mailed about everyone else's team.
+   */
+  private firstAsked(req: Pick<RoutedRequest, 'employeeId' | 'employee'>, p: OrgPeople) {
+    const requester = p.userOfEmployee.get(req.employeeId) ?? null;
+    const manager = this.resolve({ kind: 'MANAGER', role: null, userId: null }, req, p).base;
+    const admins = p.admins.filter((id) => id !== requester);
+    const hr = admins.filter((id) => p.byId.get(id)?.role === 'HR_ADMIN');
+    const base = [manager, hr, admins].find((ids) => ids.length) ?? [];
+    return { base, all: DelegationService.withStandIns(base, p.handovers, requester) };
+  }
+
   /** Who should hear that a request is waiting: the current level's deciders, or HR when only HR can decide. */
   waitingOn(req: RoutedRequest, p: OrgPeople) {
     const cur = currentLevel(req.approvals);
-    const ids = cur ? this.resolve(cur, req, p).all : req.approvals.length ? p.admins : [];
-    return ids.map((id) => p.byId.get(id)?.email).filter((e): e is string => !!e);
+    const ids = cur ? this.resolve(cur, req, p).all : req.approvals.length ? p.admins : this.firstAsked(req, p).all;
+    return this.emails(ids, p);
+  }
+
+  /** The emails of a person's manager, or of HR when no manager can approve; with their stand-ins unless told otherwise. */
+  async managerOrHr(orgId: string, employeeId: string, managerId: string | null, standIns = true) {
+    const req = { employeeId, employee: { managerId } };
+    const p = await this.approversOf(orgId, { ...req, approvals: [] });
+    const { base, all } = this.firstAsked(req, p);
+    return this.emails(standIns ? all : base, p);
+  }
+
+  /** Whether anyone but the requester could decide a new request. An admin can decide at any level of a chain. */
+  async someoneElseDecides(orgId: string, employeeId: string, chain: Awaited<ReturnType<LeaveApprovalsService['prepare']>>) {
+    const { managerId } = chain ?? await this.prisma.employee.findUniqueOrThrow({ where: { id: employeeId }, select: { managerId: true } });
+    const req = { employeeId, employee: { managerId } };
+    if (!chain) return this.legacy(req, await this.approversOf(orgId, { ...req, approvals: [] })).all.length > 0;
+    const requester = chain.people.userOfEmployee.get(employeeId);
+    return chain.people.admins.some((id) => id !== requester) || chain.steps.some((s) => this.resolve(s, req, chain.people).all.length > 0);
   }
 
   /** A chain to copy onto a new request from this employee, or null for the plain rule (or below PRO). */
@@ -115,7 +182,7 @@ export class LeaveApprovalsService {
     const steps = await this.chains.stepsFor(employeeId, orgId);
     if (!steps?.length) return null;
     const emp = await this.prisma.employee.findUniqueOrThrow({ where: { id: employeeId }, select: { managerId: true } });
-    return { steps, managerId: emp.managerId, people: await this.people(orgId) };
+    return { steps, managerId: emp.managerId, people: await this.approversOf(orgId, { employeeId, employee: emp, approvals: steps }) };
   }
 
   async start(tx: Prisma.TransactionClient, requestId: string, employeeId: string, prep: NonNullable<Awaited<ReturnType<LeaveApprovalsService['prepare']>>>) {
@@ -131,9 +198,14 @@ export class LeaveApprovalsService {
   /**
    * Records `user`'s decision and moves the request along its chain. The caller has already checked access().
    * Returns the request when the decision was final (approved by the last level, or rejected), otherwise null.
+   * `onFinal` updates attendance in the same transaction.
    */
-  async decide(req: RoutedRequest, user: JwtPayload, status: 'APPROVED' | 'REJECTED', note: string | null, p: OrgPeople, coveringFor: string | null) {
+  async decide(
+    req: RoutedRequest, user: JwtPayload, status: 'APPROVED' | 'REJECTED', note: string | null, p: OrgPeople, coveringFor: string | null,
+    onFinal: (tx: Prisma.TransactionClient, request: LeaveRequest) => Promise<void>,
+  ) {
     return this.prisma.$transaction(async (tx) => {
+      await lockLeaveOf(tx, req.employeeId);
       // Locks the request so a cancel or a second decider can't interleave with this one.
       const open = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM leave_requests WHERE id = ${req.id} AND status = 'PENDING' FOR UPDATE`;
       if (!open.length) throw new ConflictException('This request was already decided or cancelled');
@@ -169,8 +241,10 @@ export class LeaveApprovalsService {
         data: { status, approvedBy: user.sub, approvedAt: now, decisionNote: note },
       });
       if (count === 0) throw new ConflictException('This request was already decided');
-      return tx.leaveRequest.findUniqueOrThrow({ where: { id: req.id } });
-    });
+      const decided = await tx.leaveRequest.findUniqueOrThrow({ where: { id: req.id } });
+      await onFinal(tx, decided);
+      return decided;
+    }, { maxWait: 10_000, timeout: 20_000 });
   }
 
   private label(l: Pick<LeaveApproval, 'kind' | 'role' | 'userId'>, p: OrgPeople) {

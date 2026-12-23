@@ -132,7 +132,7 @@ test.describe("global search", () => {
     const box = page.locator("header input").first();
     await box.click();
     await box.fill("Sarah");
-    await expect(page.getByText(/sarah/i).nth(1)).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator("header").getByRole("button", { name: /sarah/i }).first()).toBeVisible({ timeout: 20_000 });
   });
 });
 

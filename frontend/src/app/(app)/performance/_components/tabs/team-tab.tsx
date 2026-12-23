@@ -28,9 +28,11 @@ function goalBarColor(progress: number) {
 
 interface Props {
   teamData: TeamPerformanceSummary | null;
+  /** Managers get company-wide averages but names and scores only for their direct reports. */
+  isManager: boolean;
 }
 
-export function TeamTab({ teamData }: Readonly<Props>) {
+export function TeamTab({ teamData, isManager }: Readonly<Props>) {
   if (!teamData) {
     return (
       <div className="card-p py-10 text-center">
@@ -48,7 +50,7 @@ export function TeamTab({ teamData }: Readonly<Props>) {
           <div className="mb-4 flex items-center justify-between">
             <div>
               <h2 className="section-title">Team Performance</h2>
-              <p className="mt-0.5 text-muted">{teamData.teamMembers.length} members</p>
+              <p className="mt-0.5 text-muted">{teamData.memberCount > teamData.teamMembers.length && `Showing ${teamData.teamMembers.length} of `}{teamData.memberCount} {isManager ? "direct reports" : "members"}</p>
             </div>
           </div>
           {teamData.teamMembers.length === 0 ? (
@@ -87,7 +89,7 @@ export function TeamTab({ teamData }: Readonly<Props>) {
           )}
           <div className="mt-5 flex items-center justify-between border-t border-gray-3 pt-4 dark:border-dark-3">
             <span className="text-sm font-semibold text-dark dark:text-white">
-              Team Average: {teamData.avgScore > 0 ? `${teamData.avgScore} / 100` : "No data"}
+              {isManager ? "Company Average" : "Team Average"}: {teamData.avgScore > 0 ? `${teamData.avgScore} / 100` : "No data"}
             </span>
             <Link href="/performance/analytics" className="text-xs font-medium text-primary-600 hover:underline dark:text-primary-400">
               View Full Analytics →
@@ -130,7 +132,7 @@ export function TeamTab({ teamData }: Readonly<Props>) {
         </div>
 
         <div className="card-p">
-          <h2 className="mb-4 section-title">Top Performers</h2>
+          <h2 className="mb-4 section-title">{isManager ? "Top performers in your team" : "Top Performers"}</h2>
           {teamData.topPerformers.length === 0 ? (
             <p className="text-sm text-dark-5 dark:text-dark-6">No completed reviews yet.</p>
           ) : (

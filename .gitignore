@@ -44,3 +44,18 @@ yarn-error.log*
 frontend/e2e/.auth/
 frontend/e2e/.results/
 frontend/e2e/.report/
+
+# Throwaway test environment (scripts/test-copy.sh)
+.test-copy/
+
+# Database backups (scripts/backup-db.sh)
+backups/
+
+# Daily activity simulator (scripts/simulator)
+scripts/simulator/logs/
+scripts/simulator/reports/
+
+# Local check outputs
+typecheck_output.txt
+typecheck_full_output.txt
+lint-results.json

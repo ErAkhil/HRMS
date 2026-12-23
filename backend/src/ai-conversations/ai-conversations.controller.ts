@@ -10,13 +10,16 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { AiConversationsService } from './ai-conversations.service';
+import { AppendAiMessagesDto, CreateAiConversationDto } from './dto/ai-conversation.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { MinPlan, PlanGuard } from '../plan/plan.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Controller('ai-conversations')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, PlanGuard)
+@MinPlan('PRO_MAX')
 export class AiConversationsController {
   constructor(private service: AiConversationsService) {}
 
@@ -36,8 +39,8 @@ export class AiConversationsController {
   }
 
   @Post()
-  create(@CurrentUser() user: JwtPayload, @Body('title') title: string) {
-    return this.service.createConversation(user, title || 'New conversation');
+  create(@CurrentUser() user: JwtPayload, @Body() body: CreateAiConversationDto) {
+    return this.service.createConversation(user, body.title || 'New conversation');
   }
 
   @Post(':id/messages')
@@ -45,9 +48,9 @@ export class AiConversationsController {
   appendMessages(
     @Param('id') id: string,
     @CurrentUser() user: JwtPayload,
-    @Body('messages') messages: Array<{ role: string; content: string }>,
+    @Body() body: AppendAiMessagesDto,
   ) {
-    return this.service.appendMessages(id, user, messages);
+    return this.service.appendMessages(id, user, body.messages);
   }
 
   @Delete(':id')

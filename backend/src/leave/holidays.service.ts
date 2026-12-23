@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
-import { LeaveRulesService } from './leave-rules.service';
+import { recountLeave } from './leave-recount';
 import { isDayKey, toDate, toKey, type DayKey } from './leave-dates';
 import type { CreateHolidayDto, UpdateHolidayDto } from './dto/holiday.dto';
 
@@ -15,7 +15,6 @@ const serialize = (h: { id: string; date: Date; name: string; optional: boolean 
 export class HolidaysService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly rules: LeaveRulesService,
     private readonly audit: AuditService,
   ) {}
 
@@ -72,25 +71,7 @@ export class HolidaysService {
 
   private async afterChange(user: JwtPayload, ip: string, action: string, details: string, dates: DayKey[]) {
     await this.audit.log(user, { action, resource: 'Holiday calendar', details, ipAddress: ip });
-    await this.recount(user.orgId, dates);
-  }
-
-  /** A holiday added or removed changes how many working days existing leave uses. */
-  private async recount(orgId: string, dates: DayKey[]) {
-    const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { workDays: true } });
-    if (!org) return;
-    const affected = await this.prisma.leaveRequest.findMany({
-      where: {
-        employee: { orgId },
-        status: { in: ['PENDING', 'APPROVED'] },
-        leaveType: { not: 'RESTRICTED_HOLIDAY' },
-        OR: dates.map((d) => ({ startDate: { lte: toDate(d) }, endDate: { gte: toDate(d) } })),
-      },
-      select: { id: true, startDate: true, endDate: true, halfDay: true, days: true },
-    });
-    for (const r of affected) {
-      const days = await this.rules.countDays(orgId, toKey(r.startDate), toKey(r.endDate), r.halfDay, org.workDays);
-      if (days !== Number(r.days)) await this.prisma.leaveRequest.update({ where: { id: r.id }, data: { days } });
-    }
+    // A holiday added or removed changes how many working days existing leave uses.
+    await recountLeave(this.prisma, user.orgId, { OR: dates.map((d) => ({ startDate: { lte: toDate(d) }, endDate: { gte: toDate(d) } })) });
   }
 }

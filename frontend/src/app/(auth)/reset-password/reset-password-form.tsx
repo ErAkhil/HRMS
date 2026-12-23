@@ -29,9 +29,11 @@ export function ResetPasswordForm({ token }: { token: string }) {
         <p role="status" className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300">
           Your password has been reset.
         </p>
-        <Link href="/login" className="flex h-11 items-center justify-center rounded-xl bg-primary-600 text-sm font-semibold text-white hover:bg-primary-700">
+        {/* Through sign-out: a browser still holding the old session would be sent from /login back into it. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/api/auth/logout" className="flex h-11 items-center justify-center rounded-xl bg-primary-600 text-sm font-semibold text-white hover:bg-primary-700">
           Sign in
-        </Link>
+        </a>
       </div>
     );
   }

@@ -116,11 +116,12 @@ type DropdownTriggerProps = React.HTMLAttributes<HTMLButtonElement> & {
   children: React.ReactNode;
 };
 
-export function DropdownTrigger({ children, className }: DropdownTriggerProps) {
+export function DropdownTrigger({ children, className, ...props }: DropdownTriggerProps) {
   const { handleOpen, isOpen } = useDropdownContext();
 
   return (
     <button
+      {...props}
       className={className}
       onClick={handleOpen}
       aria-expanded={isOpen}

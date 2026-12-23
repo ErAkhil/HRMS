@@ -9,6 +9,7 @@ import { getOrCreateConversation, sendDmMessage } from "@/lib/actions/dm";
 
 interface Props {
   celebrations: CelebrationItem[];
+  canMessage: boolean;
 }
 
 function CelebrationEmpty() {
@@ -23,12 +24,13 @@ function CelebrationEmpty() {
 function CelebrationCard({
   person,
   isWished,
+  canMessage,
   onWish,
-}: Readonly<{ person: CelebrationItem; isWished: boolean; onWish: (person: CelebrationItem) => void }>) {
+}: Readonly<{ person: CelebrationItem; isWished: boolean; canMessage: boolean; onWish: (person: CelebrationItem) => void }>) {
   let action: React.ReactNode = null;
   if (isWished) {
     action = <button disabled className="ml-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[10px] font-semibold text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-300 cursor-default">Wished ✓</button>;
-  } else if (!person.isSelf) {
+  } else if (canMessage && !person.isSelf) {
     action = (
       <button
         onClick={() => onWish(person)}
@@ -50,7 +52,7 @@ function CelebrationCard({
   );
 }
 
-export function BirthdayStrip({ celebrations }: Readonly<Props>) {
+export function BirthdayStrip({ celebrations, canMessage }: Readonly<Props>) {
   const [wished, setWished] = useState<Set<string>>(new Set());
   const { toast, setToast } = useToast();
 
@@ -59,7 +61,8 @@ export function BirthdayStrip({ celebrations }: Readonly<Props>) {
     try {
       const { id } = await getOrCreateConversation(person.userId);
       const years = `${person.yearsOfService} year${person.yearsOfService === 1 ? "" : "s"}`;
-      await sendDmMessage(id, `Happy work anniversary, ${person.name.split(" ")[0]}! 🎉 Congratulations on ${years}.`);
+      const sent = await sendDmMessage(id, `Happy work anniversary, ${person.name.split(" ")[0]}! 🎉 Congratulations on ${years}.`);
+      if (!sent.ok) throw new Error(sent.error);
       setToast(`Wish sent to ${person.name} as a direct message`);
     } catch {
       setWished((prev) => {
@@ -83,7 +86,7 @@ export function BirthdayStrip({ celebrations }: Readonly<Props>) {
       </div>
       <div className="mt-4 flex flex-wrap gap-3">
         {celebrations.map((person) => (
-          <CelebrationCard key={person.id} person={person} isWished={wished.has(person.id)} onWish={handleWish} />
+          <CelebrationCard key={person.id} person={person} isWished={wished.has(person.id)} canMessage={canMessage} onWish={handleWish} />
         ))}
       </div>
       <Toast message={toast} />

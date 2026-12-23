@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { updateEmployee, type EmployeeProfile } from "@/lib/actions/employees";
+import { PersonPicker, type PickedPerson } from "../../_components/person-picker";
 
 const EMPLOYMENT_TYPES = ["Full-time", "Part-time", "Contract", "Intern"];
 
@@ -16,6 +17,9 @@ export function EditProfileModal({ employee, departments, onClose }: Readonly<Pr
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState("");
+  const [manager, setManager] = useState<PickedPerson | null>(
+    employee.manager ? { id: employee.manager.id, name: `${employee.manager.firstName} ${employee.manager.lastName}` } : null,
+  );
   const [form, setForm] = useState({
     firstName: employee.firstName,
     lastName: employee.lastName,
@@ -34,21 +38,22 @@ export function EditProfileModal({ employee, departments, onClose }: Readonly<Pr
     e.preventDefault();
     setError("");
     startTransition(async () => {
-      try {
-        await updateEmployee(employee.id, {
-          firstName: form.firstName,
-          lastName: form.lastName,
-          phone: form.phone || undefined,
-          title: form.title,
-          departmentId: form.departmentId || undefined,
-          employmentType: form.employmentType,
-          salary: Number(form.salary),
-        });
-        router.refresh();
-        onClose();
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to update profile");
+      const result = await updateEmployee(employee.id, {
+        firstName: form.firstName,
+        lastName: form.lastName,
+        phone: form.phone || undefined,
+        title: form.title,
+        departmentId: form.departmentId || undefined,
+        employmentType: form.employmentType,
+        salary: Number(form.salary),
+        managerId: manager?.id ?? null,
+      });
+      if (!result.ok) {
+        setError(result.error);
+        return;
       }
+      router.refresh();
+      onClose();
     });
   }
 
@@ -66,7 +71,7 @@ export function EditProfileModal({ employee, departments, onClose }: Readonly<Pr
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-dark-5 dark:text-dark-6">Last Name</label>
-              <input type="text" value={form.lastName} onChange={(e) => set("lastName", e.target.value)} className={inputCls} required />
+              <input type="text" value={form.lastName} onChange={(e) => set("lastName", e.target.value)} className={inputCls} />
             </div>
           </div>
           <div>
@@ -86,6 +91,10 @@ export function EditProfileModal({ employee, departments, onClose }: Readonly<Pr
               ))}
             </select>
           </div>
+          <PersonPicker
+            inputId="edit-employee-manager" label="Reports to" selected={manager} onSelect={setManager}
+            emptyText="No manager" removeText="Remove manager" excludeId={employee.id} needsApprover
+          />
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-dark-5 dark:text-dark-6">Employment Type</label>
@@ -94,7 +103,7 @@ export function EditProfileModal({ employee, departments, onClose }: Readonly<Pr
               </select>
             </div>
             <div>
-              <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-dark-5 dark:text-dark-6">Salary</label>
+              <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-dark-5 dark:text-dark-6">Salary (Annual)</label>
               <input type="number" value={form.salary} onChange={(e) => set("salary", e.target.value)} className={inputCls} min={0} required />
             </div>
           </div>

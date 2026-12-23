@@ -1,84 +1,56 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 export const metadata: Metadata = { title: "Changelog — Monja" };
 
-const RELEASES = [
+type Change = { type: "new" | "improved" | "security"; text: string };
+
+// Grouped by the month the work shipped; every entry is in the product today.
+const RELEASES: { month: string; tag?: string; summary: string; changes: Change[] }[] = [
   {
-    version: "v2.4.0",
-    date: "May 2026",
+    month: "December 2026",
     tag: "Latest",
-    tagColor: "bg-primary-500/20 text-primary-300 border-primary-500/30",
+    summary: "Deeper leave and attendance rules, approvals that fit real teams, and a smoother start for new companies.",
     changes: [
-      { type: "new", text: "AI Chat — talk to your HR data in natural language" },
-      { type: "new", text: "Attrition risk prediction dashboard for managers" },
-      { type: "new", text: "Google OAuth sign-in for all organization members" },
-      { type: "improved", text: "Payroll engine now supports PF/ESI auto-calculation" },
-      { type: "improved", text: "Leave calendar redesigned with team availability overlay" },
-      { type: "fixed", text: "Attendance sync delay on mobile clock-in resolved" },
+      { type: "new", text: "Get started checklist on the dashboard for HR admins setting up a new company" },
+      { type: "new", text: "Leave policies per company, half days, work from home and company holidays" },
+      { type: "new", text: "Work schedules, attendance corrections, On Duty and comp-off for working on days off" },
+      { type: "new", text: "Multi-step leave approval chains and handover while a manager is away" },
+      { type: "new", text: "Onboarding and offboarding checklists with reminder emails" },
+      { type: "new", text: "Optional idle tracking on Pro Max, off until the company turns it on" },
+      { type: "new", text: "Payroll CSV export from attendance and an activity log for admins" },
+      { type: "new", text: "Plan upgrade requests from inside the app, and a working contact form" },
+      { type: "improved", text: "Company time zone and work week settings, used for every day boundary" },
+      { type: "improved", text: "Saved notification and privacy preferences for every user" },
+      { type: "security", text: "Sign out of every device at once, password reset by email and a log of emails sent" },
+      { type: "security", text: "Every page now shows real data, with access checks reviewed across the product" },
     ],
   },
   {
-    version: "v2.3.0",
-    date: "April 2026",
-    tag: "Major",
-    tagColor: "bg-violet-500/20 text-violet-300 border-violet-500/30",
+    month: "June 2026",
+    summary: "Attendance you can trust.",
     changes: [
-      { type: "new", text: "Performance module — OKRs, 360° reviews, and appraisals" },
-      { type: "new", text: "Learning & certifications with progress tracking" },
-      { type: "new", text: "Recruitment pipeline with candidate profiles" },
-      { type: "improved", text: "Dashboard redesigned with role-specific views (HR, Manager, Leadership)" },
-      { type: "improved", text: "Employee onboarding checklist now supports custom steps" },
-      { type: "fixed", text: "Payslip PDF generation encoding issue on macOS" },
+      { type: "new", text: "Clock in and out from the browser, with a live attendance view" },
+      { type: "improved", text: "Reworked sign-in and sign-out" },
     ],
   },
   {
-    version: "v2.2.0",
-    date: "March 2026",
-    tag: "Feature",
-    tagColor: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
+    month: "May 2026",
+    tag: "First release",
+    summary: "The first version of Monja: one place for people, leave, payroll and teamwork.",
     changes: [
-      { type: "new", text: "Team Collaboration — channels, DMs, and video meetings" },
-      { type: "new", text: "Task & project boards with Kanban view" },
-      { type: "new", text: "Company news and announcements feed" },
-      { type: "improved", text: "Sidebar navigation redesigned with section grouping" },
-      { type: "improved", text: "Global search now includes employees, tasks, and messages" },
-      { type: "fixed", text: "Dark mode toggle state not persisting across sessions" },
-    ],
-  },
-  {
-    version: "v2.1.0",
-    date: "February 2026",
-    tag: "Feature",
-    tagColor: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
-    changes: [
-      { type: "new", text: "Expense and reimbursement management module" },
-      { type: "new", text: "Org chart visualization with drag-to-reorder" },
-      { type: "new", text: "Admin audit log — full trail of all user actions" },
-      { type: "improved", text: "Employee profile page redesigned with tabbed layout" },
-      { type: "fixed", text: "Leave balance not updating after admin manual adjustment" },
-      { type: "fixed", text: "Notification bell showing stale unread count" },
-    ],
-  },
-  {
-    version: "v2.0.0",
-    date: "January 2026",
-    tag: "Major",
-    tagColor: "bg-violet-500/20 text-violet-300 border-violet-500/30",
-    changes: [
-      { type: "new", text: "Complete platform rebuild with Next.js 15 App Router" },
-      { type: "new", text: "Multi-organization architecture with plan-based access" },
-      { type: "new", text: "Full payroll module with payslip generation" },
-      { type: "new", text: "Attendance tracking with live status panel" },
-      { type: "new", text: "Leave management with configurable policy engine" },
-      { type: "new", text: "Role-based access: Super Admin, HR Admin, Manager, Employee" },
+      { type: "new", text: "Employees, departments, leave, payroll, performance, recruitment and learning" },
+      { type: "new", text: "Team chat channels, direct messages, calls and real-time notifications" },
+      { type: "new", text: "Separate companies with plan-based access and four roles" },
+      { type: "improved", text: "A dedicated API server, so the web app never touches the database directly" },
     ],
   },
 ];
 
-const TYPE_LABELS: Record<string, { label: string; color: string }> = {
+const TYPE_LABELS: Record<Change["type"], { label: string; color: string }> = {
   new: { label: "New", color: "bg-primary-500/20 text-primary-300" },
   improved: { label: "Improved", color: "bg-amber-500/20 text-amber-300" },
-  fixed: { label: "Fixed", color: "bg-emerald-500/20 text-emerald-300" },
+  security: { label: "Security", color: "bg-emerald-500/20 text-emerald-300" },
 };
 
 export default function ChangelogPage() {
@@ -92,30 +64,32 @@ export default function ChangelogPage() {
         <div className="mx-auto max-w-3xl px-6 text-center">
           <h1 className="text-5xl font-extrabold tracking-tight">Changelog</h1>
           <p className="mt-4 text-lg text-slate-400">
-            New features, improvements, and fixes — shipped every month.
+            What we&rsquo;ve shipped, month by month. Everything listed here is in Monja today.
           </p>
         </div>
       </section>
 
       {/* Timeline */}
-      <section className="pb-24">
+      <section className="pb-20">
         <div className="mx-auto max-w-3xl px-6">
           <div className="relative">
             <div className="absolute left-0 top-0 bottom-0 w-px bg-white/10" />
             <div className="space-y-12">
               {RELEASES.map((release) => (
-                <div key={release.version} className="relative pl-8">
+                <div key={release.month} className="relative pl-8">
                   <div className="absolute -left-1.5 top-1 h-3 w-3 rounded-full border-2 border-primary-500 bg-slate-950" />
 
-                  <div className="mb-4 flex flex-wrap items-center gap-3">
-                    <span className="text-xl font-bold text-white">{release.version}</span>
-                    <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${release.tagColor}`}>{release.tag}</span>
-                    <span className="text-sm text-slate-500">{release.date}</span>
+                  <div className="mb-2 flex flex-wrap items-center gap-3">
+                    <span className="text-xl font-bold text-white">{release.month}</span>
+                    {release.tag && (
+                      <span className="rounded-full border border-primary-500/30 bg-primary-500/20 px-2.5 py-0.5 text-xs font-semibold text-primary-300">{release.tag}</span>
+                    )}
                   </div>
+                  <p className="mb-4 text-sm text-slate-400">{release.summary}</p>
 
                   <div className="rounded-xl border border-white/10 bg-slate-900 p-5 space-y-3">
-                    {release.changes.map((c, i) => (
-                      <div key={i} className="flex items-start gap-3">
+                    {release.changes.map((c) => (
+                      <div key={c.text} className="flex items-start gap-3">
                         <span className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold ${TYPE_LABELS[c.type].color}`}>
                           {TYPE_LABELS[c.type].label}
                         </span>
@@ -127,6 +101,19 @@ export default function ChangelogPage() {
               ))}
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* What's next */}
+      <section className="py-16 border-t border-white/5 bg-slate-900/30">
+        <div className="mx-auto max-w-2xl px-6 text-center">
+          <h2 className="text-2xl font-bold text-white mb-3">Coming up next</h2>
+          <p className="text-slate-400 mb-6">
+            Team invitations by email, CSV employee import, plan seat limits and online billing are on the way.
+          </p>
+          <Link href="/roadmap" className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-6 py-3 text-sm font-semibold text-white hover:bg-white/10 transition-all">
+            See the roadmap →
+          </Link>
         </div>
       </section>
     </div>

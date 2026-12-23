@@ -1,13 +1,15 @@
 ﻿import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { AttendanceService } from '../attendance/attendance.service';
+import { todayIn } from '../leave/leave-dates';
+import { orgTimeZone } from '../meetings/org-time-zone';
+import { isOverdue } from '../tasks/task-summary.logic';
 import { LeaveBalanceService } from '../leave/leave-balance.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
-const DONE_STATUSES = ['DONE', 'CANCELLED'];
-
 @Injectable()
 export class AiContextService {
-  constructor(private prisma: PrismaService, private leaveBalances: LeaveBalanceService) {}
+  constructor(private prisma: PrismaService, private leaveBalances: LeaveBalanceService, private attendance: AttendanceService) {}
 
   private async annualRemaining(user: JwtPayload): Promise<number | null> {
     if (!user.employeeId) return null;
@@ -18,7 +20,7 @@ export class AiContextService {
   private getRoleCapabilities(role: string): string {
     switch (role) {
       case 'SUPER_ADMIN':
-        return 'Full system access: manage all organizations, users, billing, and all HR data across all departments.';
+        return 'Super admin access: everything an HR admin can do in their own company, plus creating companies and changing their plans. No access to the people or data of other companies.';
       case 'HR_ADMIN':
         return 'HR Admin access: manage all employees, run payroll, approve/reject leave, manage recruitment, view all reports, configure org settings.';
       case 'MANAGER':
@@ -31,8 +33,8 @@ export class AiContextService {
   }
 
   async getContext(user: JwtPayload): Promise<string> {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const timeZone = await orgTimeZone(this.prisma, user.orgId);
+    const today = todayIn(timeZone);
 
     const taskSelect = { status: true, dueDate: true } as const;
     type TaskRow = { status: string; dueDate: Date | null };
@@ -57,15 +59,7 @@ export class AiContextService {
 
       this.annualRemaining(user),
 
-      user.employeeId
-        ? this.prisma.attendanceRecord.findFirst({
-            where: {
-              employeeId: user.employeeId,
-              employee: { orgId: user.orgId },
-              date: { gte: today },
-            },
-          })
-        : Promise.resolve(null),
+      this.attendance.getMyTodayStatus(user),
 
       isManager && user.employeeId
         ? this.prisma.employee.count({
@@ -78,11 +72,9 @@ export class AiContextService {
       (t) => t.status === 'TODO' || t.status === 'IN_PROGRESS',
     ).length;
 
-    const overdue = tasks.filter(
-      (t) => t.dueDate && new Date(t.dueDate) < new Date() && !DONE_STATUSES.includes(t.status),
-    ).length;
+    const overdue = tasks.filter((t) => isOverdue(t, today)).length;
 
-    const attendanceStatus = attendance
+    const attendanceStatus = attendance?.checkIn
       ? attendance.checkOut
         ? 'Checked out for the day'
         : 'Currently checked in'
@@ -92,8 +84,8 @@ export class AiContextService {
       ? `${employee.firstName} ${employee.lastName}`
       : user.email.split('@')[0];
 
-    const dateStr = today.toLocaleDateString('en-US', {
-      weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+    const dateStr = new Date().toLocaleDateString('en-US', {
+      timeZone, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
     });
 
     const capabilities = this.getRoleCapabilities(user.role);
@@ -120,27 +112,18 @@ IMPORTANT: Only answer questions the user has permission to based on their role.
       return { overdueTasks: 0, pendingTasks: 0, annualLeaveRemaining: null as number | null, checkedIn: false };
     }
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const [tasks, annualLeaveRemaining, attendance] = await Promise.all([
+    const [timeZone, tasks, annualLeaveRemaining, attendance] = await Promise.all([
+      orgTimeZone(this.prisma, user.orgId),
       this.prisma.task.findMany({
         where: { orgId: user.orgId, assigneeId: user.employeeId },
         select: { status: true, dueDate: true },
       }),
       this.annualRemaining(user),
-      this.prisma.attendanceRecord.findFirst({
-        where: {
-          employeeId: user.employeeId,
-          employee: { orgId: user.orgId },
-          date: { gte: today },
-        },
-      }),
+      this.attendance.getMyTodayStatus(user),
     ]);
 
-    const overdueTasks = tasks.filter(
-      (t) => t.dueDate && new Date(t.dueDate) < new Date() && !DONE_STATUSES.includes(t.status),
-    ).length;
+    const today = todayIn(timeZone);
+    const overdueTasks = tasks.filter((t) => isOverdue(t, today)).length;
 
     const pendingTasks = tasks.filter(
       (t) => t.status === 'TODO' || t.status === 'IN_PROGRESS',

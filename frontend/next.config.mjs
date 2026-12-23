@@ -5,8 +5,8 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 /** @type {import("next").NextConfig} */
 const nextConfig = {
-  // Windows cannot copy traced chunk files containing ':' into standalone output paths.
-  output: process.platform === "win32" ? undefined : "standalone",
+  // Only the Docker image runs the standalone server; everything else uses next start.
+  output: process.env.BUILD_STANDALONE ? "standalone" : undefined,
   turbopack: {
     root: __dirname,
   },
@@ -14,6 +14,10 @@ const nextConfig = {
   serverExternalPackages: ["groq-sdk"],
 
   experimental: {
+    // The CSV employee import sends up to 2,000 rows (a 5 MB file) through one server action.
+    serverActions: {
+      bodySizeLimit: "6mb",
+    },
     staleTimes: {
       dynamic: 30,
       static: 180,

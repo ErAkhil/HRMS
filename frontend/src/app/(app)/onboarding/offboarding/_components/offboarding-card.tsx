@@ -1,20 +1,5 @@
 import { Avatar } from "@/components/ui/avatar";
-
-export interface ExitTask {
-  label: string;
-  done: boolean;
-}
-
-export interface OffboardingRecord {
-  id: string;
-  name: string;
-  avatarUrl: string | null;
-  role: string;
-  department: string;
-  lastDay: string;
-  reason: string;
-  tasks: ExitTask[];
-}
+import type { OffboardingRecord } from "@/lib/actions/onboarding";
 
 const DEPT_COLORS: Record<string, string> = {
   Engineering: "rounded-full bg-primary-50 px-2.5 py-0.5 text-xs font-medium text-primary-600 dark:bg-primary-900/20 dark:text-primary-300",
@@ -78,12 +63,14 @@ export function OffboardingCard({ ob, onViewDetails, onSendReminder }: Readonly<
         </div>
       </div>
 
-      <div className="flex items-center gap-2 text-xs">
-        <span className="text-dark-5 dark:text-dark-6">Reason:</span>
-        <span className="font-medium text-dark dark:text-white">{ob.reason}</span>
-      </div>
+      {ob.reason !== null && (
+        <div className="flex items-center gap-2 text-xs">
+          <span className="text-dark-5 dark:text-dark-6">Reason:</span>
+          <span className="font-medium text-dark dark:text-white">{ob.reason}</span>
+        </div>
+      )}
 
-      <div>
+      {ob.tasks.length > 0 && <div>
         <div className="flex items-center justify-between mb-1.5">
           <span className="text-muted">Exit Progress</span>
           <span className="text-xs font-bold text-dark dark:text-white">{doneCount}/{ob.tasks.length} tasks</span>
@@ -91,12 +78,12 @@ export function OffboardingCard({ ob, onViewDetails, onSendReminder }: Readonly<
         <div className="h-2 w-full rounded-full bg-gray-3 dark:bg-dark-3 overflow-hidden">
           <div className={`h-full rounded-full ${progressColor}`} style={{ width: `${progress}%` }} />
         </div>
-      </div>
+      </div>}
 
       <div className="grid grid-cols-2 gap-2">
         {ob.tasks.map((task) => (
           <div
-            key={task.label}
+            key={task.id}
             className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 ${task.done ? "bg-emerald-light dark:bg-emerald-dark/10" : "bg-gray-1 dark:bg-dark-3"}`}
           >
             <span className={task.done ? "text-emerald-dark dark:text-emerald" : "text-dark-5 dark:text-dark-6"}>
@@ -105,11 +92,11 @@ export function OffboardingCard({ ob, onViewDetails, onSendReminder }: Readonly<
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
                 </svg>
               ) : (
-                taskIcons[task.label]
+                taskIcons[task.title]
               )}
             </span>
             <span className={`text-xs font-medium ${task.done ? "text-emerald-dark dark:text-emerald line-through" : "text-dark dark:text-white"}`}>
-              {task.label}
+              {task.title}
             </span>
             {!task.done && <span className="ml-auto text-[10px] text-amber-dark">Pending</span>}
           </div>
@@ -117,8 +104,8 @@ export function OffboardingCard({ ob, onViewDetails, onSendReminder }: Readonly<
       </div>
 
       <div className="flex gap-2 border-t border-gray-3 pt-3 dark:border-dark-3">
-        <button onClick={onViewDetails} className="flex-1 btn-secondary py-2 text-xs">View Details</button>
-        <button onClick={onSendReminder} className="flex-1 btn-primary py-2 text-xs">Send Reminder</button>
+        <button onClick={onViewDetails} className="flex-1 btn-secondary py-2 text-xs">{ob.canEdit ? "Update Checklist" : "View Details"}</button>
+        {ob.canRemind && <button onClick={onSendReminder} className="flex-1 btn-primary py-2 text-xs">Send Reminder</button>}
       </div>
     </div>
   );

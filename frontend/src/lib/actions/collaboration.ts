@@ -2,12 +2,18 @@
 
 import { requireAuth } from "@/lib/session";
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { api } from "@/lib/api-client";
 
 const sendMessageSchema = z.object({
   channelId: z.string(),
   content: z.string().min(1).max(2000),
+});
+
+const createChannelSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  isPrivate: z.boolean(),
 });
 
 export type Channel = {
@@ -50,11 +56,19 @@ export async function sendMessage(data: z.infer<typeof sendMessageSchema>) {
   return result;
 }
 
-export async function createChannel(name: string, isPrivate = false) {
+export async function createChannel(name: string, isPrivate = false): Promise<{ ok: true } | { ok: false; error: string }> {
   await requireAuth();
-  const result = await api.post<unknown>("/collaboration/channels", { name, isPrivate });
+  const parsed = createChannelSchema.safeParse({ name, isPrivate });
+  if (!parsed.success) return { ok: false, error: "Give the channel a name of up to 100 characters" };
+  try {
+    await api.post<unknown>("/collaboration/channels", parsed.data);
+  } catch (err) {
+    unstable_rethrow(err);
+    return { ok: false, error: err instanceof Error ? err.message : "Could not create the channel" };
+  }
   revalidatePath("/collaboration");
-  return result;
+  revalidatePath("/collaboration/messages");
+  return { ok: true };
 }
 
 export async function getCollaborationStats() {

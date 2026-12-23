@@ -4,6 +4,8 @@ import { requireAuth, requireRole } from "@/lib/session";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { api } from "@/lib/api-client";
+import type { ActionResult } from "./approval-routing";
+import { actionFailure } from "./utils";
 
 const deptSchema = z.object({
   name: z.string().min(1, "Name is required").max(100, "Name too long"),
@@ -43,33 +45,46 @@ export async function getDepartmentWithEmployees(departmentId: string) {
   return api.get<unknown>(`/departments/${departmentId}`);
 }
 
-export async function createDepartment(data: z.infer<typeof deptSchema>) {
+export async function createDepartment(data: z.infer<typeof deptSchema>): Promise<ActionResult> {
   await requireRole("SUPER_ADMIN", "HR_ADMIN");
 
   const parsed = deptSchema.safeParse(data);
-  if (!parsed.success) throw new Error(parsed.error.issues[0].message);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
 
-  const result = await api.post<unknown>("/departments", parsed.data);
+  try {
+    await api.post<unknown>("/departments", parsed.data);
+  } catch (err) {
+    return actionFailure(err, "Failed to create department");
+  }
   revalidatePath("/employees/departments");
   revalidatePath("/employees");
-  return result;
+  return { ok: true };
 }
 
-export async function updateDepartment(id: string, data: z.infer<typeof deptSchema>) {
+export async function updateDepartment(id: string, data: z.infer<typeof deptSchema>): Promise<ActionResult> {
   await requireRole("SUPER_ADMIN", "HR_ADMIN");
 
   const parsed = deptSchema.safeParse(data);
-  if (!parsed.success) throw new Error(parsed.error.issues[0].message);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
 
-  const result = await api.patch<unknown>(`/departments/${id}`, parsed.data);
+  try {
+    await api.patch<unknown>(`/departments/${id}`, parsed.data);
+  } catch (err) {
+    return actionFailure(err, "Failed to update department");
+  }
   revalidatePath("/employees/departments");
   revalidatePath("/employees");
-  return result;
+  return { ok: true };
 }
 
-export async function deleteDepartment(id: string) {
+export async function deleteDepartment(id: string): Promise<ActionResult> {
   await requireRole("SUPER_ADMIN", "HR_ADMIN");
-  await api.delete<unknown>(`/departments/${id}`);
+  try {
+    await api.delete<unknown>(`/departments/${id}`);
+  } catch (err) {
+    return actionFailure(err, "Failed to delete department");
+  }
   revalidatePath("/employees/departments");
   revalidatePath("/employees");
+  return { ok: true };
 }

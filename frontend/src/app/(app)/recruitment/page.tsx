@@ -1,6 +1,9 @@
 import Link from "next/link";
-import { getCandidates, getJobPostings } from "@/lib/actions/recruitment";
-import { KanbanColumn, type CandidateCard } from "./_components/KanbanColumn";
+import { requireRole } from "@/lib/session";
+import { getCandidateBoard, getJobPostings, type CandidateBoard } from "@/lib/actions/recruitment";
+import { KanbanColumn } from "./_components/KanbanColumn";
+import { NO_CANDIDATES } from "./candidates/_components/stages";
+import { orElse } from "@/lib/or-else";
 
 const STAGE_CONFIG = {
   APPLIED:   { title: "Applied",   headerColor: "bg-primary-50 dark:bg-primary-900/20", dotColor: "bg-primary-500" },
@@ -12,22 +15,18 @@ const STAGE_CONFIG = {
 
 type Stage = keyof typeof STAGE_CONFIG;
 
-function mapCandidatesByStage(candidates: Awaited<ReturnType<typeof getCandidates>>) {
-  return (Object.keys(STAGE_CONFIG) as Stage[]).map((stage) => {
-    const stageCandidates = candidates
-      .filter((candidate) => candidate.stage === stage)
-      .map((candidate): CandidateCard => ({
-        id: candidate.id,
-        name: candidate.name,
-        avatar: null,
-        currentRole: candidate.email,
-        appliedFor: candidate.jobTitle ?? "Unknown Position",
-        stageInfo: `Applied ${new Date(candidate.appliedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`,
-      }));
+const EMPTY_BOARD: CandidateBoard = { stageCounts: NO_CANDIDATES, pageSize: 10, columns: [] };
 
-    return { stage, ...STAGE_CONFIG[stage], candidates: stageCandidates };
-  });
+function toColumns({ columns, stageCounts }: CandidateBoard) {
+  return (Object.keys(STAGE_CONFIG) as Stage[]).map((stage) => ({
+    stage,
+    ...STAGE_CONFIG[stage],
+    total: stageCounts[stage],
+    candidates: columns.find((c) => c.stage === stage)?.items ?? [],
+  }));
 }
+
+type Column = ReturnType<typeof toColumns>[number];
 
 function RecruitmentHeader({ openJobs }: Readonly<{ openJobs: number }>) {
   return (
@@ -49,7 +48,7 @@ function RecruitmentHeader({ openJobs }: Readonly<{ openJobs: number }>) {
   );
 }
 
-function PipelineStatsBar({ columns, totalCandidates }: Readonly<{ columns: ReturnType<typeof mapCandidatesByStage>; totalCandidates: number }>) {
+function PipelineStatsBar({ columns, totalCandidates }: Readonly<{ columns: Column[]; totalCandidates: number }>) {
   return (
     <div className="card-p">
       <div className="flex flex-wrap items-center gap-6">
@@ -57,7 +56,7 @@ function PipelineStatsBar({ columns, totalCandidates }: Readonly<{ columns: Retu
           <div key={col.stage} className="flex items-center gap-2">
             <span className={`h-2.5 w-2.5 rounded-full ${col.dotColor}`} />
             <span className="text-muted">{col.title}</span>
-            <span className="text-xs font-bold text-dark dark:text-white">{col.candidates.length}</span>
+            <span className="text-xs font-bold text-dark dark:text-white">{col.total}</span>
           </div>
         ))}
         <div className="ml-auto text-muted">
@@ -67,7 +66,7 @@ function PipelineStatsBar({ columns, totalCandidates }: Readonly<{ columns: Retu
       {totalCandidates > 0 && (
         <div className="mt-3 h-2 w-full overflow-hidden rounded-full flex gap-0.5">
           {columns.map((col) => {
-            const pct = Math.round((col.candidates.length / totalCandidates) * 100);
+            const pct = Math.round((col.total / totalCandidates) * 100);
             if (pct === 0) return null;
             return <div key={col.stage} className={col.dotColor.replace("bg-", "bg-")} style={{ width: `${pct}%` }} />;
           })}
@@ -77,17 +76,20 @@ function PipelineStatsBar({ columns, totalCandidates }: Readonly<{ columns: Retu
   );
 }
 
-function PipelineBoard({ columns }: Readonly<{ columns: ReturnType<typeof mapCandidatesByStage> }>) {
+function PipelineBoard({ columns, pageSize }: Readonly<{ columns: Column[]; pageSize: number }>) {
   return (
     <div className="overflow-x-auto pb-2">
       <div className="flex gap-4 min-w-max">
         {columns.map((col) => (
           <KanbanColumn
             key={col.stage}
+            stage={col.stage}
             title={col.title}
             headerColor={col.headerColor}
             dotColor={col.dotColor}
             candidates={col.candidates}
+            total={col.total}
+            pageSize={pageSize}
           />
         ))}
       </div>
@@ -96,20 +98,21 @@ function PipelineBoard({ columns }: Readonly<{ columns: ReturnType<typeof mapCan
 }
 
 export default async function RecruitmentPage() {
-  const [candidates, jobs] = await Promise.all([
-    getCandidates().catch(() => []),
-    getJobPostings().catch(() => []),
+  await requireRole("SUPER_ADMIN", "HR_ADMIN");
+  const [board, jobs] = await Promise.all([
+    getCandidateBoard().catch(orElse(EMPTY_BOARD)),
+    getJobPostings().catch(orElse([])),
   ]);
 
-  const columns = mapCandidatesByStage(candidates);
-  const totalCandidates = candidates.length;
+  const columns = toColumns(board);
+  const totalCandidates = Object.values(board.stageCounts).reduce((sum, n) => sum + n, 0);
   const openJobs = jobs.filter((j) => j.isActive).length;
 
   return (
     <div className="page-container">
       <RecruitmentHeader openJobs={openJobs} />
       <PipelineStatsBar columns={columns} totalCandidates={totalCandidates} />
-      <PipelineBoard columns={columns} />
+      <PipelineBoard columns={columns} pageSize={board.pageSize} />
     </div>
   );
 }

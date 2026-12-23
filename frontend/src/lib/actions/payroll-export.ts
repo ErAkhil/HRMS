@@ -1,5 +1,6 @@
 "use server";
 
+import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { requireRole } from "@/lib/session";
 import { api } from "@/lib/api-client";
@@ -16,6 +17,7 @@ export async function exportPayrollCsv(month: number, year: number): Promise<Pay
     const res = await api.get<{ filename: string; csv: string }>(`/attendance/payroll-export?month=${parsed.data.month}&year=${parsed.data.year}`);
     return { ok: true, filename: res.filename, csv: res.csv };
   } catch (err) {
+    unstable_rethrow(err);
     return { ok: false, error: err instanceof Error ? err.message : "Could not export payroll" };
   }
 }

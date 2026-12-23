@@ -1,4 +1,4 @@
-import { IsEnum, IsNumber, IsPositive, IsString, MinLength, IsDateString } from 'class-validator';
+import { IsEnum, IsNumber, IsString, Max, Min, MinLength, IsDateString } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class SubmitClaimDto {
@@ -6,8 +6,10 @@ export class SubmitClaimDto {
   category: 'TRAVEL' | 'MEALS' | 'EQUIPMENT' | 'MEDICAL' | 'TRAINING' | 'OTHER';
 
   @Type(() => Number)
-  @IsNumber()
-  @IsPositive()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  // The most the claims.amount column can hold.
+  @Max(99_999_999.99)
   amount: number;
 
   @IsDateString()
