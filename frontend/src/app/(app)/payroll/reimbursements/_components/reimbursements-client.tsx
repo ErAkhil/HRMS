@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { Pagination } from "@/components/ui/pagination";
-import { approveClaim, rejectClaim, type ClaimFilters, type ClaimSummary } from "@/lib/actions/reimbursements";
+import { approveClaim, cancelClaim, rejectClaim, type ClaimFilters, type ClaimSummary } from "@/lib/actions/reimbursements";
 import { ClaimFiltersForm } from "./claim-filters";
 import { ClaimStats } from "./claim-stats";
 import { ClaimsTable, type ClaimRow } from "./claims-table";
@@ -48,9 +48,25 @@ export function ReimbursementsClient({ claims, paging, summary, filters, canDeci
   const { toast, setToast } = useToast();
   const [showModal, setShowModal] = useState(false);
   const [deciding, setDeciding] = useState<string | null>(null);
+  const [editing, setEditing] = useState<ClaimRow | null>(null);
+
+  async function handleWithdraw(claim: ClaimRow) {
+    if (!window.confirm(`Withdraw your ${claim.category.toLowerCase()} claim of ₹${claim.amount.toLocaleString("en-IN")}? It will be removed.`)) return;
+    setDeciding(claim.id);
+    try {
+      const result = await cancelClaim(claim.id);
+      setToast(result.ok ? "Claim withdrawn" : result.error);
+    } catch {
+      setToast("Failed to withdraw claim. Please try again.");
+    } finally {
+      setDeciding(null);
+      router.refresh();
+    }
+  }
 
   function handleSubmitted() {
     setShowModal(false);
+    setEditing(null);
     if (paging.page > 1) router.push(claimsListHref({ ...filters, page: 1 }), { scroll: false });
     else router.refresh();
   }
@@ -92,13 +108,14 @@ export function ReimbursementsClient({ claims, paging, summary, filters, canDeci
         {claims.length === 0 ? (
           <div className="px-5 py-10 text-center text-sm text-dark-5 dark:text-dark-6">{emptyTextFor(loadFailed, filters)}</div>
         ) : (
-          <ClaimsTable claims={claims} canDecide={canDecide} deciding={deciding} onDecide={handleDecide} />
+          <ClaimsTable claims={claims} canDecide={canDecide} deciding={deciding} onDecide={handleDecide} onEdit={setEditing} onWithdraw={handleWithdraw} />
         )}
 
         <div className="px-4"><Pagination {...paging} hrefFor={(page) => claimsListHref({ ...filters, page })} /></div>
       </div>
 
       {showModal && <SubmitClaimModal onClose={() => setShowModal(false)} onSubmitted={handleSubmitted} onMessage={setToast} />}
+      {editing && <SubmitClaimModal key={editing.id} claim={editing} onClose={() => setEditing(null)} onSubmitted={handleSubmitted} onMessage={setToast} />}
 
       <Toast message={toast} />
     </div>

@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { MailService } from '../mail/mail.service';
 import { OWNER_ACCOUNT, OWNER_PROTECTED, refuseOwnerEmail } from '../auth/owner-account';
+import { splitRecipients, upgradeRecipients } from './upgrade-recipients';
 import { SessionStateService } from '../auth/session-state.service';
 import { EventsGateway } from '../events/events.gateway';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
@@ -166,8 +167,8 @@ export class OrganizationsService {
         select: { name: true, plan: true, hrEmail: true },
       }),
       this.prisma.user.findMany({
-        where: { role: 'SUPER_ADMIN', isActive: true },
-        select: { email: true },
+        where: upgradeRecipients(user.orgId),
+        select: { email: true, orgId: true, role: true },
       }),
     ]);
     if (!org) throw new NotFoundException('Organization not found');
@@ -182,9 +183,11 @@ export class OrganizationsService {
         ],
       },
     };
-    // One email each, outside the company's own log: its HR must not see the super admins' addresses.
-    const reviewers = admins.length ? admins.map((a) => a.email) : ['sales@monja.app'];
-    for (const to of reviewers) await this.mail.send({ ...request, orgId: null, to });
+    // The platform owner gets it outside the company's log, so its HR doesn't see the owner's address. Super admins of
+    // other companies never get it: it names this company and carries the requester's note.
+    const { own, owners } = splitRecipients(admins, user.orgId);
+    for (const to of owners.length ? owners : ['sales@monja.app']) await this.mail.send({ ...request, orgId: null, to });
+    for (const to of own) await this.mail.send({ ...request, orgId: user.orgId, to });
     if (org.hrEmail) await this.mail.send({ ...request, orgId: user.orgId, to: org.hrEmail });
 
     await this.audit.log(user, {

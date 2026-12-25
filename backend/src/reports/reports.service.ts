@@ -1,7 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { PlanService } from '../plan/plan.service';
 import { calendarLeaves, shownLeaveType } from './leave-visibility.logic';
+import { analyticsMonths, hiresIn, leaversIn } from './analytics.logic';
+import { taskListScope } from '../tasks/task-summary.logic';
+import { reportsReach } from './reports-scope.logic';
+import { orgTimeZone } from '../meetings/org-time-zone';
+import { todayIn } from '../leave/leave-dates';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Injectable()
@@ -9,22 +14,25 @@ export class ReportsService {
   constructor(private readonly prisma: PrismaService, private readonly plans: PlanService) {}
 
   async getReportsData(user: JwtPayload) {
+    const reach = reportsReach(user);
+    if (!reach) throw new ForbiddenException('Reports are for managers and HR');
     const [totalEmployees, departments, openJobs, leaveStats, taskStats] = await Promise.all([
-      this.prisma.employee.count({ where: { orgId: user.orgId, isActive: true } }),
+      this.prisma.employee.count({ where: reach.people }),
       this.prisma.department.findMany({
-        where: { org: { id: user.orgId } },
-        include: { _count: { select: { employees: { where: { isActive: true } } } } },
-        orderBy: { name: 'asc' },
+        where: { orgId: user.orgId },
+        include: { _count: { select: { employees: { where: reach.people } } } },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
       }),
+      // Open positions are public on the careers page, so every reader sees the company figure.
       this.prisma.jobPosting.count({ where: { orgId: user.orgId, isActive: true } }),
       this.prisma.leaveRequest.groupBy({
         by: ['status'],
-        where: { employee: { orgId: user.orgId } },
+        where: { employee: reach.people },
         _count: { status: true },
       }),
       this.prisma.task.groupBy({
         by: ['status'],
-        where: { orgId: user.orgId },
+        where: reach.tasks,
         _count: { status: true },
       }),
     ]);
@@ -35,43 +43,32 @@ export class ReportsService {
     const taskMap: Record<string, number> = {};
     for (const t of taskStats) taskMap[t.status] = t._count.status;
 
+    const deptData = departments.map((d) => ({ name: d.name, count: d._count.employees }));
     return {
+      scope: reach.scope,
       totalEmployees,
       openJobs,
-      deptData: departments.map((d) => ({ name: d.name, count: d._count.employees })),
+      // A manager's team sits in a few departments; empty ones would only say where their reports aren't.
+      deptData: reach.scope === 'team' ? deptData.filter((d) => d.count > 0) : deptData,
       leaveMap,
       taskMap,
     };
   }
 
   async getAnalytics(user: JwtPayload) {
-    const today = new Date();
-    const months = Array.from({ length: 6 }, (_, i) => {
-      const d = new Date(today.getFullYear(), today.getMonth() - (5 - i), 1);
-      return {
-        label: d.toLocaleString('en-US', { month: 'short' }),
-        start: new Date(d.getFullYear(), d.getMonth(), 1),
-        end: new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59),
-      };
-    });
+    const timeZone = await orgTimeZone(this.prisma, user.orgId);
+    const today = todayIn(timeZone);
+    const months = analyticsMonths(today);
 
     const [hiresPerMonth, attritionPerMonth, depts, jobCounts] = await Promise.all([
       Promise.all(
         months.map((m) =>
-          this.prisma.employee.count({
-            where: { orgId: user.orgId, startDate: { gte: m.start, lte: m.end } },
-          }),
+          this.prisma.employee.count({ where: hiresIn(user.orgId, m) }),
         ),
       ),
       Promise.all(
         months.map((m) =>
-          this.prisma.employee.count({
-            where: {
-              orgId: user.orgId,
-              isActive: false,
-              endDate: { gte: m.start, lte: m.end },
-            },
-          }),
+          this.prisma.employee.count({ where: leaversIn(user.orgId, m, today, timeZone) }),
         ),
       ),
       this.prisma.department.findMany({
@@ -143,16 +140,14 @@ export class ReportsService {
     const endDate = new Date(Date.UTC(year, month + 1, 0));
 
     const dueTasks = () => this.prisma.task.findMany({
-      where: {
-        orgId: user.orgId,
-        dueDate: { gte: startDate, lte: endDate },
-        status: { not: 'DONE' },
-      },
+      where: { AND: [taskScope ?? {}, { dueDate: { gte: startDate, lte: endDate }, status: { not: 'DONE' } }] },
       include: { assignee: { select: { firstName: true, lastName: true } } },
       orderBy: { dueDate: 'asc' },
     });
     // The calendar is on every plan, tasks are not.
-    const showTasks = await this.plans.hasPlan(user.orgId, 'PRO');
+    // Only the tasks the caller could list on the task board.
+    const taskScope = taskListScope(user);
+    const showTasks = !!taskScope && await this.plans.hasPlan(user.orgId, 'PRO');
     const [leaves, tasks] = await Promise.all([
       this.prisma.leaveRequest.findMany({
         where: {

@@ -15,6 +15,10 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
   const logger = new LoggerService();
   app.useLogger(logger);
+  // A stray rejected promise (for example a dropped database connection in a background job) must be logged, not crash every request in flight.
+  process.on('unhandledRejection', (reason) => {
+    logger.error(`Unhandled rejection: ${reason instanceof Error ? reason.stack ?? reason.message : String(reason)}`);
+  });
   app.enableShutdownHooks();
   app.useWebSocketAdapter(new RedisIoAdapter(app));
   // How many proxies, such as nginx, stand in front. Too high a number would let callers fake their address.

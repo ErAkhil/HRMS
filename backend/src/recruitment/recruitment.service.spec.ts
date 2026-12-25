@@ -4,6 +4,7 @@ import { validate } from 'class-validator';
 import { ROLES_KEY } from '../auth/decorators/roles.decorator';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { PrismaService } from '../prisma/prisma.service';
+import { AddCandidateDto } from './dto/add-candidate.dto';
 import { CreateJobDto } from './dto/create-job.dto';
 import { ListCandidatesDto } from './dto/list-candidates.dto';
 import { UpdateJobDto } from './dto/update-job.dto';
@@ -16,7 +17,7 @@ const row = {
   description: null, requirements: null, isActive: true, postedAt: new Date('2026-12-01'), closedAt: null, _count: { candidates: 2 },
 };
 
-function setup(job: { id?: string; isActive: boolean } | null, moved = 1) {
+function setup(job: { id?: string; isActive: boolean } | null, moved = 1, twin: unknown = null) {
   const jobPosting = {
     findFirst: jest.fn().mockResolvedValue(job && { id: 'j1', ...job }),
     create: jest.fn().mockResolvedValue(row),
@@ -27,9 +28,12 @@ function setup(job: { id?: string; isActive: boolean } | null, moved = 1) {
     updateMany: jest.fn().mockResolvedValue({ count: moved }),
     findMany: jest.fn().mockResolvedValue([]),
     groupBy: jest.fn().mockResolvedValue([{ stage: 'APPLIED', _count: { _all: 40 } }, { stage: 'REJECTED', _count: { _all: 3 } }]),
+    findFirst: jest.fn().mockResolvedValue(twin),
   };
-  const service = new RecruitmentService({ jobPosting, candidate } as unknown as PrismaService);
-  return { service, jobPosting, candidate };
+  const tx = { $executeRaw: jest.fn(), candidate };
+  const prisma = { jobPosting, candidate, $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) };
+  const service = new RecruitmentService(prisma as unknown as PrismaService);
+  return { service, jobPosting, candidate, tx };
 }
 
 const updated = (mock: jest.Mock) => (mock.mock.calls[0] as [{ data: Record<string, unknown> }])[0].data;
@@ -99,6 +103,26 @@ describe('candidates', () => {
     const { service, candidate } = setup({ isActive: true });
     await service.addCandidate(dto, user);
     expect(candidate.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('are stored with a lowercase email and refused when that job already has that person, under a lock', async () => {
+    const fresh = setup({ isActive: true });
+    await fresh.service.addCandidate({ ...dto, name: ' Ann ', email: 'A.B@X.com' }, user);
+    expect(fresh.tx.$executeRaw).toHaveBeenCalled();
+    expect(fresh.candidate.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { jobId: dto.jobId, email: { equals: 'a.b@x.com', mode: 'insensitive' } },
+    }));
+    expect(updated(fresh.candidate.create)).toMatchObject({ name: 'Ann', email: 'a.b@x.com' });
+
+    const twin = setup({ isActive: true }, 1, { job: { title: 'Engineer' } });
+    await expect(twin.service.addCandidate(dto, user)).rejects.toThrow('a@b.co is already a candidate for Engineer');
+    expect(twin.candidate.create).not.toHaveBeenCalled();
+  });
+
+  it('need a name that is not blank, and lowercase the email', async () => {
+    const failed = (await validate(plainToInstance(AddCandidateDto, { jobId: 'j1', name: '   ', email: 'a@b.co' }))).map((e) => e.property);
+    expect(failed).toEqual(['name']);
+    expect(plainToInstance(AddCandidateDto, { jobId: 'j1', name: 'A', email: ' A.B@X.com ' }).email).toBe('a.b@x.com');
   });
 
   it('that are unknown or in another company give a 404 on a stage change', async () => {

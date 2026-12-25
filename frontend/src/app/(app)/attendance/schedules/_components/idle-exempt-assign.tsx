@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { setIdleExempt, type IdleEmployee } from "@/lib/actions/idle";
+import { runAction } from "@/lib/run-action";
 import { FIELD, LABEL } from "./field";
 
 type Props = { employees: IdleEmployee[]; onDone: (message: string) => void };
@@ -23,7 +24,8 @@ export function IdleExemptAssign({ employees, onDone }: Readonly<Props>) {
   async function apply(exempt: boolean) {
     setSaving(true);
     setError(null);
-    const result = await setIdleExempt([...picked], exempt);
+    const outcome = await runAction(() => setIdleExempt([...picked], exempt));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setSaving(false);
     if (!result.ok) {
       setError(result.error);

@@ -9,6 +9,8 @@ import { AttendanceNotifier } from './attendance-notifier.service';
 import { checkOutStatus, dayLeaveOf, noShowOutcome } from './attendance-status.logic';
 import { DAY_END_MINUTES, formatHHMM, minutesOfDay, zonedInstant } from './attendance-time';
 import { isOvernight, overnightClose, shiftIsOver } from './shift-day.logic';
+import { HALF_DAY_NO_SHOW, NO_SHOW } from './absence-notes';
+import { employmentWindow, firstSettledDay, settleFrom, withinWindow } from './settle-window.logic';
 
 const MAX_CATCH_UP_DAYS = 31;
 /** Older forgotten sessions are still closed, but nobody is emailed about something that stale. */
@@ -52,11 +54,11 @@ export class AttendanceDayService {
     const yesterday = addDays(today, -1);
     const autoClosed = await this.autoClockOut(ctx, today, now);
 
-    const org = await this.prisma.organization.findUniqueOrThrow({ where: { id: orgId }, select: { attendanceLastRun: true } });
+    const org = await this.prisma.organization.findUniqueOrThrow({ where: { id: orgId }, select: { attendanceLastRun: true, createdAt: true } });
     const last = org.attendanceLastRun ? toKey(org.attendanceLastRun) : null;
     const oldest = addDays(yesterday, -(MAX_CATCH_UP_DAYS - 1));
-    const next = last ? addDays(last, 1) : yesterday;
-    const from = next < oldest ? oldest : next;
+    // A first run (or a company created this week) must not mark days before the company existed.
+    const from = settleFrom(last, yesterday, oldest, firstSettledDay(org.createdAt, ctx.timezone));
 
     const result: DayEndResult = { autoClosed, days: 0, absent: 0, onLeave: 0 };
     // The last settled day left out anyone whose overnight shift was still running; pick them up once it ends.
@@ -133,8 +135,8 @@ export class AttendanceDayService {
     const date = toDate(day);
     const [employees, records, leaves, fallback] = await Promise.all([
       this.prisma.employee.findMany({
-        where: { orgId: ctx.orgId, isActive: true, startDate: { lt: toDate(addDays(day, 1)) } },
-        select: { id: true, workSchedule: { select: SCHEDULE_FIELDS } },
+        where: { orgId: ctx.orgId, isActive: true, startDate: { lt: toDate(addDays(day, 2)) } },
+        select: { id: true, startDate: true, endDate: true, createdAt: true, workSchedule: { select: SCHEDULE_FIELDS } },
       }),
       this.prisma.attendanceRecord.findMany({ where: { date, employee: { orgId: ctx.orgId } }, select: { employeeId: true } }),
       this.prisma.leaveRequest.findMany({
@@ -151,6 +153,7 @@ export class AttendanceDayService {
     const rows = employees
       .filter((e) => {
         const rule = e.workSchedule ?? fallback;
+        if (!withinWindow(day, employmentWindow(e, ctx.timezone))) return false;
         return !seen.has(e.id) && shiftIsOver(rule, day, now, ctx.timezone) && (!overnightOnly || isOvernight(rule));
       })
       .map((e) => {
@@ -162,7 +165,7 @@ export class AttendanceDayService {
         employeeId: r.employeeId,
         date,
         status: r.status,
-        notes: r.status === 'ABSENT' && r.leave.half ? 'Half day on leave; no attendance for the other half' : null,
+        notes: r.status === 'ABSENT' ? (r.leave.half ? HALF_DAY_NO_SHOW : NO_SHOW) : null,
       }));
     if (rows.length) await this.prisma.attendanceRecord.createMany({ data: rows, skipDuplicates: true });
     return { absent: rows.filter((r) => r.status === 'ABSENT').length, onLeave: rows.filter((r) => r.status === 'ON_LEAVE').length };

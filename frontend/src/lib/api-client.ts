@@ -3,6 +3,8 @@ import { clientAddressHeaders } from "@/lib/client-address";
 import { getSession } from "@/lib/session";
 
 const BASE = process.env.API_URL ?? "http://localhost:3001/api/v1";
+// A hung API must not leave a page or a save spinning forever.
+const TIMEOUT_MS = Number(process.env.API_TIMEOUT_MS ?? 30_000);
 
 /** A refusal from the API. `code` names specific denials (SEAT_LIMIT, PLAN_REQUIRED) so pages don't parse wording. */
 export class ApiError extends Error {
@@ -43,6 +45,7 @@ async function apiRequest<T>(
     },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: options?.cache ?? "no-store",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   };
 
   const hasRevalidate = typeof options?.revalidate === "number";
@@ -53,7 +56,15 @@ async function apiRequest<T>(
     };
   }
 
-  const res = await fetch(`${BASE}${path}`, requestInit);
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, requestInit);
+  } catch (e) {
+    // Only network failures and timeouts; Next.js signals its own control flow with errors too.
+    const name = e instanceof Error ? e.name : "";
+    if (name !== "TypeError" && name !== "TimeoutError" && name !== "AbortError") throw e;
+    throw new ApiError("The server is not answering. Check your connection and try again.", 503, "UNREACHABLE");
+  }
 
   // The backend revoked this session (password change, "sign out everywhere", deactivation).
   if (res.status === 401) redirect("/api/auth/logout");

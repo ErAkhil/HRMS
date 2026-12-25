@@ -15,6 +15,7 @@ import {
 } from "@/lib/actions/attendance-shifts";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
+import { runAction } from "@/lib/run-action";
 import { Avatar } from "@/components/ui/avatar";
 
 type Props = {
@@ -163,9 +164,8 @@ export function ShiftSchedulingClient({ weekStart, weekEnd, days, employees, can
 
     startTransition(async () => {
       const shiftType = value === "NOT_SET" ? undefined : value;
-      const result = shiftType
-        ? await upsertShiftAssignment({ employeeId, date, shiftType })
-        : await clearShiftAssignment({ employeeId, date });
+      const outcome = await runAction(() => (shiftType ? upsertShiftAssignment({ employeeId, date, shiftType }) : clearShiftAssignment({ employeeId, date })));
+      const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
       if (!result.ok) { setToast(result.error); return; }
       updateCell(employeeId, date, shiftType);
       setToast(shiftType ? "Shift updated" : "Shift cleared");
@@ -184,12 +184,13 @@ export function ShiftSchedulingClient({ weekStart, weekEnd, days, employees, can
     }
 
     startTransition(async () => {
-      const result = await bulkAssignShifts({
+      const outcome = await runAction(() => bulkAssignShifts({
         employeeIds: selectedEmployeeIds,
         dates: [bulkDate],
         shiftType: bulkShift,
         notes: bulkNotes.trim() ? bulkNotes.trim() : undefined,
-      });
+      }));
+      const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
       if (!result.ok) { setToast(result.error); return; }
       const skipped = result.skippedConflicts > 0 ? `, skipped ${result.skippedConflicts} conflict(s)` : "";
       setToast(`Updated ${result.updated} assignment(s)${skipped}`);
@@ -201,7 +202,8 @@ export function ShiftSchedulingClient({ weekStart, weekEnd, days, employees, can
     if (!canEdit) return;
 
     startTransition(async () => {
-      const result = await copyPreviousWeekSchedule(weekStart);
+      const outcome = await runAction(() => copyPreviousWeekSchedule(weekStart));
+      const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
       if (!result.ok) { setToast(result.error); return; }
       const skipped = result.skippedConflicts > 0 ? `, skipped ${result.skippedConflicts} conflict(s)` : "";
       setToast(`Copied ${result.copied} shift(s) from previous week${skipped}`);

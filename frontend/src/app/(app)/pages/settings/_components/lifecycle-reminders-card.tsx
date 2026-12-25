@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { runLifecycleReminders, setLifecycleReminders, type LifecycleReminderSettings } from "@/lib/actions/lifecycle-reminders";
+import { runAction } from "@/lib/run-action";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 
@@ -13,17 +14,17 @@ export function LifecycleRemindersCard({ settings }: Readonly<{ settings: Lifecy
 
   async function toggle() {
     setBusy("toggle");
-    const result = await setLifecycleReminders(!settings.enabled);
+    const result = await runAction(() => setLifecycleReminders(!settings.enabled));
     setBusy(null);
-    setToast(result.ok ? result.message : result.error);
+    setToast(result.ok ? result.data.message : result.message);
     if (result.ok) router.refresh();
   }
 
   async function runNow() {
     setBusy("run");
-    const result = await runLifecycleReminders();
+    const result = await runAction(() => runLifecycleReminders());
     setBusy(null);
-    setToast(result.ok ? result.message : result.error);
+    setToast(result.ok ? result.data.message : result.message);
   }
 
   return (

@@ -111,9 +111,31 @@ describe('AdminService.toggleUserActive', () => {
     );
   });
 
-  it('keeps an exit scheduled for a later day', async () => {
+  it('clears an exit scheduled for a later day too, with its checklist: they are back', async () => {
     const { prisma } = await toggle(false, { id: 'e1', exitReason: 'Resignation', endDate: new Date(2026, 11, 24) });
-    expect(prisma.employee.update).toHaveBeenCalledWith({ where: { id: 'e1' }, data: { isActive: true } });
+    expect(prisma.employee.update).toHaveBeenCalledWith({ where: { id: 'e1' }, data: { isActive: true, exitReason: null, endDate: null } });
+    expect(prisma.exitChecklist.deleteMany).toHaveBeenCalledWith({ where: { employeeId: 'e1' } });
+  });
+
+  it('moves someone switched back on away from a manager who left meanwhile, by the reassignment rule', async () => {
+    const mocks = setup({ orgId: 'o1', role: 'EMPLOYEE', isActive: false, employee: { id: 'e1', exitReason: null, endDate: null, firstName: 'N', lastName: 'K', managerId: 'deepa' } });
+    mocks.prisma.employee.findFirst.mockImplementation(({ where }: { where: { id: string } }) => Promise.resolve(
+      where.id === 'deepa' ? { id: 'deepa', isActive: false, managerId: null } : null));
+    await mocks.service.toggleUserActive('u1', as('HR_ADMIN'), 'ip', { isActive: true });
+    expect(mocks.prisma.employee.updateMany).toHaveBeenCalledWith({ where: { id: 'e1', orgId: 'o1' }, data: { managerId: null } });
+    expect(mocks.audit.log).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ details: expect.stringContaining('because their manager left') as unknown }));
+  });
+
+  it('cancels pending leave and rejects pending claims when switching someone off', async () => {
+    const { prisma } = await toggle(true, { id: 'e1', exitReason: null, endDate: null });
+    expect(prisma.claim.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { employeeId: { in: ['e1'] }, status: 'PENDING', employee: { orgId: 'o1' } },
+    }));
+  });
+
+  it('brings a later scheduled exit forward to today when switching someone off', async () => {
+    const { prisma } = await toggle(true, { id: 'e1', exitReason: 'Resignation', endDate: new Date('2026-12-31') });
+    expect(prisma.employee.update).toHaveBeenCalledWith({ where: { id: 'e1' }, data: { isActive: false, endDate: new Date('2026-12-23') } });
   });
 
   it('keeps the exit details when deactivating', async () => {

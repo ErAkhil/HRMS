@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { CreateDepartmentDto, UpdateDepartmentDto } from './dto/create-department.dto';
+import { deleteRefusal, lockDepartmentNames, sameName } from './department-names';
 
 const DEFAULT_COLOR = '#6366F1';
 const SAMPLE_SIZE = 4;
@@ -85,11 +86,6 @@ export class DepartmentsService {
   }
 
   async create(dto: CreateDepartmentDto, user: JwtPayload, ipAddress: string) {
-    const existing = await this.prisma.department.findUnique({
-      where: { name_orgId: { name: dto.name, orgId: user.orgId } },
-    });
-    if (existing) throw new ConflictException(`Department "${dto.name}" already exists`);
-
     if (dto.headId) {
       const head = await this.prisma.employee.findFirst({
         where: { id: dto.headId, orgId: user.orgId, isActive: true },
@@ -97,14 +93,19 @@ export class DepartmentsService {
       if (!head) throw new NotFoundException('Selected head employee not found');
     }
 
-    const dept = await this.prisma.department.create({
-      data: {
-        name: dto.name,
-        description: dto.description ?? null,
-        color: dto.color ?? DEFAULT_COLOR,
-        headId: dto.headId ?? null,
-        orgId: user.orgId,
-      },
+    const dept = await this.prisma.$transaction(async (tx) => {
+      await lockDepartmentNames(tx, user.orgId);
+      const existing = await tx.department.findFirst({ where: sameName(user.orgId, dto.name), select: { name: true } });
+      if (existing) throw new ConflictException(`Department "${existing.name}" already exists`);
+      return tx.department.create({
+        data: {
+          name: dto.name,
+          description: dto.description ?? null,
+          color: dto.color ?? DEFAULT_COLOR,
+          headId: dto.headId ?? null,
+          orgId: user.orgId,
+        },
+      });
     });
 
     await this.audit.log(user, {
@@ -123,13 +124,6 @@ export class DepartmentsService {
     });
     if (!current) throw new NotFoundException('Department not found');
 
-    if (dto.name !== undefined && dto.name !== current.name) {
-      const conflict = await this.prisma.department.findFirst({
-        where: { name: dto.name, orgId: user.orgId, id: { not: id } },
-      });
-      if (conflict) throw new ConflictException(`Department "${dto.name}" already exists`);
-    }
-
     // The edit form sends the head back unchanged, and a head who has left must not block renaming the department.
     if (dto.headId && dto.headId !== current.headId) {
       const head = await this.prisma.employee.findFirst({
@@ -138,15 +132,22 @@ export class DepartmentsService {
       if (!head) throw new NotFoundException('Selected head employee not found');
     }
 
-    const dept = await this.prisma.department.update({
-      where: { id },
-      data: {
-        ...(dto.name !== undefined && { name: dto.name }),
-        ...(dto.description !== undefined && { description: dto.description || null }),
-        ...(dto.color !== undefined && { color: dto.color || DEFAULT_COLOR }),
-        // Empty string is the explicit "remove head" signal from the edit form.
-        ...(dto.headId !== undefined && { headId: dto.headId || null }),
-      },
+    const dept = await this.prisma.$transaction(async (tx) => {
+      if (dto.name !== undefined && dto.name !== current.name) {
+        await lockDepartmentNames(tx, user.orgId);
+        const conflict = await tx.department.findFirst({ where: sameName(user.orgId, dto.name, id), select: { name: true } });
+        if (conflict) throw new ConflictException(`Department "${conflict.name}" already exists`);
+      }
+      return tx.department.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined && { name: dto.name }),
+          ...(dto.description !== undefined && { description: dto.description || null }),
+          ...(dto.color !== undefined && { color: dto.color || DEFAULT_COLOR }),
+          // Empty string is the explicit "remove head" signal from the edit form.
+          ...(dto.headId !== undefined && { headId: dto.headId || null }),
+        },
+      });
     });
 
     await this.audit.log(user, {
@@ -159,25 +160,33 @@ export class DepartmentsService {
     return dept;
   }
 
+  /**
+   * Refused while active people or live announcements point at the department: an announcement aimed at it would
+   * otherwise reach nobody, and widening it to everyone could expose it. People who left and expired announcements
+   * (shown to nobody but HR) only lose the link.
+   */
   async delete(id: string, user: JwtPayload, ipAddress: string) {
-    const dept = await this.prisma.department.findFirst({
-      where: { id, orgId: user.orgId },
-      include: { employees: { where: { isActive: true }, select: { id: true } } },
+    const now = new Date();
+    const name = await this.prisma.$transaction(async (tx) => {
+      // Locks the department, so nobody can be moved into it while it is checked and deleted.
+      const [dept] = await tx.$queryRaw<{ name: string }[]>`SELECT name FROM departments WHERE id = ${id} AND "orgId" = ${user.orgId} FOR UPDATE`;
+      if (!dept) throw new NotFoundException('Department not found');
+      const [active, announcements] = await Promise.all([
+        tx.employee.count({ where: { orgId: user.orgId, departmentId: id, isActive: true } }),
+        tx.announcement.count({ where: { orgId: user.orgId, departmentId: id, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] } }),
+      ]);
+      const refusal = deleteRefusal(dept.name, active, announcements);
+      if (refusal) throw new BadRequestException(refusal);
+      await tx.employee.updateMany({ where: { orgId: user.orgId, departmentId: id }, data: { departmentId: null } });
+      await tx.announcement.updateMany({ where: { orgId: user.orgId, departmentId: id, expiresAt: { lte: now } }, data: { departmentId: null } });
+      await tx.department.delete({ where: { id } });
+      return dept.name;
     });
-    if (!dept) throw new NotFoundException('Department not found');
-
-    if (dept.employees.length > 0) {
-      throw new BadRequestException(
-        `Cannot delete "${dept.name}" — ${dept.employees.length} active employee${dept.employees.length !== 1 ? 's' : ''} assigned. Reassign them first.`,
-      );
-    }
-
-    await this.prisma.department.delete({ where: { id } });
 
     await this.audit.log(user, {
       action: 'department.deleted',
-      resource: `Department: ${dept.name}`,
-      details: `Deleted department "${dept.name}"`,
+      resource: `Department: ${name}`,
+      details: `Deleted department "${name}"`,
       ipAddress,
     });
   }

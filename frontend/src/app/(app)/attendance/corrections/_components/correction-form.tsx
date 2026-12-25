@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { runAction } from "@/lib/run-action";
 import { requestCorrection } from "@/lib/actions/attendance-corrections";
 
 const FIELD =
@@ -20,7 +21,8 @@ export function CorrectionForm({ onDone }: Readonly<{ onDone: (message: string) 
     e.preventDefault();
     setSaving(true);
     setError(null);
-    const result = await requestCorrection({ date, checkIn, checkOut, breakMinutes, reason });
+    const outcome = await runAction(() => requestCorrection({ date, checkIn, checkOut, breakMinutes, reason }));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setSaving(false);
     if (!result.ok) {
       setError(result.error);

@@ -63,8 +63,8 @@ export async function todaySummary(prisma: PrismaService, { user, todayKey, work
 
 export async function approvalsSummary(prisma: PrismaService, { user }: Ctx, leave: number, reviews: number) {
   const [corrections, claims] = await Promise.all([
-    prisma.attendanceCorrection.count({ where: { orgId: user.orgId, status: 'PENDING' } }),
-    prisma.claim.count({ where: { employee: { orgId: user.orgId }, status: 'PENDING' } }),
+    prisma.attendanceCorrection.count({ where: { orgId: user.orgId, status: 'PENDING', employee: { isActive: true } } }),
+    prisma.claim.count({ where: { employee: { orgId: user.orgId, isActive: true }, status: 'PENDING' } }),
   ]);
   return { leave, corrections, claims, reviews, total: leave + corrections + claims + reviews };
 }

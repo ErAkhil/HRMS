@@ -7,8 +7,9 @@ import {
   updateUserPreferences,
   type UserPreferences,
 } from "@/lib/actions/account";
+import { runAction, SAVE_FAILED } from "@/lib/run-action";
 
-type NotificationCategoryKey = keyof Omit<UserPreferences["notifications"], "pushEnabled">;
+type NotificationCategoryKey = keyof Omit<UserPreferences["notifications"], "pushEnabled" | "meetingReminders">;
 
 const DEFAULT_NOTIF: UserPreferences["notifications"] = {
   pushEnabled: false,
@@ -18,11 +19,13 @@ const DEFAULT_NOTIF: UserPreferences["notifications"] = {
   meetingReminders: true,
 };
 
-const NOTIFICATION_OPTIONS: { id: NotificationCategoryKey; label: string }[] = [
-  { id: "leaveApprovals", label: "Leave Approvals" },
-  { id: "performanceReviews", label: "Performance Reviews" },
-  { id: "taskAssignments", label: "Task Assignments" },
-  { id: "meetingReminders", label: "Meeting Reminders" },
+// Each switch decides what the bell shows (and, for leave, which emails you get). Nothing sends meeting reminders,
+// so there is no switch for them; the stored meetingReminders key stays harmless. "Overdue tasks" keeps the old
+// taskAssignments key.
+const NOTIFICATION_OPTIONS: { id: NotificationCategoryKey; label: string; hint: string }[] = [
+  { id: "leaveApprovals", label: "Leave", hint: "Requests waiting on you and decisions on yours, in the bell and by email" },
+  { id: "performanceReviews", label: "Performance reviews", hint: "Reviews waiting for you, in the bell" },
+  { id: "taskAssignments", label: "Overdue tasks", hint: "Your tasks past their due date, in the bell" },
 ];
 
 async function enableNotifications(
@@ -59,7 +62,7 @@ export function NotificationSettings({ notifications, saving, onToggleCategory }
       setLocalNotif(notifications);
       return;
     }
-    void getUserPreferences().then((p) => setLocalNotif(p.notifications));
+    void getUserPreferences().then((p) => setLocalNotif(p.notifications)).catch(() => undefined);
   }, [notifications]);
 
   const current = notifications ?? localNotif;
@@ -91,9 +94,13 @@ export function NotificationSettings({ notifications, saving, onToggleCategory }
     }
     const prev = localNotif;
     setLocalNotif({ ...prev, [key]: checked });
-    const res = await updateUserPreferences({ notifications: { [key]: checked } });
-    if (res.ok) setLocalNotif(res.preferences.notifications);
-    else setLocalNotif(prev);
+    const outcome = await runAction(() => updateUserPreferences({ notifications: { [key]: checked } }), SAVE_FAILED);
+    if (outcome.ok) {
+      setLocalNotif(outcome.data.preferences.notifications);
+      return;
+    }
+    setLocalNotif(prev);
+    setMessage({ type: "error", text: outcome.message });
   }
 
   return (
@@ -101,15 +108,16 @@ export function NotificationSettings({ notifications, saving, onToggleCategory }
       {!isSupported ? (
         <div className="rounded-lg border border-amber-2 bg-amber-50 p-4 dark:border-amber-900/30 dark:bg-amber-900/20">
           <p className="text-sm text-amber-800 dark:text-amber-200">
-            Push notifications are not supported in your browser.
+            Browser notifications are not supported in your browser.
           </p>
         </div>
       ) : (
         <div className="flex items-center justify-between rounded-lg border border-gray-3 bg-white p-4 dark:border-dark-3 dark:bg-dark-2">
           <div>
-            <h3 className="font-medium text-dark dark:text-white">Push Notifications</h3>
+            <h3 className="font-medium text-dark dark:text-white">Browser notifications</h3>
             <p className="text-sm text-dark-5 dark:text-dark-6">
-              Get alerts for approvals, task assignments, and updates
+              Shows your unread bell items as notifications from this browser when it syncs. Nothing is sent while the
+              browser is closed.
             </p>
           </div>
           <button
@@ -154,7 +162,10 @@ export function NotificationSettings({ notifications, saving, onToggleCategory }
               checked={current[option.id]}
               onChange={(e) => void handleCategoryChange(option.id, e.target.checked)}
             />
-            <span className="text-sm font-medium text-dark dark:text-white">{option.label}</span>
+            <span>
+              <span className="block text-sm font-medium text-dark dark:text-white">{option.label}</span>
+              <span className="block text-xs text-dark-5 dark:text-dark-6">{option.hint}</span>
+            </span>
           </label>
         ))}
       </div>

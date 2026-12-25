@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { updateOrgSettings, type OrgSettings } from "@/lib/actions/org-settings";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
+import { runAction } from "@/lib/run-action";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const FIELD =
@@ -29,10 +30,10 @@ export function OrgPreferencesCard({ settings, timeZones }: Readonly<Props>) {
     e.preventDefault();
     setSaving(true);
     setError(null);
-    const result = await updateOrgSettings({ timezone, workDays, hrEmail: hrEmail.trim() });
+    const result = await runAction(() => updateOrgSettings({ timezone, workDays, hrEmail: hrEmail.trim() }));
     setSaving(false);
     if (!result.ok) {
-      setError(result.error);
+      setError(result.message);
       return;
     }
     setToast("Organization preferences saved");

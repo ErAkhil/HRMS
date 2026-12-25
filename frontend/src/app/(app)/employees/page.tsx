@@ -33,21 +33,26 @@ async function load(sp: Awaited<SearchParams>) {
   return { departments, filters, employees, overview, newJoiners: newest.items };
 }
 
-const NOTHING: Awaited<ReturnType<typeof load>> = {
-  departments: [],
-  filters: {},
-  employees: { items: [], total: 0, page: 1, pageSize: 25 },
-  overview: { total: 0, departments: [], employmentTypes: [] },
-  newJoiners: [],
-};
-
 export default async function EmployeesPage({ searchParams }: Readonly<{ searchParams: SearchParams }>) {
   const user = await requireAuth();
-  const { departments, filters, employees, overview, newJoiners } = await load(await searchParams).catch((err: unknown) => {
+  const loaded = await load(await searchParams).catch((err: unknown) => {
     unstable_rethrow(err);
-    // Return empty lists on error — page still renders
-    return NOTHING;
+    return null;
   });
+  // An empty company would look as if everyone was deleted, so a failed load says so instead.
+  if (!loaded) {
+    return (
+      <div className="p-4 md:p-6">
+        <h1 className="text-2xl font-bold text-dark dark:text-white">Employees</h1>
+        <div role="alert" className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-900/40 dark:bg-rose-900/20 dark:text-rose-300">
+          <p className="font-medium">Couldn&apos;t load employees.</p>
+          <p className="mt-1">The server didn&apos;t answer. Nothing has changed; please try again in a moment.</p>
+          <Link href="/employees" className="mt-3 inline-block font-medium text-rose-700 underline dark:text-rose-300">Try again</Link>
+        </div>
+      </div>
+    );
+  }
+  const { departments, filters, employees, overview, newJoiners } = loaded;
 
   const lastPage = lastPageOf(employees);
   if (employees.page > lastPage) redirect(employeeListHref({ ...filters, page: lastPage }));

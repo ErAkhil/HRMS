@@ -6,10 +6,15 @@ import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { CompleteReviewDto } from './dto/complete-review.dto';
 import type { CreateReviewCycleDto } from './dto/create-review-cycle.dto';
 import type { ScheduleSelfReviewDto } from './dto/schedule-self-review.dto';
-import { canScoreReview, mayScoreReview, mergeComments, withoutExisting } from './reviews.logic';
+import { canScoreReview, mayScoreReview, mergeComments, REVIEWEE_MANAGER, reviewsHeldBy, reviewsToScoreBy, withoutExisting } from './reviews.logic';
 
 const PARTIES = {
-  reviewee: { select: { firstName: true, lastName: true, title: true, department: { select: { name: true } } } },
+  reviewee: {
+    select: {
+      firstName: true, lastName: true, title: true, department: { select: { name: true } },
+      managerId: true, manager: { select: { isActive: true, firstName: true, lastName: true } },
+    },
+  },
   reviewer: { select: { firstName: true, lastName: true } },
 } satisfies Prisma.PerformanceReviewInclude;
 
@@ -17,11 +22,15 @@ type ReviewRow = Prisma.PerformanceReviewGetPayload<{ include: typeof PARTIES }>
 
 function serializeForScoring(r: ReviewRow, user: JwtPayload) {
   const canScore = canScoreReview(r, user);
+  const { managerId, manager, ...reviewee } = r.reviewee;
+  // An open review shows who will score it now; a scored one keeps whoever scored it.
+  const movedTo = r.status !== 'COMPLETED' && managerId && manager?.isActive && managerId !== r.reviewerId ? manager : null;
   return {
     id: r.id, score: r.score, type: r.type, period: r.period, status: r.status,
     completedAt: r.completedAt?.toISOString() ?? null,
     createdAt: r.createdAt.toISOString(),
-    reviewee: r.reviewee, reviewer: r.reviewer,
+    reviewee,
+    reviewer: movedTo ? { firstName: movedTo.firstName, lastName: movedTo.lastName } : r.reviewer,
     canScore,
     employeeNotes: canScore ? r.comments : null,
   };
@@ -36,7 +45,7 @@ function reviewsVisibleTo(user: JwtPayload): Prisma.PerformanceReviewWhereInput 
     ...inOrg,
     OR: [
       { revieweeId: user.employeeId },
-      { reviewerId: user.employeeId },
+      reviewsHeldBy(user.employeeId),
       ...(scope ? [{ reviewee: scope }] : []),
     ],
   };
@@ -107,14 +116,18 @@ export class ReviewsService {
 
     const reviewerId = employee?.managerId ?? (await this.reviewerWithoutManager(user.employeeId, user.orgId));
 
-    return this.prisma.performanceReview.create({
-      data: {
-        revieweeId: user.employeeId,
-        reviewerId,
-        period: dto.period,
-        type: dto.type,
-        comments: dto.notes,
-      },
+    const revieweeId = user.employeeId;
+    return this.prisma.$transaction(async (tx) => {
+      // The same lock as starting a cycle, so a double click or a cycle started at the same moment can't add a second one.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'review-cycle:' + user.orgId}))`;
+      const existing = await tx.performanceReview.findFirst({
+        where: { revieweeId, period: dto.period, type: dto.type },
+        select: { id: true },
+      });
+      if (existing) throw new ConflictException(`You already have a ${dto.type} review for ${dto.period}`);
+      return tx.performanceReview.create({
+        data: { revieweeId, reviewerId, period: dto.period, type: dto.type, comments: dto.notes },
+      });
     });
   }
 
@@ -155,10 +168,11 @@ export class ReviewsService {
     if (!user.employeeId) return [];
     const rows = await this.prisma.performanceReview.findMany({
       where: {
-        reviewerId: user.employeeId,
-        revieweeId: { not: user.employeeId },
-        status: { not: 'COMPLETED' },
-        reviewee: { orgId: user.orgId },
+        AND: [
+          reviewsToScoreBy(user.employeeId),
+          // People who have left drop out; HR can still close their reviews from the company list.
+          { revieweeId: { not: user.employeeId }, status: { not: 'COMPLETED' }, reviewee: { orgId: user.orgId, isActive: true } },
+        ],
       },
       include: PARTIES,
       orderBy: { createdAt: 'desc' },
@@ -169,7 +183,7 @@ export class ReviewsService {
   async completeReview(id: string, dto: CompleteReviewDto, user: JwtPayload) {
     const review = await this.prisma.performanceReview.findFirst({
       where: { id, reviewee: { orgId: user.orgId } },
-      select: { id: true, revieweeId: true, reviewerId: true, status: true, comments: true },
+      select: { id: true, revieweeId: true, reviewerId: true, status: true, comments: true, reviewee: REVIEWEE_MANAGER },
     });
     if (!review) throw new NotFoundException('Review not found');
     if (review.revieweeId === user.employeeId) throw new ForbiddenException('You cannot score your own review');
@@ -199,9 +213,9 @@ export class ReviewsService {
       where: {
         revieweeId: employeeId,
         reviewee: { orgId: user.orgId },
-        OR: [{ reviewee: scope }, ...(user.employeeId ? [{ reviewerId: user.employeeId }] : [])],
+        OR: [{ reviewee: scope }, ...(user.employeeId ? [reviewsHeldBy(user.employeeId)] : [])],
       },
-      include: { reviewer: { select: { firstName: true, lastName: true, title: true } } },
+      include: { reviewer: { select: { firstName: true, lastName: true, title: true } }, reviewee: REVIEWEE_MANAGER },
       orderBy: { createdAt: 'desc' },
     });
     return rows.map((r) => ({

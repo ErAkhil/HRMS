@@ -31,11 +31,33 @@ interface Props {
   canDecide: boolean;
   deciding: string | null;
   onDecide: (id: string, decision: "approve" | "reject") => void;
+  onEdit: (claim: ClaimRow) => void;
+  onWithdraw: (claim: ClaimRow) => void;
 }
 
-function DecideCell({ claim, deciding, onDecide }: Readonly<{ claim: ClaimRow } & Pick<Props, "deciding" | "onDecide">>) {
+function OwnPendingCell({ claim, deciding, onEdit, onWithdraw }: Readonly<{ claim: ClaimRow } & Pick<Props, "deciding" | "onEdit" | "onWithdraw">>) {
+  return (
+    <td className="td">
+      <div className="flex gap-2">
+        <button onClick={() => onEdit(claim)} disabled={deciding === claim.id} className="btn-secondary px-3 py-1.5 text-xs disabled:opacity-60">
+          Edit
+        </button>
+        <button
+          onClick={() => onWithdraw(claim)}
+          disabled={deciding === claim.id}
+          className="rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-60 dark:bg-rose-900/20 dark:text-rose-300"
+        >
+          Withdraw
+        </button>
+      </div>
+    </td>
+  );
+}
+
+function DecideCell({ claim, canDecide, deciding, onDecide, onEdit, onWithdraw }: Readonly<{ claim: ClaimRow } & Omit<Props, "claims">>) {
   if (claim.status !== "PENDING") return <td className="td" />;
-  if (claim.isOwn) return <td className="td"><span className="text-xs text-dark-5 dark:text-dark-6">Awaiting another reviewer</span></td>;
+  if (claim.isOwn) return <OwnPendingCell claim={claim} deciding={deciding} onEdit={onEdit} onWithdraw={onWithdraw} />;
+  if (!canDecide) return <td className="td" />;
   return (
     <td className="td">
       <div className="flex gap-2">
@@ -58,7 +80,8 @@ function DecideCell({ claim, deciding, onDecide }: Readonly<{ claim: ClaimRow } 
   );
 }
 
-export function ClaimsTable({ claims, canDecide, deciding, onDecide }: Readonly<Props>) {
+export function ClaimsTable({ claims, ...actions }: Readonly<Props>) {
+  const showActions = actions.canDecide || claims.some((c) => c.isOwn && c.status === "PENDING");
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
@@ -70,7 +93,7 @@ export function ClaimsTable({ claims, canDecide, deciding, onDecide }: Readonly<
             <th className="th">Date</th>
             <th className="th">Description</th>
             <th className="th">Status</th>
-            {canDecide && <th className="th">Action</th>}
+            {showActions && <th className="th">Action</th>}
           </tr>
         </thead>
         <tbody>
@@ -92,7 +115,7 @@ export function ClaimsTable({ claims, canDecide, deciding, onDecide }: Readonly<
               <td className="td">
                 <span className={STATUS_BADGE[claim.status] ?? STATUS_BADGE.PENDING}>{claim.status}</span>
               </td>
-              {canDecide && <DecideCell claim={claim} deciding={deciding} onDecide={onDecide} />}
+              {showActions && <DecideCell claim={claim} {...actions} />}
             </tr>
           ))}
         </tbody>

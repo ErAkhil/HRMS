@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { getLeaveCalendarEvents } from "@/lib/actions/reports";
 import type { LeaveCalendarEvent } from "@/lib/actions/reports";
+import { runAction, LOAD_FAILED } from "@/lib/run-action";
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const DAY_LABELS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
@@ -43,6 +44,7 @@ export function LeaveCalendarTab({ initialEvents, initialMonth, initialYear }: R
   const [year, setYear] = useState(initialYear);
   const [events, setEvents] = useState<LeaveCalendarEvent[]>(initialEvents);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const calDays = buildCalendarDays(month, year);
   const today = new Date();
@@ -53,15 +55,21 @@ export function LeaveCalendarTab({ initialEvents, initialMonth, initialYear }: R
     if (newMonth < 0) { newMonth = 11; newYear--; }
     if (newMonth > 11) { newMonth = 0; newYear++; }
     setLoading(true);
-    const newEvents = await getLeaveCalendarEvents(newMonth, newYear);
-    setEvents(newEvents);
+    setLoadError(null);
+    const loaded = await runAction(() => getLeaveCalendarEvents(newMonth, newYear), LOAD_FAILED);
+    setLoading(false);
+    if (!loaded.ok) {
+      setLoadError(loaded.message);
+      return;
+    }
+    setEvents(loaded.data);
     setMonth(newMonth);
     setYear(newYear);
-    setLoading(false);
   }
 
   return (
     <div className="space-y-4">
+      {loadError && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{loadError}</p>}
       {/* Month navigation */}
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold text-dark dark:text-white">

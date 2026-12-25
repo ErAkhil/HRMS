@@ -37,7 +37,7 @@ const createMeetingSchema = z.object({
   time: z.string().min(1, "Time required"),
   durationMins: z.coerce.number().int().positive(),
   platform: z.string().min(1),
-  meetingUrl: z.string().url().optional().or(z.literal("")),
+  meetingUrl: z.string().url().regex(/^https?:\/\//i, "The meeting link must start with http:// or https://").optional().or(z.literal("")),
   agenda: z.string().optional(),
   participantIds: z.array(z.string()).min(1, "Add at least one participant"),
 });

@@ -1,16 +1,23 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Injectable, BadRequestException, ConflictException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { paging } from '../common/utils/paging';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { CreateMeetingDto } from './dto/create-meeting.dto';
 import type { CountMeetingsDto, ListMeetingsDto } from './dto/list-meetings.dto';
 import { orgTimeZone } from './org-time-zone';
-import { dayWindow, earliestLiveStart, isLive, isPast, meetingStart, tabFilter, tabOrder } from './meetings.logic';
+import { MAX_MEETING_MINS, clashes, dayWindow, earliestLiveStart, isLive, isPast, isWebLink, meetingStart, startsInPast, tabFilter, tabOrder } from './meetings.logic';
 
-/** HR and managers see every meeting of the company, everyone else the ones they take part in or scheduled. */
+export const BOOKING_BUSY = 'Someone is booking the same people. Try again.';
+/** Waiting for other bookings of the same people counts towards the transaction's time. */
+const BOOKING_TIMEOUT_MS = 15_000;
+
+/**
+ * HR sees every meeting of the company. Everyone else, managers included, sees the ones they take part in or scheduled,
+ * so HR's one-to-ones stay between HR and the people invited.
+ */
 export function visibleMeetings(user: JwtPayload): Prisma.MeetingWhereInput {
-  const isPrivileged = user.role === 'HR_ADMIN' || user.role === 'SUPER_ADMIN' || user.role === 'MANAGER';
+  const isPrivileged = user.role === 'HR_ADMIN' || user.role === 'SUPER_ADMIN';
   if (isPrivileged) return { orgId: user.orgId };
   return {
     orgId: user.orgId,
@@ -55,7 +62,8 @@ export class MeetingsService {
       scheduledAt: m.scheduledAt.toISOString(),
       durationMins: m.durationMins,
       platform: m.platform,
-      meetingUrl: m.meetingUrl,
+      // Older rows may hold a link that isn't http(s); it is never handed out as a link.
+      meetingUrl: m.meetingUrl && isWebLink(m.meetingUrl) ? m.meetingUrl : null,
       agenda: m.agenda,
       isLive: isLive(m, now),
       isPast: isPast(m, now),
@@ -119,28 +127,77 @@ export class MeetingsService {
 
     const scheduledAt = meetingStart(dto.date, dto.time, await orgTimeZone(this.prisma, user.orgId));
     if (!scheduledAt) throw new BadRequestException('Invalid date or time');
+    if (startsInPast(scheduledAt, new Date())) throw new BadRequestException('The meeting must start in the future');
 
     const participantIds = [...new Set(dto.participantIds)];
-    const inOrg = await this.prisma.employee.count({ where: { id: { in: participantIds }, orgId: user.orgId } });
-    if (inOrg !== participantIds.length) {
+    const invitees = await this.prisma.employee.findMany({
+      where: { id: { in: participantIds }, orgId: user.orgId },
+      select: { id: true, userId: true, firstName: true, lastName: true, isActive: true },
+    });
+    if (invitees.length !== participantIds.length) {
       throw new BadRequestException('One or more participants are not in your organization');
     }
+    const inactive = invitees.find((e) => !e.isActive);
+    if (inactive) throw new BadRequestException(`${inactive.firstName} ${inactive.lastName} is no longer active`);
 
-    return this.prisma.meeting.create({
-      data: {
-        orgId: user.orgId,
-        title: dto.title,
-        type: dto.type,
-        scheduledAt,
-        durationMins: dto.durationMins,
-        platform: dto.platform,
-        meetingUrl: dto.meetingUrl ?? null,
-        agenda: dto.agenda ?? null,
-        createdById: user.sub,
-        participants: {
-          create: participantIds.map((employeeId) => ({ employeeId })),
-        },
-      },
-    });
+    const slot = { scheduledAt, durationMins: dto.durationMins };
+    // Only the people taking part are busy: HR may book meetings it doesn't attend, the creator only counts when invited.
+    // One lock per person, in a fixed order, so two bookings for the same person can't both pass the check.
+    const lockKeys = participantIds.map((id) => `meeting:${id}`).sort();
+
+    try {
+      return await this.book(dto, user, participantIds, invitees, slot, lockKeys);
+    } catch (err) {
+      // P2028: the transaction ran out of time, usually waiting behind another booking of the same people.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2028') throw new ConflictException(BOOKING_BUSY);
+      throw err;
+    }
   }
+
+  private book(dto: CreateMeetingDto, user: JwtPayload, participantIds: string[], invitees: Invitee[], slot: { scheduledAt: Date; durationMins: number }, lockKeys: string[]) {
+    const { scheduledAt } = slot;
+    return this.prisma.$transaction(async (tx) => {
+      for (const key of lockKeys) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+      const nearby = await tx.meeting.findMany({
+        where: {
+          orgId: user.orgId,
+          scheduledAt: {
+            gt: new Date(scheduledAt.getTime() - MAX_MEETING_MINS * 60_000),
+            lt: new Date(scheduledAt.getTime() + dto.durationMins * 60_000),
+          },
+          participants: { some: { employeeId: { in: participantIds } } },
+        },
+        select: { scheduledAt: true, durationMins: true, participants: { select: { employeeId: true } } },
+      });
+      const clash = nearby.find((m) => m.participants.some((p) => participantIds.includes(p.employeeId)) && clashes(m, slot));
+      if (clash) throw new ConflictException(clashMessage(clash, invitees, user));
+
+      return tx.meeting.create({
+        data: {
+          orgId: user.orgId,
+          title: dto.title,
+          type: dto.type,
+          scheduledAt,
+          durationMins: dto.durationMins,
+          platform: dto.platform,
+          meetingUrl: dto.meetingUrl ?? null,
+          agenda: dto.agenda ?? null,
+          createdById: user.sub,
+          participants: {
+            create: participantIds.map((employeeId) => ({ employeeId })),
+          },
+        },
+      });
+    }, { timeout: BOOKING_TIMEOUT_MS, maxWait: BOOKING_TIMEOUT_MS });
+  }
+}
+
+type Busy = { participants: { employeeId: string }[] };
+type Invitee = { id: string; userId: string; firstName: string; lastName: string };
+
+function clashMessage(clash: Busy, invitees: Invitee[], user: JwtPayload) {
+  const takesPart = (employeeId: string | null) => !!employeeId && clash.participants.some((p) => p.employeeId === employeeId);
+  if (invitees.some((e) => e.id === user.employeeId) && takesPart(user.employeeId)) return 'You already have a meeting at that time';
+  const busy = invitees.find((e) => takesPart(e.id));
+  return busy ? `${busy.firstName} ${busy.lastName} already has a meeting at that time` : 'Someone invited already has a meeting at that time';
 }

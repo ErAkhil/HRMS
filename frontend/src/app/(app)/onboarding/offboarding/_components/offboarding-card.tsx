@@ -70,6 +70,12 @@ export function OffboardingCard({ ob, onViewDetails, onSendReminder }: Readonly<
         </div>
       )}
 
+      {ob.assets.length > 0 && (
+        <p className="text-xs text-amber-dark">
+          {ob.assets.length} asset{ob.assets.length === 1 ? "" : "s"} to collect: {ob.assets.map((a) => a.name).join(", ")}
+        </p>
+      )}
+
       {ob.tasks.length > 0 && <div>
         <div className="flex items-center justify-between mb-1.5">
           <span className="text-muted">Exit Progress</span>

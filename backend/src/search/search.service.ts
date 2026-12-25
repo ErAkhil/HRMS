@@ -5,6 +5,9 @@ import { approvableBy } from '../leave/leave-scope';
 import { visibleMeetings } from '../meetings/meetings.service';
 import { PLAN_RANK, PlanService } from '../plan/plan.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { taskListScope } from '../tasks/task-summary.logic';
+import { hiddenFromDirectory } from '../employees/directory-visibility';
+import { TtlCache } from '../common/utils/ttl-cache';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 type SearchResults = {
@@ -29,18 +32,12 @@ type SearchItem = {
   avatarUrl?: string | null;
 };
 
-type CachedSearch = {
-  expiresAt: number;
-  data: SearchResults;
-};
-
 const when = <T>(allowed: boolean, find: () => Promise<T[]>): Promise<T[]> => (allowed ? find() : Promise.resolve([]));
 
 @Injectable()
 export class SearchService {
-  private readonly cacheTtlMs = 30_000;
-  private readonly maxCacheEntries = 300;
-  private readonly cache = new Map<string, CachedSearch>();
+  // Results are cached per account for a short time; a changed privacy setting shows within that time.
+  private readonly cache = new TtlCache<SearchResults>(30_000, 300);
 
   constructor(private readonly prisma: PrismaService, private readonly plans: PlanService) {}
 
@@ -64,6 +61,7 @@ export class SearchService {
     const isHR = role === 'HR_ADMIN' || role === 'SUPER_ADMIN';
     const isPrivileged = isHR || role === 'MANAGER';
     const ownId = employeeId ?? '__NONE__';
+    const taskScope = taskListScope(user);
     const managedLeave = approvableBy(user);
     const managed = manageableEmployees(user);
 
@@ -72,8 +70,10 @@ export class SearchService {
     const has = (min: Plan) => PLAN_RANK[plan] >= PLAN_RANK[min];
     // Meetings someone scheduled are theirs alone, so results are cached per account, not per employee.
     const cacheKey = `${orgId}:${plan}:${role}:${user.sub}:${ownId}:${normalizedQuery}`;
-    const cached = this.getCachedResult(cacheKey);
+    const cached = this.cache.get(cacheKey);
     if (cached) return cached;
+    // People who turned off "Show me in the directory" stay out of employee results for other employees.
+    const hidden = await hiddenFromDirectory(this.prisma, user);
 
     const jobPostingsPromise = when(isHR && has('PRO_PLUS'), () => this.prisma.jobPosting.findMany({
       where: {
@@ -120,6 +120,7 @@ export class SearchService {
         where: {
           orgId,
           isActive: true,
+          ...(hidden.length > 0 && { id: { notIn: hidden } }),
           OR: [
             { firstName: { contains: normalizedQuery, mode: 'insensitive' } },
             { lastName: { contains: normalizedQuery, mode: 'insensitive' } },
@@ -136,12 +137,9 @@ export class SearchService {
         take: 4,
       }),
 
-      when(has('PRO'), () => this.prisma.task.findMany({
-        where: {
-          orgId,
-          title: { contains: normalizedQuery, mode: 'insensitive' },
-          ...(isPrivileged ? {} : { assigneeId: ownId }),
-        },
+      // The same tasks the caller could list on the task board, never more.
+      when(has('PRO') && !!taskScope, () => this.prisma.task.findMany({
+        where: { AND: [taskScope ?? {}, { title: { contains: normalizedQuery, mode: 'insensitive' } }] },
         select: { id: true, title: true, status: true, priority: true },
         take: 4,
       })),
@@ -276,42 +274,8 @@ export class SearchService {
       })),
     };
 
-    this.setCachedResult(cacheKey, result);
+    this.cache.set(cacheKey, result);
     return result;
-  }
-
-  private getCachedResult(key: string): SearchResults | null {
-    const existing = this.cache.get(key);
-    if (!existing) return null;
-    if (existing.expiresAt <= Date.now()) {
-      this.cache.delete(key);
-      return null;
-    }
-    return existing.data;
-  }
-
-  private setCachedResult(key: string, data: SearchResults): void {
-    this.cache.set(key, {
-      expiresAt: Date.now() + this.cacheTtlMs,
-      data,
-    });
-
-    if (this.cache.size <= this.maxCacheEntries) return;
-
-    const entries = [...this.cache.entries()];
-    for (const [cacheKey, value] of entries) {
-      if (value.expiresAt <= Date.now()) {
-        this.cache.delete(cacheKey);
-      }
-    }
-
-    if (this.cache.size <= this.maxCacheEntries) return;
-
-    const overflow = this.cache.size - this.maxCacheEntries;
-    const oldestKeys = [...this.cache.keys()].slice(0, overflow);
-    for (const oldestKey of oldestKeys) {
-      this.cache.delete(oldestKey);
-    }
   }
 
   private fmtDate(d: Date): string {

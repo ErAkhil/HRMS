@@ -45,7 +45,7 @@ Every account in the copy uses `password123`. Logs are in `.test-copy/`. Run HTT
 - Dev servers: web on 3000, API on 3001 (`node dist/src/main`, so it needs `npm run build` and a restart to pick up changes). Don't stop them, and don't install packages while they run: Windows locks the files.
 - After a pull or package change, `npm ci` and `npx prisma db push` are needed with the servers stopped. The database copy gets schema changes by itself.
 - Local database: Docker container `hrms-postgres`, port 5433, database `hrms`. It holds the five-company data (see Demo Credentials). Query it with `docker exec hrms-postgres psql -U postgres -d hrms -c "..."`.
-- Supabase is a separate hosted database (`backend/.env.supabase`), missing the `users.preferences` column. Read-only unless told otherwise.
+- Supabase is a separate hosted database (`backend/.env.supabase`). Its schema matched the local one on 23 Dec 2026. Read-only unless told otherwise; after a schema change, push there only with the owner's approval.
 - `npm run prisma:seed` deletes all data first.
 - Windows with Git Bash: no Python; use Node. Set `MSYS_NO_PATHCONV=1` for docker commands that contain paths, and then give Node paths as `D:/...`, not `/d/...`.
 

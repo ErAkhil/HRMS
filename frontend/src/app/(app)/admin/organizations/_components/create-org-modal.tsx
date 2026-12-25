@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { ModalDialog } from "@/components/ui/modal-dialog";
 import { createOrganization } from "@/lib/actions/organizations";
 import { PLAN_LABELS, PLAN_OPTIONS } from "./plan-labels";
+import { runAction } from "@/lib/run-action";
 
 interface Props {
   onClose: () => void;
@@ -23,15 +24,15 @@ export function CreateOrgModal({ onClose, onCreated }: Readonly<Props>) {
     const text = (field: string) => String(fd.get(field) ?? "").trim();
     setError(null);
     startTransition(async () => {
-      const result = await createOrganization({
+      const result = await runAction(() => createOrganization({
         name: text("name"),
         slug,
         plan: PLAN_OPTIONS.find((p) => p === fd.get("plan")) ?? "PRO",
         adminName: text("adminName"),
         adminEmail: text("adminEmail"),
-      });
-      if (!result.ok) { setError(result.error); return; }
-      onCreated(text("name"), result.invited ? text("adminEmail") : null);
+      }));
+      if (!result.ok) { setError(result.message); return; }
+      onCreated(text("name"), result.data.invited ? text("adminEmail") : null);
     });
   }
 

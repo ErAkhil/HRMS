@@ -1,6 +1,9 @@
 import { TicketCategory, TicketPriority, TicketStatus } from '@prisma/client';
-import { IsBoolean, IsEnum, IsOptional, IsString, MaxLength, MinLength, ValidateIf } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsEnum, IsNotEmpty, IsOptional, IsString, MaxLength, MinLength, ValidateIf } from 'class-validator';
 import { PageQueryDto } from '../../common/dto/page-query.dto';
+
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
 export class RaiseTicketDto {
   @IsEnum(TicketCategory)
@@ -10,11 +13,13 @@ export class RaiseTicketDto {
   @IsEnum(TicketPriority)
   priority?: TicketPriority;
 
+  @Transform(trim)
   @IsString()
   @MinLength(3)
   @MaxLength(150)
   subject: string;
 
+  @Transform(trim)
   @IsString()
   @MinLength(5)
   @MaxLength(5000)
@@ -22,8 +27,9 @@ export class RaiseTicketDto {
 }
 
 export class TicketCommentDto {
+  @Transform(trim)
   @IsString()
-  @MinLength(1)
+  @IsNotEmpty({ message: 'Write a comment' })
   @MaxLength(5000)
   body: string;
 

@@ -7,6 +7,7 @@ import { cancelDelegation, type ApproverPerson, type Delegation } from "@/lib/ac
 import { formatLeaveDate } from "@/lib/leave-format";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
+import { runAction } from "@/lib/run-action";
 import { DelegationForm } from "./delegation-form";
 
 type Props = { delegations: Delegation[]; people: ApproverPerson[]; me: string; isAdmin: boolean };
@@ -31,7 +32,8 @@ export function DelegationsClient({ delegations, people, me, isAdmin }: Readonly
   async function handleCancel(d: Delegation) {
     if (!window.confirm(`Cancel the handover from ${d.from.name} to ${d.to.name}?`)) return;
     setBusy(d.id);
-    const result = await cancelDelegation(d.id);
+    const outcome = await runAction(() => cancelDelegation(d.id));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setBusy(null);
     if (result.ok) done("Handover cancelled");
     else setToast(result.error);

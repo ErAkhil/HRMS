@@ -4,6 +4,7 @@ import { toDate, todayIn } from '../leave/leave-dates';
 import { TIME_OFF, approvableBy } from '../leave/leave-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
+import { AT_WORK_TODAY, FROM_ACTIVE } from './dashboard.logic';
 
 /** The team list shows this many people; its totals always count everyone. */
 const TEAM_LIST_SIZE = 50;
@@ -42,19 +43,19 @@ export class DashboardService {
 
         this.prisma.employee.count({ where: team }),
 
-        // Matches the "Present" and "Remote" labels below.
+        // Everyone at work today, late arrivals included: "Late" is a kind of present, not an absence.
         this.prisma.employee.count({
           where: {
             ...team,
             leaveRequests: { none: onLeaveToday },
-            attendance: { some: { date: today, OR: [{ status: 'REMOTE' }, { status: { not: 'LATE' }, checkIn: { not: null } }] } },
+            attendance: { some: { date: today, ...AT_WORK_TODAY } },
           },
         }),
 
         this.prisma.employee.count({ where: { ...team, leaveRequests: { some: onLeaveToday } } }),
 
         this.prisma.leaveRequest.count({
-          where: { ...(approvableBy(user) ?? { id: '__none__' }), status: 'PENDING' },
+          where: { AND: [approvableBy(user) ?? { id: '__none__' }, { status: 'PENDING' }, FROM_ACTIVE] },
         }),
 
         this.prisma.task.groupBy({
@@ -149,7 +150,7 @@ export class DashboardService {
           orderBy: { createdAt: 'desc' },
         }),
         this.prisma.leaveRequest.count({
-          where: { employee: { orgId: user.orgId }, status: 'PENDING' },
+          where: { employee: { orgId: user.orgId, isActive: true }, status: 'PENDING' },
         }),
         this.prisma.jobPosting.count({ where: { orgId: user.orgId, isActive: true } }),
         this.prisma.task.groupBy({

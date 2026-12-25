@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { requestOrgUpgrade } from "@/lib/actions/organizations";
+import { runAction } from "@/lib/run-action";
 
 type Plan = "BASIC" | "PRO" | "PRO_PLUS" | "PRO_MAX";
 
@@ -111,9 +112,10 @@ export function UpgradeClient({ currentPlan, trialing = false }: Readonly<{ curr
   function handleUpgrade(plan: Plan) {
     setTargetPlan(plan);
     startTransition(async () => {
-      const result = await requestOrgUpgrade({ plan });
+      const outcome = await runAction(() => requestOrgUpgrade({ plan }));
       setTargetPlan(null);
-      if (!result.ok) { setToast(result.error); return; }
+      if (!outcome.ok) { setToast(outcome.message); return; }
+      const result = outcome.data;
       setToast(
         result.applied
           ? `Plan upgraded to ${planLabels[plan]}`

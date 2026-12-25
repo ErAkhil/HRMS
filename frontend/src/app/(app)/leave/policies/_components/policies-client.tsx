@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { updateLeaveWindow, type LeaveSettings } from "@/lib/actions/leave-settings";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
+import { runAction } from "@/lib/run-action";
 import { PolicyRow } from "./policy-row";
 
 const NUM = "h-9 w-24 rounded-lg border border-gray-3 bg-transparent px-3 text-sm outline-none focus:border-primary-600 dark:border-dark-3 dark:text-white";
@@ -26,7 +27,8 @@ export function PoliciesClient({ settings }: Readonly<{ settings: LeaveSettings 
   async function saveWindow(e: React.FormEvent) {
     e.preventDefault();
     setSavingWindow(true);
-    const result = await updateLeaveWindow({ leaveBackdateDays: back, leaveAheadDays: ahead });
+    const outcome = await runAction(() => updateLeaveWindow({ leaveBackdateDays: back, leaveAheadDays: ahead }));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setSavingWindow(false);
     setToast(result.ok ? "Booking window saved" : result.error);
     if (result.ok) router.refresh();

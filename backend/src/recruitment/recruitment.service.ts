@@ -134,8 +134,20 @@ export class RecruitmentService {
     if (!job) throw new NotFoundException('Job posting not found');
     if (!job.isActive) throw new ConflictException('This job is closed. Reopen it to add candidates.');
 
-    return this.prisma.candidate.create({
-      data: { jobId: dto.jobId, name: dto.name, email: dto.email, phone: dto.phone, source: dto.source },
+    const email = dto.email.trim().toLowerCase();
+    return this.prisma.$transaction(async (tx) => {
+      // One lock per job and email, so a double click or two recruiters at once can't add the same person to a job twice.
+      // The same person may apply to other jobs.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`candidate:${dto.jobId}:${email}`}))`;
+      const existing = await tx.candidate.findFirst({
+        // Older rows may not be lowercase yet.
+        where: { jobId: dto.jobId, email: { equals: email, mode: 'insensitive' } },
+        select: { job: { select: { title: true } } },
+      });
+      if (existing) throw new ConflictException(`${email} is already a candidate for ${existing.job.title}`);
+      return tx.candidate.create({
+        data: { jobId: dto.jobId, name: dto.name.trim(), email, phone: dto.phone || null, source: dto.source || null },
+      });
     });
   }
 

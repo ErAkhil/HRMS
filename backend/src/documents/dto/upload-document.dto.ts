@@ -1,16 +1,21 @@
 import { DocumentCategory } from '@prisma/client';
+import { Transform } from 'class-transformer';
 import { IsBoolean, IsEnum, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { MAX_BASE64_LENGTH } from '../documents.logic';
+
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
 export class UploadDocumentDto {
   @IsEnum(DocumentCategory)
   category!: DocumentCategory;
 
+  @Transform(trim)
   @IsString()
   @IsNotEmpty()
   @MaxLength(120)
   name!: string;
 
+  @Transform(trim)
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)

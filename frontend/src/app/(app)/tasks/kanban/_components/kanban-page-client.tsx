@@ -6,8 +6,10 @@ import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { KanbanColumn } from "./kanban-column";
 import { createTask, updateTaskStatus, updateTask, deleteTask } from "@/lib/actions/tasks";
-import type { SerializedTask } from "@/lib/actions/tasks";
+import type { SerializedTask, TaskAssignee } from "@/lib/actions/tasks";
+import { TaskFormModal, confirmDelete, createPayload, updatePayload, type TaskFormValues } from "../../_components/new-task-modal";
 import type { KanbanColumn as KanbanColumnType, KanbanTask, ColumnKey, Priority } from "./kanban-types";
+import { runAction } from "@/lib/run-action";
 
 const COLUMN_TO_STATUS = {
   todo: "TODO",
@@ -64,9 +66,12 @@ function toKanbanTask(t: SerializedTask): KanbanTask {
 
 interface Props {
   tasks: SerializedTask[];
+  projects: { id: string; name: string }[];
+  assignees: TaskAssignee[];
+  canReassign: boolean;
 }
 
-export function KanbanPageClient({ tasks }: Readonly<Props>) {
+export function KanbanPageClient({ tasks, projects, assignees, canReassign }: Readonly<Props>) {
   const router = useRouter();
   const { toast, setToast } = useToast();
   const [openMenu, setOpenMenu] = useState<string | null>(null);
@@ -89,17 +94,19 @@ export function KanbanPageClient({ tasks }: Readonly<Props>) {
     const nextStatus = COLUMN_TO_NEXT_STATUS[colKey];
     if (!nextStatus) return;
     startTransition(async () => {
-      const result = await updateTaskStatus(taskId, nextStatus);
-      if (!result.ok) { setToast(result.error); return; }
+      const result = await runAction(() => updateTaskStatus(taskId, nextStatus));
+      if (!result.ok) { setToast(result.message); return; }
       setToast("Task moved to next stage!");
       router.refresh();
     });
   }
 
   function handleDelete(taskId: string) {
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task || !confirmDelete(task.title)) return;
     startTransition(async () => {
-      const result = await deleteTask(taskId);
-      if (!result.ok) { setToast(result.error); return; }
+      const result = await runAction(() => deleteTask(taskId));
+      if (!result.ok) { setToast(result.message); return; }
       setToast("Task deleted.");
       router.refresh();
     });
@@ -110,34 +117,21 @@ export function KanbanPageClient({ tasks }: Readonly<Props>) {
     setEditTask(found);
   }
 
-  function handleAddTask(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const fd = new FormData(e.currentTarget);
+  function handleAddTask(values: TaskFormValues) {
     startTransition(async () => {
-      const result = await createTask({
-        title: fd.get("title") as string,
-        priority: (fd.get("priority") as "HIGH" | "MEDIUM" | "LOW") || "MEDIUM",
-        dueDate: (fd.get("dueDate") as string) || undefined,
-        status: COLUMN_TO_STATUS[addColumn],
-      });
-      if (!result.ok) { setToast(result.error); return; }
+      const result = await runAction(() => createTask({ ...createPayload(values), status: COLUMN_TO_STATUS[addColumn] }));
+      if (!result.ok) { setToast(result.message); return; }
       setShowAddModal(false);
       setToast("Task added to board!");
       router.refresh();
     });
   }
 
-  function handleEditTask(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  function handleEditTask(values: TaskFormValues) {
     if (!editTask) return;
-    const fd = new FormData(e.currentTarget);
     startTransition(async () => {
-      const result = await updateTask(editTask.id, {
-        title: fd.get("title") as string,
-        priority: fd.get("priority") as "HIGH" | "MEDIUM" | "LOW",
-        dueDate: (fd.get("dueDate") as string) || null,
-      });
-      if (!result.ok) { setToast(result.error); return; }
+      const result = await runAction(() => updateTask(editTask.id, updatePayload(values, canReassign)));
+      if (!result.ok) { setToast(result.message); return; }
       setEditTask(null);
       setToast("Task updated!");
       router.refresh();
@@ -171,93 +165,32 @@ export function KanbanPageClient({ tasks }: Readonly<Props>) {
         </div>
       </div>
 
-      {/* Add Task Modal */}
       {showAddModal && (
-        <div className="modal-overlay">
-          <div className="modal-panel max-w-md p-6">
-            <div className="mb-5 flex items-center justify-between">
-              <h2 className="section-title">Add Task · {COLUMN_CONFIG.find((c) => c.key === addColumn)?.label}</h2>
-              <button onClick={() => setShowAddModal(false)} className="flex size-8 items-center justify-center rounded-lg text-dark-5 hover:bg-gray-2 dark:text-dark-6 dark:hover:bg-dark-3">
-                <svg className="size-4" viewBox="0 0 24 24" fill="none">
-                  <path d="M6 18L18 6M6 6l12 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                </svg>
-              </button>
-            </div>
-            <form onSubmit={handleAddTask} className="space-y-4">
-              <div>
-                <label className="label-field mb-1">Title <span className="text-rose-dark">*</span></label>
-                <input name="title" type="text" required placeholder="Task title" className="input-field" />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="label-field mb-1">Priority</label>
-                  <select name="priority" defaultValue="MEDIUM" className="input-field">
-                    <option value="HIGH">High</option>
-                    <option value="MEDIUM">Medium</option>
-                    <option value="LOW">Low</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="label-field mb-1">Due Date</label>
-                  <input name="dueDate" type="date" className="input-field" />
-                </div>
-              </div>
-              <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={() => setShowAddModal(false)} className="btn-secondary">Cancel</button>
-                <button type="submit" disabled={isPending} className="btn-primary disabled:opacity-60">
-                  {isPending ? "Adding…" : "Add Task"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <TaskFormModal
+          heading={`Add Task · ${COLUMN_CONFIG.find((c) => c.key === addColumn)?.label ?? ""}`}
+          submitLabel="Add Task"
+          canReassign={canReassign}
+          assignees={assignees}
+          projects={projects}
+          pending={isPending}
+          onClose={() => setShowAddModal(false)}
+          onSubmit={handleAddTask}
+        />
       )}
 
-      {/* Edit Task Modal */}
       {editTask && (
-        <div className="modal-overlay">
-          <div className="modal-panel max-w-md p-6">
-            <div className="mb-5 flex items-center justify-between">
-              <h2 className="section-title">Edit Task</h2>
-              <button onClick={() => setEditTask(null)} className="flex size-8 items-center justify-center rounded-lg text-dark-5 hover:bg-gray-2 dark:text-dark-6 dark:hover:bg-dark-3">
-                <svg className="size-4" viewBox="0 0 24 24" fill="none">
-                  <path d="M6 18L18 6M6 6l12 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                </svg>
-              </button>
-            </div>
-            <form onSubmit={handleEditTask} className="space-y-4">
-              <div>
-                <label className="label-field mb-1">Title <span className="text-rose-dark">*</span></label>
-                <input name="title" type="text" required defaultValue={editTask.title} className="input-field" />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="label-field mb-1">Priority</label>
-                  <select name="priority" defaultValue={editTask.priority} className="input-field">
-                    <option value="HIGH">High</option>
-                    <option value="MEDIUM">Medium</option>
-                    <option value="LOW">Low</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="label-field mb-1">Due Date</label>
-                  <input
-                    name="dueDate"
-                    type="date"
-                    defaultValue={editTask.dueDate ? editTask.dueDate.slice(0, 10) : ""}
-                    className="input-field"
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={() => setEditTask(null)} className="btn-secondary">Cancel</button>
-                <button type="submit" disabled={isPending} className="btn-primary disabled:opacity-60">
-                  {isPending ? "Saving…" : "Save Changes"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <TaskFormModal
+          key={editTask.id}
+          heading="Edit Task"
+          submitLabel="Save Changes"
+          task={editTask}
+          canReassign={canReassign}
+          assignees={assignees}
+          projects={projects}
+          pending={isPending}
+          onClose={() => setEditTask(null)}
+          onSubmit={handleEditTask}
+        />
       )}
 
       <Toast message={toast} />

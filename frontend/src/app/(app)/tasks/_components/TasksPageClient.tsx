@@ -10,7 +10,9 @@ import { TasksQuickLinks } from "./tasks-quick-links";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { createTask } from "@/lib/actions/tasks";
-import type { SerializedTask, SerializedProject, TeamWorkload } from "@/lib/actions/tasks";
+import type { SerializedTask, SerializedProject, TaskAssignee, TeamWorkload } from "@/lib/actions/tasks";
+import { TaskFormModal, createPayload, type TaskFormValues } from "./new-task-modal";
+import { runAction } from "@/lib/run-action";
 
 
 interface TasksPageClientProps {
@@ -19,9 +21,11 @@ interface TasksPageClientProps {
   teamWorkload: TeamWorkload | null;
   showWorkload: boolean;
   canSeeProjects: boolean;
+  canReassign: boolean;
+  assignees: TaskAssignee[];
 }
 
-export function TasksPageClient({ tasks: initialTasks, projects, teamWorkload, showWorkload, canSeeProjects }: Readonly<TasksPageClientProps>) {
+export function TasksPageClient({ tasks: initialTasks, projects, teamWorkload, showWorkload, canSeeProjects, canReassign, assignees }: Readonly<TasksPageClientProps>) {
   const router = useRouter();
   const [showNewTaskModal, setShowNewTaskModal] = useState(false);
   const [tasks, setTasks] = useState(initialTasks);
@@ -30,17 +34,12 @@ export function TasksPageClient({ tasks: initialTasks, projects, teamWorkload, s
 
   useEffect(() => { setTasks(initialTasks); }, [initialTasks]);
 
-  function handleCreateTask(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const fd = new FormData(e.currentTarget);
+  const openProjects = projects.filter((p) => p.status === "ACTIVE" || p.status === "ON_HOLD");
+
+  function handleCreateTask(values: TaskFormValues) {
     startTransition(async () => {
-      const result = await createTask({
-        title: fd.get("title") as string,
-        description: (fd.get("description") as string) || undefined,
-        priority: (fd.get("priority") as "HIGH" | "MEDIUM" | "LOW") || "MEDIUM",
-        dueDate: (fd.get("dueDate") as string) || undefined,
-      });
-      if (!result.ok) { setToast(result.error); return; }
+      const result = await runAction(() => createTask(createPayload(values)));
+      if (!result.ok) { setToast(result.message); return; }
       setShowNewTaskModal(false);
       setToast("Task created successfully!");
       router.refresh();
@@ -236,48 +235,16 @@ export function TasksPageClient({ tasks: initialTasks, projects, teamWorkload, s
       </div>
 
       {showNewTaskModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-modal dark:bg-dark-2">
-            <div className="mb-5 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-dark dark:text-white">New Task</h2>
-              <button onClick={() => setShowNewTaskModal(false)} className="flex size-8 items-center justify-center rounded-lg text-dark-5 hover:bg-gray-2 dark:text-dark-6 dark:hover:bg-dark-3">
-                <svg className="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-            <form onSubmit={handleCreateTask} className="space-y-4">
-              <div>
-                <label htmlFor="task-title" className="mb-1 block text-xs font-medium text-dark-5 dark:text-dark-6">Task Title <span className="text-rose-500">*</span></label>
-                <input id="task-title" name="title" type="text" required placeholder="Enter task title" className="input-field" />
-              </div>
-              <div>
-                <label htmlFor="task-description" className="mb-1 block text-xs font-medium text-dark-5 dark:text-dark-6">Description</label>
-                <textarea id="task-description" name="description" rows={3} placeholder="Describe the task..." className="input-field resize-none" />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="task-priority" className="mb-1 block text-xs font-medium text-dark-5 dark:text-dark-6">Priority</label>
-                  <select id="task-priority" name="priority" defaultValue="MEDIUM" className="input-field">
-                    <option value="HIGH">High</option>
-                    <option value="MEDIUM">Medium</option>
-                    <option value="LOW">Low</option>
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="task-due-date" className="mb-1 block text-xs font-medium text-dark-5 dark:text-dark-6">Due Date</label>
-                  <input id="task-due-date" name="dueDate" type="date" className="input-field" />
-                </div>
-              </div>
-              <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={() => setShowNewTaskModal(false)} className="btn-secondary">Cancel</button>
-                <button type="submit" disabled={isPending} className="btn-primary disabled:opacity-60">
-                  {isPending ? "Creating…" : "Create Task"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <TaskFormModal
+          heading="New Task"
+          submitLabel="Create Task"
+          canReassign={canReassign}
+          assignees={assignees}
+          projects={openProjects}
+          pending={isPending}
+          onClose={() => setShowNewTaskModal(false)}
+          onSubmit={handleCreateTask}
+        />
       )}
       <Toast message={toast} />
     </div>

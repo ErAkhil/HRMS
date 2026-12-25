@@ -4,6 +4,7 @@ import { useOptimistic, useTransition } from "react";
 import { updateOrgPlan, type Org } from "@/lib/actions/organizations";
 import type { Plan } from "@/types/domain";
 import { PLAN_COLORS, PLAN_LABELS, PLAN_OPTIONS } from "./plan-labels";
+import { runAction } from "@/lib/run-action";
 
 interface Props {
   org: Org;
@@ -17,8 +18,8 @@ export function PlanSelect({ org, onNotice }: Readonly<Props>) {
   function handleChange(next: Plan) {
     startTransition(async () => {
       showPlan(next);
-      const result = await updateOrgPlan({ orgId: org.id, plan: next });
-      onNotice(result.ok ? `${org.name} is now on ${PLAN_LABELS[next]}` : result.error);
+      const result = await runAction(() => updateOrgPlan({ orgId: org.id, plan: next }));
+      onNotice(result.ok ? `${org.name} is now on ${PLAN_LABELS[next]}` : result.message);
     });
   }
 

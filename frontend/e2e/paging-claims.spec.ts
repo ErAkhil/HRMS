@@ -35,7 +35,9 @@ test.beforeAll(async ({ request }) => {
   adminToken = (await signInApi(request, "SUPER_ADMIN")).token;
   claimant = await createPerson(request, "ClaimPg");
   other = await createPerson(request, "ClaimOther");
-  const date = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  // New people start today, and a claim may not be dated before the start date.
+  const now = new Date();
+  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const submit = (who: Person, n: number, category: string) => callApi(request, who.token, "POST", "/reimbursements", {
     category, amount: 100 + n, date, description: `${marker} claim ${String(n).padStart(2, "0")}`,
   });
@@ -166,7 +168,9 @@ test("an employee sees only their own claims and cannot decide any", async ({ br
   await expect(rows(page)).toHaveCount(25);
   await expect(rows(page).filter({ hasNotText: claimant.name })).toHaveCount(0);
   await expect(page.getByText(other.name)).toHaveCount(0);
-  await expect(page.getByRole("columnheader", { name: "Action" })).toHaveCount(0);
+  // Their own pending claims offer Edit and Withdraw, never a decision.
+  await expect(page.getByRole("button", { name: "Withdraw" }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reject" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
   expect(await statValue(page, "Total Claims")).toBe(MINE);
   expect(problems).toEqual([]);
@@ -184,7 +188,7 @@ test("a claim submitted from page 2 shows at the top of page 1", async ({ browse
   const heading = page.getByRole("heading", { name: /submit reimbursement claim/i });
   await clickToShow(page.getByRole("button", { name: /submit claim/i }).first(), heading);
   await page.getByPlaceholder("Enter amount").fill("321");
-  await page.locator('input[type="date"]').last().fill(new Date(Date.now() - 86_400_000).toISOString().slice(0, 10));
+  await page.locator('input[type="date"]').last().fill(new Date().toLocaleDateString("en-CA"));
   await page.getByPlaceholder(/describe the expense/i).fill(description);
   await page.getByRole("button", { name: /^submit claim$/i }).last().click();
 

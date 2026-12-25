@@ -1,5 +1,8 @@
 import { Controller, Get, Post, Patch, Body, Param, UseGuards } from '@nestjs/common';
 import { LearningService } from './learning.service';
+import { CoursesService } from './courses.service';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { CreateCourseDto, UpdateCourseDto } from './dto/course.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { MinPlan, PlanGuard } from '../plan/plan.guard';
@@ -12,7 +15,7 @@ import type { JwtPayload } from '../auth/types/jwt-payload.type';
 @UseGuards(JwtAuthGuard, RolesGuard, PlanGuard)
 @MinPlan('PRO_PLUS')
 export class LearningController {
-  constructor(private learning: LearningService) {}
+  constructor(private learning: LearningService, private courses: CoursesService) {}
 
   @Get()
   getLearningData(@CurrentUser() user: JwtPayload) {
@@ -22,6 +25,18 @@ export class LearningController {
   @Get('stats')
   getOrgStats(@CurrentUser() user: JwtPayload) {
     return this.learning.getOrgStats(user);
+  }
+
+  @Post('courses')
+  @Roles('SUPER_ADMIN', 'HR_ADMIN')
+  createCourse(@Body() dto: CreateCourseDto, @CurrentUser() user: JwtPayload) {
+    return this.courses.create(dto, user);
+  }
+
+  @Patch('courses/:id')
+  @Roles('SUPER_ADMIN', 'HR_ADMIN')
+  updateCourse(@Param('id') id: string, @Body() dto: UpdateCourseDto, @CurrentUser() user: JwtPayload) {
+    return this.courses.update(id, dto, user);
   }
 
   @Post('enroll')

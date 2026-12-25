@@ -1,6 +1,7 @@
-import { Controller, Get, Post, Patch, Body, UseGuards, Param, ParseIntPipe, Req } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, UseGuards, Param, ParseIntPipe, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { OnboardingService } from './onboarding.service';
+import { OffboardingService } from './offboarding.service';
 import { ExitChecklistService } from './exit-checklist.service';
 import { LifecycleRemindersService } from './lifecycle-reminders.service';
 import { ToggleRemindersDto } from './dto/toggle-reminders.dto';
@@ -21,6 +22,7 @@ import type { JwtPayload } from '../auth/types/jwt-payload.type';
 export class OnboardingController {
   constructor(
     private readonly onboarding: OnboardingService,
+    private readonly offboarding: OffboardingService,
     private readonly exits: ExitChecklistService,
     private readonly reminders: LifecycleRemindersService,
   ) {}
@@ -55,7 +57,7 @@ export class OnboardingController {
   @Get('offboarding/active-employees')
   @Roles('SUPER_ADMIN', 'HR_ADMIN', 'MANAGER')
   getActiveEmployees(@CurrentUser() user: JwtPayload) {
-    return this.onboarding.getActiveEmployees(user);
+    return this.offboarding.getActiveEmployees(user);
   }
 
   @Get('offboarding')
@@ -70,7 +72,14 @@ export class OnboardingController {
     @Body() dto: InitiateOffboardingDto,
     @CurrentUser() user: JwtPayload,
   ) {
-    return this.onboarding.initiateOffboarding(dto, user);
+    return this.offboarding.initiateOffboarding(dto, user);
+  }
+
+  /** Withdraws a scheduled exit; the employee id is the record's id on this page. */
+  @Delete('offboarding/:id')
+  @Roles('SUPER_ADMIN', 'HR_ADMIN', 'MANAGER')
+  cancelOffboarding(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.offboarding.cancelOffboarding(id, user);
   }
 
   @Post('offboarding/:id/remind')

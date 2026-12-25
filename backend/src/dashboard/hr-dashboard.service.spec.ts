@@ -49,7 +49,16 @@ describe('HrDashboardService', () => {
       for (const [args] of model.mock.calls) expect(args.where.orgId).toBe('o1');
     }
     for (const [args] of prisma.candidate.count.mock.calls) expect(args.where.job).toMatchObject({ orgId: 'o1' });
-    expect(prisma.claim.count.mock.calls[0][0].where.employee).toEqual({ orgId: 'o1' });
+    expect(prisma.claim.count.mock.calls[0][0].where.employee).toEqual({ orgId: 'o1', isActive: true });
+  });
+
+  it('leaves people who have left out of today’s attendance and every pending count', async () => {
+    const { prisma, service } = setup();
+    await service.getHrData(hr);
+    expect(prisma.attendanceRecord.groupBy.mock.calls[0][0].where.employee).toEqual({ orgId: 'o1', isActive: true });
+    for (const [args] of prisma.leaveRequest.count.mock.calls) expect(args.where.employee).toEqual({ orgId: 'o1', isActive: true });
+    expect(prisma.performanceReview.count.mock.calls[0][0].where.reviewee).toEqual({ orgId: 'o1', isActive: true });
+    expect(prisma.attendanceCorrection.count.mock.calls[0][0].where.employee).toEqual({ isActive: true });
   });
 
   it('keeps the old fields and adds the new ones', async () => {

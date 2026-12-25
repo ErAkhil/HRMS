@@ -62,20 +62,20 @@ const assignAdminSchema = z.object({
 export async function assignOrgAdmin(
   orgId: string,
   data: z.infer<typeof assignAdminSchema>,
-): Promise<{ ok: true; created: boolean; email: string; tempPassword: string | null; replaced: number } | { ok: false; error: string }> {
+): Promise<{ ok: true; created: boolean; email: string; tempPassword: string | null; invited: boolean | null; replaced: number } | { ok: false; error: string }> {
   await requireRole("SUPER_ADMIN");
 
   const parsed = assignAdminSchema.safeParse(data);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid data" };
 
-  let result: { created: boolean; tempPassword: string | null; replaced: number };
+  let result: { created: boolean; tempPassword: string | null; invited?: boolean | null; replaced: number };
   try {
     result = await api.post<typeof result>(`/organizations/${encodeURIComponent(orgId)}/admin`, parsed.data);
   } catch (err) {
     return actionFailure(err, "Could not assign an HR admin");
   }
   revalidatePath("/admin/organizations", "layout");
-  return { ok: true, created: result.created, email: parsed.data.email, tempPassword: result.tempPassword, replaced: result.replaced };
+  return { ok: true, created: result.created, email: parsed.data.email, tempPassword: result.tempPassword, invited: result.invited ?? null, replaced: result.replaced };
 }
 
 /** Only while no admin of the company has ever signed in. */

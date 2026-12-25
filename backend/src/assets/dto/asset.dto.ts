@@ -1,15 +1,19 @@
 import { AssetCategory, AssetStatus } from '@prisma/client';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { IsDateString, IsEnum, IsIn, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { PageQueryDto } from '../../common/dto/page-query.dto';
 import { SETTABLE_STATUSES, type SettableStatus } from '../assets.logic';
 
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+
 export class SaveAssetDto {
+  @Transform(trim)
   @IsString()
   @MinLength(1)
   @MaxLength(50)
   tag: string;
 
+  @Transform(trim)
   @IsString()
   @MinLength(2)
   @MaxLength(120)

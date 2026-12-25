@@ -100,10 +100,10 @@ describe('OrganizationsService.updatePlan', () => {
 });
 
 describe('OrganizationsService.requestUpgrade', () => {
-  function upgradeSetup(admins: string[], hrEmail: string | null) {
+  function upgradeSetup(admins: { email: string; orgId: string; role: string }[], hrEmail: string | null) {
     const prisma = {
       organization: { findUnique: jest.fn().mockResolvedValue({ name: 'Apex', plan: 'PRO', hrEmail }) },
-      user: { findMany: jest.fn().mockResolvedValue(admins.map((email) => ({ email }))) },
+      user: { findMany: jest.fn().mockResolvedValue(admins) },
     };
     const mail = { send: jest.fn().mockResolvedValue(null) };
     const service = new OrganizationsService(
@@ -115,10 +115,14 @@ describe('OrganizationsService.requestUpgrade', () => {
     return { request, sent };
   }
 
-  it('emails each super admin and the company’s HR separately, so HR never sees the super admins’ addresses', async () => {
-    const { request, sent } = upgradeSetup(['a@monja.com', 'b@monja.com'], 'people@apex.com');
+  it('emails the platform owner outside the company log and the company’s own admins inside it, never another company’s super admin', async () => {
+    const { request, sent } = upgradeSetup([
+      { email: 'akhil@monja.com', orgId: 'monja', role: 'SUPER_ADMIN' },
+      { email: 'boss@apex.com', orgId: 'o1', role: 'HR_ADMIN' },
+      { email: 'sa@ibm.com', orgId: 'ibm', role: 'SUPER_ADMIN' },
+    ], 'people@apex.com');
     await request();
-    expect(sent()).toEqual([['a@monja.com', null], ['b@monja.com', null], ['people@apex.com', 'o1']]);
+    expect(sent()).toEqual([['akhil@monja.com', null], ['boss@apex.com', 'o1'], ['people@apex.com', 'o1']]);
   });
 
   it('falls back to sales without super admins, and skips a missing HR address', async () => {

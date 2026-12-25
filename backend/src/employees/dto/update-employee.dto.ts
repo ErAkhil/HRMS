@@ -1,15 +1,16 @@
 import { IsString, IsOptional, IsNumber, Max, Min, MaxLength } from 'class-validator';
 import { Type } from 'class-transformer';
 import { MAX_SALARY } from './salary-limit';
+import { RequiredText } from './text-fields';
 
 export class UpdateEmployeeDto {
-  @IsString()
+  @RequiredText(100)
   firstName: string;
 
-  @IsString()
+  @RequiredText(100)
   lastName: string;
 
-  @IsString()
+  @RequiredText(150)
   title: string;
 
   @IsOptional()

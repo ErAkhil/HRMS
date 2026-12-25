@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { getMyAttendanceDay } from "@/lib/actions/attendance";
+import { runAction } from "@/lib/run-action";
 import { acknowledgeIdleNotice, checkIdleStretch, sendIdleHeartbeat, type IdleConfig } from "@/lib/actions/idle";
 import {
   PENDING_KEY, SINCE_KEY, idleDetectorClass, idlePermission, mergePending, readPending, writePending, type PendingQuestion,
@@ -65,8 +66,9 @@ export function IdleWatcher({ config }: Readonly<{ config: IdleConfig }>) {
       return;
     }
     if (!isWorking) return;
-    const beat = await sendIdleHeartbeat(modeRef.current);
-    if (beat.ok && beat.data) raise({ ...beat.data, source: "GAP" });
+    // A missed beat while offline is harmless: the next one reports the gap.
+    const beat = await sendIdleHeartbeat(modeRef.current).catch(() => null);
+    if (beat?.ok && beat.data) raise({ ...beat.data, source: "GAP" });
   }, [clear, raise]);
 
   useEffect(() => {
@@ -94,8 +96,8 @@ export function IdleWatcher({ config }: Readonly<{ config: IdleConfig }>) {
     window.localStorage.removeItem(SINCE_KEY);
     const elapsed = Date.now() - Date.parse(since);
     if (!workingRef.current || Number.isNaN(elapsed) || elapsed > STALE_SINCE_MS || elapsed < config.idleMinutes * 60_000) return;
-    const res = await checkIdleStretch(since, new Date().toISOString());
-    if (res.ok && res.data) raise({ ...res.data, source: "IDLE" });
+    const res = await checkIdleStretch(since, new Date().toISOString()).catch(() => null);
+    if (res?.ok && res.data) raise({ ...res.data, source: "IDLE" });
   }, [config.idleMinutes, raise]);
 
   const runDetector = useCallback(async () => {
@@ -137,10 +139,10 @@ export function IdleWatcher({ config }: Readonly<{ config: IdleConfig }>) {
 
   async function accept() {
     const ask = requestDetection();
-    const result = await acknowledgeIdleNotice();
+    const outcome = await runAction(() => acknowledgeIdleNotice());
     await ask;
-    if (!result.ok) {
-      setToast(result.error);
+    if (!outcome.ok) {
+      setToast(outcome.message);
       return;
     }
     setAcknowledged(true);

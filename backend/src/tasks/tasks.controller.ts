@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Patch, Delete, Body, Param, UseGuards } from '@nestjs/common';
 import { TasksService } from './tasks.service';
+import { ProjectsService } from './projects.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { MinPlan, PlanGuard } from '../plan/plan.guard';
@@ -9,13 +10,14 @@ import { CreateTaskDto } from './dto/create-task.dto';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateTaskStatusDto } from './dto/update-task-status.dto';
 import { UpdateTaskDto } from './dto/update-task.dto';
+import { UpdateProjectDto } from './dto/update-project.dto';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Controller('tasks')
 @UseGuards(JwtAuthGuard, RolesGuard, PlanGuard)
 @MinPlan('PRO')
 export class TasksController {
-  constructor(private tasks: TasksService) {}
+  constructor(private tasks: TasksService, private projects: ProjectsService) {}
 
   @Get('my')
   getMyTasks(@CurrentUser() user: JwtPayload) {
@@ -29,7 +31,12 @@ export class TasksController {
 
   @Get('projects')
   getProjects(@CurrentUser() user: JwtPayload) {
-    return this.tasks.getProjects(user);
+    return this.projects.getProjects(user);
+  }
+
+  @Get('assignees')
+  getAssignees(@CurrentUser() user: JwtPayload) {
+    return this.tasks.getAssignees(user);
   }
 
   @Get('workload')
@@ -73,6 +80,18 @@ export class TasksController {
   @Post('projects')
   @Roles('SUPER_ADMIN', 'HR_ADMIN', 'MANAGER')
   createProject(@Body() dto: CreateProjectDto, @CurrentUser() user: JwtPayload) {
-    return this.tasks.createProject(dto, user);
+    return this.projects.createProject(dto, user);
+  }
+
+  @Patch('projects/:id')
+  @Roles('SUPER_ADMIN', 'HR_ADMIN', 'MANAGER')
+  updateProject(@Param('id') id: string, @Body() dto: UpdateProjectDto, @CurrentUser() user: JwtPayload) {
+    return this.projects.updateProject(id, dto, user);
+  }
+
+  @Delete('projects/:id')
+  @Roles('SUPER_ADMIN', 'HR_ADMIN', 'MANAGER')
+  deleteProject(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.projects.deleteProject(id, user);
   }
 }

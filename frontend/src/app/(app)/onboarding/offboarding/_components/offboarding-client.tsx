@@ -10,14 +10,16 @@ import { ExitDetailsModal } from "./exit-details-modal";
 import { OffboardingCard } from "./offboarding-card";
 import { NewOffboardingModal } from "./new-offboarding-modal";
 import type { ActiveEmployee, OffboardingRecord, OffboardingStats } from "@/lib/actions/onboarding";
+import { runAction } from "@/lib/run-action";
 
 interface Props {
   records: OffboardingRecord[];
   stats: OffboardingStats;
   activeEmployees: ActiveEmployee[];
+  canCancel: boolean;
 }
 
-export function OffboardingClient({ records, stats, activeEmployees }: Readonly<Props>) {
+export function OffboardingClient({ records, stats, activeEmployees, canCancel }: Readonly<Props>) {
   const router = useRouter();
   const [showModal, setShowModal] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -38,34 +40,26 @@ export function OffboardingClient({ records, stats, activeEmployees }: Readonly<
     const fd = new FormData(e.currentTarget);
     setFormError(null);
     startTransition(async () => {
-      try {
-        const res = await initiateOffboarding({
-          employeeId: fd.get("employeeId") as string,
-          lastWorkingDay: fd.get("lastWorkingDay") as string,
-          reason: (fd.get("reason") as string) || undefined,
-        });
-        if (!res.ok) {
-          setFormError(res.error);
-          return;
-        }
-        setShowModal(false);
-        setToast("Offboarding process initiated successfully!");
-        router.refresh();
-      } catch {
-        setFormError("Failed to initiate offboarding");
+      const res = await runAction(() => initiateOffboarding({
+        employeeId: fd.get("employeeId") as string,
+        lastWorkingDay: fd.get("lastWorkingDay") as string,
+        reason: (fd.get("reason") as string) || undefined,
+      }));
+      if (!res.ok) {
+        setFormError(res.message);
+        return;
       }
+      setShowModal(false);
+      setToast("Offboarding process initiated successfully!");
+      router.refresh();
     });
   }
 
   function handleSendReminder(employeeId: string) {
     startTransition(async () => {
-      try {
-        const result = await sendOffboardingReminder(employeeId);
-        if (!result.ok) setToast(result.error);
-        else setToast(result.sent ? `Reminder about ${result.name} sent to the people handling their exit` : "There is no manager or HR contact to remind");
-      } catch {
-        setToast("Failed to send reminder");
-      }
+      const result = await runAction(() => sendOffboardingReminder(employeeId));
+      if (!result.ok) setToast(result.message);
+      else setToast(result.data.sent ? `Reminder about ${result.data.name} sent to the people handling their exit` : "There is no manager or HR contact to remind");
     });
   }
 
@@ -135,6 +129,7 @@ export function OffboardingClient({ records, stats, activeEmployees }: Readonly<
         <ExitDetailsModal
           key={detailRecord.id}
           record={detailRecord}
+          canCancel={canCancel}
           onClose={() => setDetailId(null)}
           onError={setToast}
         />

@@ -66,6 +66,7 @@ export function ScheduleMeetingModal({ employees, onClose, onSchedule }: Readonl
     setError("");
 
     startTransition(async () => {
+      // A dropped connection rejects the action itself; keep the modal and what was typed.
       const result = await createMeeting({
         title: title.trim(),
         type,
@@ -76,7 +77,7 @@ export function ScheduleMeetingModal({ employees, onClose, onSchedule }: Readonl
         meetingUrl: meetingUrl.trim() || undefined,
         agenda: agenda.trim() || undefined,
         participantIds: Array.from(selectedIds),
-      });
+      }).catch(() => ({ ok: false as const, error: "Couldn't reach the server. Check your connection and try again." }));
       if (!result.ok) { setError(result.error); return; }
       onSchedule();
     });

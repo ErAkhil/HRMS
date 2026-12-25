@@ -29,6 +29,8 @@ export type CalendarData = {
 };
 
 export type ReportsData = {
+  /** "team" for a manager: only their direct reports and the tasks they can see. */
+  scope: "company" | "team";
   totalEmployees: number;
   openJobs: number;
   deptData: { name: string; count: number }[];

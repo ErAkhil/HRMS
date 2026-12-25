@@ -1,4 +1,4 @@
-import { MAX_MEETING_MINS, dayWindow, earliestLiveStart, isLive, isPast, tabFilter, tabOrder } from './meetings.logic';
+import { MAX_MEETING_MINS, clashes, dayWindow, earliestLiveStart, isLive, isPast, isWebLink, startsInPast, tabFilter, tabOrder } from './meetings.logic';
 
 const now = new Date('2026-12-23T10:00:00Z');
 const meeting = (startedMinsAgo: number, durationMins: number) => ({ scheduledAt: new Date(now.getTime() - startedMinsAgo * 60_000), durationMins });
@@ -42,5 +42,30 @@ describe('meeting tabs', () => {
   it('show the next meeting first, and past ones newest first', () => {
     expect(tabOrder('upcoming')).toEqual([{ scheduledAt: 'asc' }, { id: 'asc' }]);
     expect(tabOrder('past')).toEqual([{ scheduledAt: 'desc' }, { id: 'desc' }]);
+  });
+});
+
+describe('booking rules', () => {
+  it('refuses a start more than the grace before now', () => {
+    expect(startsInPast(new Date(now.getTime() - 4 * 60_000), now)).toBe(false);
+    expect(startsInPast(new Date(now.getTime() - 6 * 60_000), now)).toBe(true);
+  });
+
+  it('counts overlapping meetings as a clash, back-to-back ones not', () => {
+    expect(clashes(meeting(0, 30), meeting(-29, 30))).toBe(true);
+    expect(clashes(meeting(0, 30), meeting(-30, 30))).toBe(false);
+    expect(clashes(meeting(10, 60), meeting(0, 5))).toBe(true);
+  });
+
+  it.each([
+    ['https://zoom.us/j/1', true],
+    ['http://intranet/meet', true],
+    ['javascript:alert(1)', false],
+    ['data:text/html,x', false],
+    ['JaVaScRiPt:alert(1)', false],
+    ['not a url', false],
+    [null, false],
+  ])('treats %s as a web link: %s', (url, ok) => {
+    expect(isWebLink(url)).toBe(ok);
   });
 });

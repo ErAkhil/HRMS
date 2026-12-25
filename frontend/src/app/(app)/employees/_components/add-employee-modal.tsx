@@ -52,7 +52,7 @@ export function AddEmployeeModal({ departments, formData, formError, invite, onI
             </div>
             <div>
               <label className={labelClass}>Last Name <span className="text-rose-500">*</span></label>
-              <input type="text" placeholder="e.g. Williams" value={formData.lastName} onChange={(e) => onFieldChange("lastName", e.target.value)} className={inputClass} />
+              <input type="text" placeholder="e.g. Williams" value={formData.lastName} onChange={(e) => onFieldChange("lastName", e.target.value)} className={inputClass} required />
             </div>
             <div>
               <label className={labelClass}>Work Email <span className="text-rose-500">*</span></label>
@@ -83,7 +83,7 @@ export function AddEmployeeModal({ departments, formData, formError, invite, onI
             </div>
             <div>
               <label className={labelClass}>Date of Joining <span className="text-rose-500">*</span></label>
-              <input type="date" value={formData.startDate} onChange={(e) => onFieldChange("startDate", e.target.value)} className={inputClass} />
+              <input type="date" value={formData.startDate} onChange={(e) => onFieldChange("startDate", e.target.value)} className={inputClass} min="1950-01-01" />
             </div>
             <div>
               <label className={labelClass}>Salary (Annual) <span className="text-rose-500">*</span></label>

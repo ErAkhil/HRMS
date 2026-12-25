@@ -99,13 +99,21 @@ describe('what deactivating someone records', () => {
     expect(s.prisma.employee.update).toHaveBeenCalledWith({ where: { id: 'e1' }, data: { isActive: false, endDate: lastDay } });
   });
 
-  it('keeps a scheduled last day, and adds none to someone who was already off', async () => {
+  it('brings a later scheduled last day forward to today, and adds none to someone who was already off', async () => {
     const s = setup();
-    s.table.e1.endDate = new Date('2027-01-31');
+    s.table.e1.endDate = new Date('2099-01-31');
     await deactivate(s);
     await deactivate(s, 'gone');
-    expect(s.prisma.employee.update).toHaveBeenNthCalledWith(1, { where: { id: 'e1' }, data: { isActive: false } });
+    const [[first]] = s.prisma.employee.update.mock.calls as [{ data: { endDate?: Date } }][];
+    expect(first.data.endDate!.getTime()).toBeLessThan(new Date('2099-01-31').getTime());
     expect(s.prisma.employee.update).toHaveBeenNthCalledWith(2, { where: { id: 'gone' }, data: { isActive: false } });
+  });
+
+  it('cancels their pending leave and claims in the same transaction', async () => {
+    const s = setup();
+    await deactivate(s);
+    expect(s.tx.claim.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'REJECTED' }) as unknown }));
+    expect(s.tx.leaveRequest.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { employeeId: { in: ['e1'] }, status: 'PENDING', employee: { orgId: 'o1' } } }));
   });
 
   it('raises the token version, so old sessions stay ended after switching them back on', async () => {
@@ -130,5 +138,13 @@ describe('resetting a password', () => {
       action: 'employee.password_reset', resource: 'Employee: e1 L', ipAddress: '1.2.3.4',
     }));
     expect(JSON.stringify(s.audit.log.mock.calls)).not.toContain(tempPassword);
+  });
+
+  it('closes open reset links and invitations with the temporary password', async () => {
+    const s = setup();
+    s.prisma.employee.findFirst.mockResolvedValue({ ...s.table.e1, user: { role: 'EMPLOYEE', isActive: true, email: 'e1@x.com' } });
+    await s.accounts.resetPassword('e1', s.as('HR_ADMIN'));
+    expect(s.prisma.passwordResetToken.updateMany).toHaveBeenCalledWith({ where: { userId: 'u-e1', usedAt: null }, data: { usedAt: expect.any(Date) as unknown } });
+    expect(s.prisma.invitation.updateMany).toHaveBeenCalledWith({ where: { userId: 'u-e1', acceptedAt: null, revokedAt: null }, data: { revokedAt: expect.any(Date) as unknown } });
   });
 });

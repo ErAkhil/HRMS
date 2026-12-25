@@ -4,7 +4,12 @@ import { toDate, type DayKey } from '../leave/leave-dates';
 
 const COMPANY_WIDE_ROLES = new Set(['HR_ADMIN', 'SUPER_ADMIN']);
 
-/** Tasks counted in a user's summary; null means none (a non-HR account with no employee record owns no tasks). */
+/**
+ * Tasks counted in a user's summary; null means none (a non-HR account with no employee record owns no tasks).
+ * Narrower than taskListScope on purpose for managers: GET /tasks/summary feeds only the AI chat, which presents
+ * a non-HR answer as "the user's own tasks" (frontend/src/app/api/ai/chat/route.ts). Counting their reports' tasks
+ * too would mislabel them. Change both together if the summary is ever shown next to the board.
+ */
 export function taskSummaryScope(user: Pick<JwtPayload, 'orgId' | 'role' | 'employeeId'>): Prisma.TaskWhereInput | null {
   if (COMPANY_WIDE_ROLES.has(user.role)) return { orgId: user.orgId };
   if (!user.employeeId) return null;

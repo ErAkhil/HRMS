@@ -3,6 +3,7 @@ import { unstable_rethrow } from "next/navigation";
 import { auth } from "@/auth";
 import { api } from "@/lib/api-client";
 import type { NotificationItem } from "@/lib/actions/notifications";
+import type { UserPreferences } from "@/lib/actions/account";
 
 // Used by the service worker's background sync to replay unread notifications.
 export async function GET() {
@@ -10,6 +11,9 @@ export async function GET() {
   if (!session?.user) return NextResponse.json([], { status: 401 });
 
   try {
+    // Browser notifications are opt-in: with the Settings switch off the service worker shows nothing.
+    const prefs = await api.get<UserPreferences>("/auth/preferences");
+    if (!prefs.notifications.pushEnabled) return NextResponse.json([]);
     const items = await api.get<NotificationItem[]>("/notifications");
     return NextResponse.json(
       items

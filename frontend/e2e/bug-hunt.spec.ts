@@ -166,7 +166,7 @@ test.describe("with people of their own", () => {
   test("a refused claim decision shows the real reason", async ({ browser, request }) => {
     const marker = `HuntClaim${Date.now()}`;
     const claim = await callApi<{ id: string }>(request, third.token, "POST", "/reimbursements", {
-      category: "MEALS", amount: 120, date: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10), description: `${marker} lunch`,
+      category: "MEALS", amount: 120, date: new Date().toLocaleDateString("en-CA"), description: `${marker} lunch`,
     });
     const page = await openAs(browser, "SUPER_ADMIN");
     try {

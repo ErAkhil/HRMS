@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { updateAttendanceSettings, type AttendanceSettings } from "@/lib/actions/attendance-setup";
+import { runAction } from "@/lib/run-action";
 import { FIELD, LABEL } from "./field";
 
 type Props = { settings: AttendanceSettings; onDone: (message: string) => void };
@@ -16,7 +17,7 @@ export function AttendanceRulesCard({ settings, onDone }: Readonly<Props>) {
     e.preventDefault();
     setSaving(true);
     setError(null);
-    const result = await updateAttendanceSettings({
+    const outcome = await runAction(() => updateAttendanceSettings({
       requireLocation: form.requireLocation,
       minHours: form.minHours,
       ...(settings.advanced && {
@@ -24,7 +25,8 @@ export function AttendanceRulesCard({ settings, onDone }: Readonly<Props>) {
         compOffHalfDayMinutes: form.compOffHalfDayMinutes,
         compOffValidDays: form.compOffValidDays,
       }),
-    });
+    }));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setSaving(false);
     if (result.ok) onDone("Attendance rules saved");
     else setError(result.error);

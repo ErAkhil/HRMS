@@ -38,13 +38,16 @@ export class PayrollController {
     return this.payroll.getInsights(user);
   }
 
+  // Payslips already issued stay readable after a downgrade: people need them for loans and tax returns.
   @Get('me/payslips')
+  @MinPlan('BASIC')
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
   getMyPayslips(@CurrentUser() user: JwtPayload) {
     return this.payroll.getMyPayslips(user);
   }
 
   @Get('payslips/:id')
+  @MinPlan('BASIC')
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
   getPayslip(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     return this.payroll.getPayslip(id, user);

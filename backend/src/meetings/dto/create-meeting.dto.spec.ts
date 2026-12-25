@@ -24,4 +24,13 @@ describe('CreateMeetingDto', () => {
   ])('rejects %s that is too long or too large', async (field, value) => {
     expect(await failing({ [field]: value })).toEqual([field]);
   });
+
+  it.each(['javascript:alert(1)', 'data:text/html,hi', 'ftp://x.test/a', 'zoom.us/j/1'])('refuses the link %s', async (meetingUrl) => {
+    expect(await failing({ meetingUrl })).toEqual(['meetingUrl']);
+  });
+
+  it('drops an empty link and trims the title, refusing a blank one', async () => {
+    expect(await failing({ meetingUrl: '  ' })).toEqual([]);
+    expect(await failing({ title: '   ' })).toEqual(['title']);
+  });
 });

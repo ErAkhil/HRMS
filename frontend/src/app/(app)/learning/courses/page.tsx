@@ -1,10 +1,12 @@
 import { getLearningData, getOrgLearningStats } from "@/lib/actions/learning";
 import { CoursesClient } from "./_components/courses-client";
 import { orElse } from "@/lib/or-else";
+import { requireAuth } from "@/lib/session";
 
 export const metadata = { title: "Course Catalog" };
 
 export default async function CoursesPage() {
+  const user = await requireAuth();
   const [{ allCourses, enrollments }, stats] = await Promise.all([
     getLearningData().catch(orElse({ allCourses: [], enrollments: [], certifications: [] })),
     getOrgLearningStats().catch(orElse({ totalEnrollments: 0, completedEnrollments: 0, certCount: 0, completionRate: 0 })),
@@ -24,5 +26,5 @@ export default async function CoursesPage() {
     enrollmentId: enrolledMap.get(c.id)?.enrollmentId ?? null,
   }));
 
-  return <CoursesClient courses={courses} stats={stats} />;
+  return <CoursesClient courses={courses} stats={stats} canManage={user.role === "HR_ADMIN" || user.role === "SUPER_ADMIN"} />;
 }

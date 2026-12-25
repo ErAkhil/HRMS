@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { OnboardingRecord } from "@/lib/actions/onboarding";
 import { toggleOnboardingTask } from "@/lib/actions/onboarding";
+import { runAction } from "@/lib/run-action";
 
 interface Props {
   record: OnboardingRecord;
@@ -27,22 +28,16 @@ export function OnboardingChecklistModal({ record, onClose, onTaskUpdated, onErr
     const optimistic = tasks.map((t) => (t.id === taskId ? { ...t, done: nextDone } : t));
     setTasks(optimistic);
     setBusyTaskId(taskId);
-    try {
-      const res = await toggleOnboardingTask(record.id, taskId, nextDone);
-      if (!res.ok) {
-        setTasks(previous);
-        onError(res.error);
-        return;
-      }
-      const saved = res.record;
-      setTasks(saved.tasks);
-      onTaskUpdated(record.id, saved.tasks, saved.progress, saved.pending, saved.status);
-    } catch {
+    const res = await runAction(() => toggleOnboardingTask(record.id, taskId, nextDone));
+    setBusyTaskId(null);
+    if (!res.ok) {
       setTasks(previous);
-      onError("Failed to update checklist task");
-    } finally {
-      setBusyTaskId(null);
+      onError(res.message);
+      return;
     }
+    const saved = res.data.record;
+    setTasks(saved.tasks);
+    onTaskUpdated(record.id, saved.tasks, saved.progress, saved.pending, saved.status);
   }
 
   return (

@@ -63,7 +63,8 @@ export class PerformanceService {
     const visible = await this.individualsVisibleTo(user);
     const canSee = (id: string) => visible === null || visible.has(id);
     const reviews = await this.prisma.performanceReview.findMany({
-      where: { reviewee: { orgId: user.orgId }, status: 'COMPLETED', score: { not: null } },
+      // People who have left no longer count towards averages, the distribution or top performers.
+      where: { reviewee: { orgId: user.orgId, isActive: true }, status: 'COMPLETED', score: { not: null } },
       include: {
         reviewee: {
           select: { id: true, firstName: true, lastName: true, avatarUrl: true, department: { select: { name: true } } },

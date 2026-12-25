@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { enrollInCourse, updateCourseProgress } from "@/lib/actions/learning";
+import { NewCourseModal } from "./new-course-modal";
 
 type Course = {
   id: string;
@@ -51,12 +52,13 @@ function getGradient(category: string) {
   return CATEGORY_GRADIENT[category] ?? "from-primary-500 to-violet-600";
 }
 
-export function CoursesClient({ courses, stats }: Readonly<{ courses: Course[]; stats: Stats }>) {
+export function CoursesClient({ courses, stats, canManage = false }: Readonly<{ courses: Course[]; stats: Stats; canManage?: boolean }>) {
   const router = useRouter();
   const { toast, setToast } = useToast();
   const [, startTransition] = useTransition();
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState("All");
+  const [adding, setAdding] = useState(false);
 
   const categories = ["All", ...Array.from(new Set(courses.map((c) => c.category))).sort()];
 
@@ -101,6 +103,8 @@ export function CoursesClient({ courses, stats }: Readonly<{ courses: Course[]; 
           <h1 className="page-title">Course Catalog</h1>
           <p className="text-muted mt-0.5">{courses.length} courses · {stats.completionRate}% avg completion rate</p>
         </div>
+        <div className="flex items-center gap-3">
+        {canManage && <button onClick={() => setAdding(true)} className="btn-primary h-9">New Course</button>}
         <div className="relative">
           <svg className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-dark-5 dark:text-dark-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
@@ -112,6 +116,7 @@ export function CoursesClient({ courses, stats }: Readonly<{ courses: Course[]; 
             onChange={(e) => setSearch(e.target.value)}
             className="input-field h-9 w-64 pl-9"
           />
+        </div>
         </div>
       </div>
 
@@ -209,6 +214,14 @@ export function CoursesClient({ courses, stats }: Readonly<{ courses: Course[]; 
             </div>
           ))}
         </div>
+      )}
+
+      {adding && (
+        <NewCourseModal
+          onClose={() => setAdding(false)}
+          onSaved={(message) => { setAdding(false); setToast(message); router.refresh(); }}
+          onError={setToast}
+        />
       )}
 
       <Toast message={toast} />

@@ -16,7 +16,12 @@ export type SerializedTask = {
   dueDate: string | null;
   project: { name: string } | null;
   assignee: { firstName: string; lastName: string; avatarUrl: string | null } | null;
+  assigneeId: string | null;
+  projectId: string | null;
 };
+
+/** Someone the caller may give a task to. */
+export type TaskAssignee = { id: string; name: string };
 
 export type SerializedProject = {
   id: string;
@@ -62,6 +67,12 @@ export async function getProjects(): Promise<SerializedProject[]> {
   return api.get<SerializedProject[]>("/tasks/projects");
 }
 
+/** Active people within the caller's reach: HR everyone, a manager themselves and their reports, an employee themselves. */
+export async function getTaskAssignees(): Promise<TaskAssignee[]> {
+  await requireAuth();
+  return api.get<TaskAssignee[]>("/tasks/assignees");
+}
+
 export type TeamMember = { id: string; name: string; avatarUrl: string | null; tasks: number; done: number };
 /** The busiest few people, with how many are on the team and how many have tasks at all. */
 export type TeamWorkload = { members: TeamMember[]; teamSize: number; withTasks: number };
@@ -101,8 +112,12 @@ export async function updateTaskStatus(taskId: string, status: "TODO" | "IN_PROG
 const updateTaskSchema = z.object({
   title: z.string().trim().min(1).optional(),
   priority: z.enum(["HIGH", "MEDIUM", "LOW"]).optional(),
+  description: z.string().optional(),
   /** null clears it. */
   dueDate: z.string().nullable().optional(),
+  /** null unassigns or takes it out of its project; only managers and HR may change these. */
+  assigneeId: z.string().nullable().optional(),
+  projectId: z.string().nullable().optional(),
 });
 
 export async function updateTask(taskId: string, data: z.infer<typeof updateTaskSchema>): Promise<ActionResult> {
@@ -128,6 +143,35 @@ export async function deleteTask(taskId: string): Promise<ActionResult> {
   }
   revalidatePath("/tasks");
   revalidatePath("/tasks/kanban");
+  return { ok: true };
+}
+
+const projectUpdateSchema = projectSchema.partial().extend({
+  status: z.enum(["ACTIVE", "ON_HOLD", "COMPLETED", "CANCELLED"]).optional(),
+});
+
+export async function updateProject(projectId: string, data: z.infer<typeof projectUpdateSchema>): Promise<ActionResult> {
+  await requireAuth();
+  const parsed = projectUpdateSchema.safeParse(data);
+  if (!parsed.success) return { ok: false, error: "Check the project details" };
+  try {
+    await api.patch<unknown>(`/tasks/projects/${encodeURIComponent(projectId)}`, parsed.data);
+  } catch (err) {
+    return actionFailure(err, "Failed to update project");
+  }
+  revalidatePath("/tasks/projects");
+  revalidatePath("/tasks");
+  return { ok: true };
+}
+
+export async function deleteProject(projectId: string): Promise<ActionResult> {
+  await requireAuth();
+  try {
+    await api.delete<unknown>(`/tasks/projects/${encodeURIComponent(projectId)}`);
+  } catch (err) {
+    return actionFailure(err, "Failed to delete project");
+  }
+  revalidatePath("/tasks/projects");
   return { ok: true };
 }
 

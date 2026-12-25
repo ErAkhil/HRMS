@@ -5,7 +5,8 @@ import { isId } from './socket-reach';
 
 export type CallType = 'audio' | 'video';
 export const callTypeOf = (value: unknown): CallType => (value === 'video' ? 'video' : 'audio');
-type Stamp = { conversationId: unknown; otherId: string; senderId: string; callType: CallType; duration: number };
+/** `answered` comes from the stored call, so a call hung up within its first second still shows as a call, not a missed one. */
+type Stamp = { conversationId: unknown; otherId: string; senderId: string; callType: CallType; duration: number; answered: boolean };
 
 export async function findConversation(prisma: PrismaService, id: unknown, user: JwtPayload, otherId: string) {
   if (!isId(id)) return null;
@@ -25,11 +26,11 @@ export const messagePreview = (content: string) => (content.startsWith(STAMP_STA
  * conversation isn't theirs. The caller is always the author, even when declined.
  */
 export async function writeCallStamp(prisma: PrismaService, user: JwtPayload, stamp: Stamp) {
-  const { otherId, senderId, callType, duration } = stamp;
+  const { otherId, senderId, callType, duration, answered } = stamp;
   const conversation = await findConversation(prisma, stamp.conversationId, user, otherId);
   if (!conversation) return null;
 
-  const status = duration > 0 ? 'ended' : 'missed';
+  const status = answered ? 'ended' : 'missed';
   const message = await prisma.directMessage.create({
     data: {
       conversationId: conversation.id,

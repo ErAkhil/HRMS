@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { updateGoalProgress } from "@/lib/actions/performance";
 import type { SerializedGoal } from "@/lib/actions/performance";
+import { runAction } from "@/lib/run-action";
 
 interface GoalsListProps {
   goals: readonly SerializedGoal[];
@@ -146,8 +147,8 @@ export function GoalsList({ goals, setToast }: Readonly<GoalsListProps>) {
     const clamped = Math.min(100, Math.max(0, editValue));
     setEditingId(null);
     startTransition(async () => {
-      const result = await updateGoalProgress(goalId, clamped);
-      if (!result.ok) { setToast(result.error); return; }
+      const result = await runAction(() => updateGoalProgress(goalId, clamped));
+      if (!result.ok) { setToast(result.message); return; }
       setToast("Goal progress updated!");
       router.refresh();
     });

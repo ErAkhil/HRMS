@@ -17,13 +17,23 @@ import type { IdleDay } from "@/lib/actions/idle";
 import { IdleTodayCard } from "./IdleTodayCard";
 
 interface Props {
-  records: AttendanceRecord[];
-  myDay: MyAttendanceDay;
-  stats: AttendanceStats;
-  heatmap: { day: number; pct: number }[];
+  /** null when that part couldn't be loaded. */
+  records: AttendanceRecord[] | null;
+  myDay: MyAttendanceDay | null;
+  stats: AttendanceStats | null;
+  heatmap: { day: number; pct: number }[] | null;
   month: number;
   year: number;
   idle?: IdleDay | null;
+}
+
+function LoadFailed({ what }: Readonly<{ what: string }>) {
+  return (
+    <div className="card card-p" role="alert">
+      <p className="text-body-medium text-rose-600 dark:text-rose-400">Couldn&apos;t load {what}</p>
+      <p className="text-muted mt-1">Check your connection, then refresh the page.</p>
+    </div>
+  );
 }
 
 export function AttendancePageClient({ records, myDay, stats, heatmap, month, year, idle }: Readonly<Props>) {
@@ -60,19 +70,19 @@ export function AttendancePageClient({ records, myDay, stats, heatmap, month, ye
         </div>
       )}
 
-      <AttendanceKpiCards stats={stats} />
+      {stats ? <AttendanceKpiCards stats={stats} /> : <LoadFailed what="today's figures" />}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="lg:col-span-8">
-          <AttendanceTable records={records} myStatus={myDay?.record ?? null} />
+          {records ? <AttendanceTable records={records} myStatus={myDay?.record ?? null} /> : <LoadFailed what="today's attendance" />}
         </div>
         <div className="lg:col-span-4">
-          <LiveStatusPanel stats={stats} />
+          {stats && <LiveStatusPanel stats={stats} />}
           {idle && <IdleTodayCard idle={idle} />}
         </div>
       </div>
 
-      <AttendanceHeatmap heatmap={heatmap} month={month} year={year} />
+      {heatmap ? <AttendanceHeatmap heatmap={heatmap} month={month} year={year} /> : <LoadFailed what="the monthly heatmap" />}
 
       <Toast message={toast} />
     </div>

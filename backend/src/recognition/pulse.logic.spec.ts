@@ -1,4 +1,4 @@
-import { closesAtProblem, enoughResponses, enps, fullDistribution, isValidScore, participationRate, roundAverage } from './pulse.logic';
+import { ANONYMITY_THRESHOLD, closesAtProblem, enoughResponses, enps, fullDistribution, isValidScore, participationRate, roundAverage, shownAnswers, summarize } from './pulse.logic';
 
 describe('enps', () => {
   it('is % promoters minus % detractors, rounded', () => {
@@ -56,5 +56,33 @@ describe('helpers', () => {
   it('rounds the average to one decimal', () => {
     expect(roundAverage(3.666)).toBe(3.7);
     expect(roundAverage(null)).toBeNull();
+  });
+});
+
+describe('shownAnswers', () => {
+  it.each([
+    [2, true, 0], [4, true, 0], [5, true, 5], [9, true, 5], [10, true, 10],
+    [2, false, 0], [3, false, 3], [6, false, 5], [7, false, 5], [8, false, 8], [10, false, 10],
+  ])('%i answers, open %s: shows %i', (count, open, shown) => {
+    expect(shownAnswers(count, open)).toBe(shown);
+  });
+
+  it('never lets two views differ by fewer than 3 answers', () => {
+    for (let total = 0; total <= 40; total++) {
+      const views = new Set<number>();
+      for (let n = 0; n <= total; n++) views.add(shownAnswers(n, true));
+      views.add(shownAnswers(total, false));
+      const sorted = [...views].filter((v) => v >= ANONYMITY_THRESHOLD).sort((a, b) => a - b);
+      sorted.forEach((v, i) => expect(v - (sorted[i - 1] ?? 0)).toBeGreaterThanOrEqual(ANONYMITY_THRESHOLD));
+    }
+  });
+});
+
+describe('summarize', () => {
+  it('counts, averages and sorts comments by text', () => {
+    const result = summarize('RATING', [{ score: 5, comment: 'b' }, { score: 3, comment: null }, { score: 4, comment: 'a' }]);
+    expect(result.average).toBe(4);
+    expect(result.comments).toEqual(['a', 'b']);
+    expect(result.distribution).toEqual([{ score: 1, count: 0 }, { score: 2, count: 0 }, { score: 3, count: 1 }, { score: 4, count: 1 }, { score: 5, count: 1 }]);
   });
 });

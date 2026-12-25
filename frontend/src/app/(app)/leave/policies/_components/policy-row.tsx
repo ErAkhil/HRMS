@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { runAction } from "@/lib/run-action";
 import { updateLeavePolicy, type LeavePolicy } from "@/lib/actions/leave-settings";
 
 const NUM = "h-8 w-20 rounded-lg border border-gray-3 bg-transparent px-2 text-sm outline-none focus:border-primary-600 disabled:opacity-50 dark:border-dark-3 dark:text-white";
@@ -20,7 +21,8 @@ export function PolicyRow({ policy, advanced, onSaved }: Readonly<Props>) {
     setSaving(true);
     setError(null);
     const { leaveType, label: _label, ...fields } = draft;
-    const result = await updateLeavePolicy(leaveType, advanced ? fields : { ...fields, accrual: policy.accrual, prorate: policy.prorate, carryForwardMax: policy.carryForwardMax });
+    const outcome = await runAction(() => updateLeavePolicy(leaveType, advanced ? fields : { ...fields, accrual: policy.accrual, prorate: policy.prorate, carryForwardMax: policy.carryForwardMax }));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setSaving(false);
     if (result.ok) onSaved(`${policy.label} saved`);
     else setError(result.error);

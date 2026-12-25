@@ -7,6 +7,8 @@ import { TaskRow } from "./task-row";
 import { TasksFilterBar, type FilterTab, type PriorityFilter } from "./tasks-filter-bar";
 import { updateTaskStatus, deleteTask } from "@/lib/actions/tasks";
 import type { SerializedTask } from "@/lib/actions/tasks";
+import { confirmDelete } from "./new-task-modal";
+import { runAction } from "@/lib/run-action";
 
 interface MyTasksViewProps {
   tasks: SerializedTask[];
@@ -70,21 +72,23 @@ export function MyTasksView({ tasks: dbTasks, setToast }: MyTasksViewProps) {
       return next;
     });
     startTransition(async () => {
-      const result = await updateTaskStatus(id, isNowDone ? "DONE" : "TODO");
+      const result = await runAction(() => updateTaskStatus(id, isNowDone ? "DONE" : "TODO"));
       if (result.ok) { router.refresh(); return; }
       setOptimisticDone((prev) => {
         const next = new Set(prev);
         isNowDone ? next.delete(id) : next.add(id);
         return next;
       });
-      setToast(result.error);
+      setToast(result.message);
     });
   }
 
   function handleDelete(id: string) {
+    const task = dbTasks.find((t) => t.id === id);
+    if (!task || !confirmDelete(task.title)) return;
     startTransition(async () => {
-      const result = await deleteTask(id);
-      if (!result.ok) { setToast(result.error); return; }
+      const result = await runAction(() => deleteTask(id));
+      if (!result.ok) { setToast(result.message); return; }
       setToast("Task deleted.");
       router.refresh();
     });

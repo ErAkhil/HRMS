@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ModalDialog } from "@/components/ui/modal-dialog";
 import { completeReview } from "@/lib/actions/performance";
+import { runAction } from "@/lib/run-action";
 
 export type ReviewToScore = {
   id: string;
@@ -29,11 +30,11 @@ export function ScoreReviewModal({ review, onClose, onScored }: Readonly<Props>)
     const fd = new FormData(e.currentTarget);
     setError(null);
     startTransition(async () => {
-      const result = await completeReview(review.id, {
+      const result = await runAction(() => completeReview(review.id, {
         score: Number(fd.get("score")),
         comments: String(fd.get("comments") ?? ""),
-      });
-      if (!result.ok) { setError(result.error); return; }
+      }));
+      if (!result.ok) { setError(result.message); return; }
       onScored(`Review completed for ${review.revieweeName}`);
       onClose();
       router.refresh();

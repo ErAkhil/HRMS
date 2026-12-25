@@ -57,6 +57,14 @@ describe('DashboardService', () => {
     }
   });
 
+  it('counts late arrivals and other check-ins as present, and leaves leavers out of pending leave', async () => {
+    const { prisma, service } = setup();
+    await service.getManagerData(as('MANAGER'));
+    const present = prisma.employee.count.mock.calls[1][0].where as { attendance: { some: { OR: { status?: { in: string[] } }[] } } };
+    expect(present.attendance.some.OR).toEqual([{ checkIn: { not: null } }, { status: { in: ['PRESENT', 'LATE', 'HALF_DAY', 'REMOTE', 'ON_DUTY'] } }]);
+    expect((prisma.leaveRequest.count.mock.calls[0][0].where as { AND: unknown[] }).AND).toContainEqual({ employee: { isActive: true } });
+  });
+
   it('counts the whole team, not only the people listed', async () => {
     const { service } = setup();
     expect(await service.getManagerData(as('MANAGER'))).toMatchObject({ teamSize: 60, presentCount: 60, attendancePct: 100 });

@@ -52,6 +52,12 @@ const o1 = PEOPLE.filter((p) => p.orgId === 'o1');
 const o1Avg = Math.round((o1.reduce((s, p) => s + (p.score ?? 0), 0) / o1.length) * 10) / 10;
 
 describe('PerformanceService.getAnalytics', () => {
+  it('counts only people who are still active', async () => {
+    const { service, reviewFindMany } = setup();
+    await service.getAnalytics(as('HR_ADMIN', 'hr'));
+    expect(reviewFindMany.mock.calls[0][0].where).toMatchObject({ reviewee: { orgId: 'o1', isActive: true } });
+  });
+
   it('shows HR every name in their own company and nobody from another', async () => {
     const { service } = setup();
     const res = await service.getAnalytics(as('HR_ADMIN', 'hr'));

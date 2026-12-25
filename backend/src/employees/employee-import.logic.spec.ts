@@ -30,6 +30,8 @@ describe('checkImport rows', () => {
     [{ role: 'boss' }, /Role must be/],
     [{ joinDate: '2026-02-30' }, /Join date/],
     [{ joinDate: '23/12/2026' }, /Join date/],
+    [{ joinDate: '1800-01-01' }, /Join date cannot be before 1950/],
+    [{ joinDate: '2999-01-01' }, /Join date cannot be later/],
     [{ annualSalary: '-5' }, /Annual salary/],
     [{ annualSalary: 'lots' }, /Annual salary/],
   ])('refuses %j', (extra, message) => {

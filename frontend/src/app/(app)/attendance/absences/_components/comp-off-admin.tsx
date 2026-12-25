@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { getCompOffs, setCompOffRevoked, type CompOffCredit, type ScheduleEmployee } from "@/lib/actions/attendance-setup";
+import { runAction, LOAD_FAILED } from "@/lib/run-action";
 import { formatLeaveDate } from "@/lib/leave-format";
 
 type Props = { employees: ScheduleEmployee[]; selfId: string | null; onMessage: (message: string) => void };
@@ -16,19 +17,19 @@ export function CompOffAdmin({ employees, selfId, onMessage }: Readonly<Props>) 
     setEmployeeId(id);
     if (!id) return setCredits(null);
     startTransition(async () => {
-      try {
-        setCredits(await getCompOffs(id));
-      } catch (err) {
-        onMessage(err instanceof Error ? err.message : "Could not load comp-offs");
-      }
+      const loaded = await runAction(() => getCompOffs(id), LOAD_FAILED);
+      if (loaded.ok) setCredits(loaded.data);
+      else onMessage(loaded.message);
     });
   }
 
   function toggle(c: CompOffCredit) {
     startTransition(async () => {
-      const result = await setCompOffRevoked(c.id, !c.revoked);
-      onMessage(result.ok ? (c.revoked ? "Comp-off restored" : "Comp-off revoked") : result.error);
-      if (result.ok) setCredits(await getCompOffs(employeeId));
+      const outcome = await runAction(() => setCompOffRevoked(c.id, !c.revoked));
+      onMessage(outcome.ok ? (c.revoked ? "Comp-off restored" : "Comp-off revoked") : outcome.message);
+      if (!outcome.ok) return;
+      const loaded = await runAction(() => getCompOffs(employeeId), LOAD_FAILED);
+      if (loaded.ok) setCredits(loaded.data);
     });
   }
 

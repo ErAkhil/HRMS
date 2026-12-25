@@ -4,6 +4,7 @@ import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { OrgUser } from "@/lib/actions/admin";
 import { revokeInvitation, sendInvitations, type UserInvitation } from "@/lib/actions/invitations";
+import { runAction } from "@/lib/run-action";
 
 const SKIPPED: Record<string, string> = {
   signed_in: "already signed in, so they use their own password",
@@ -27,8 +28,9 @@ export function InviteCell({ user, invitation, onNotice }: Readonly<Props>) {
 
   function send() {
     startTransition(async () => {
-      const result = await sendInvitations([user.id]);
-      if (!result.ok) { onNotice(result.error); return; }
+      const outcome = await runAction(() => sendInvitations([user.id]));
+      if (!outcome.ok) { onNotice(outcome.message); return; }
+      const result = outcome.data;
       const skipped = result.skipped[0];
       if (result.failed) {
         onNotice(`The invitation to ${user.email} could not be emailed. Please try again later.`);
@@ -43,8 +45,8 @@ export function InviteCell({ user, invitation, onNotice }: Readonly<Props>) {
   function cancel() {
     if (!invitation) return;
     startTransition(async () => {
-      const result = await revokeInvitation(invitation.invitationId);
-      onNotice(result.ok ? "Invitation cancelled. The emailed link no longer works." : result.error);
+      const result = await runAction(() => revokeInvitation(invitation.invitationId));
+      onNotice(result.ok ? "Invitation cancelled. The emailed link no longer works." : result.message);
       if (result.ok) router.refresh();
     });
   }

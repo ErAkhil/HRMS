@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Patch, Param, Body, Query, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { DmService } from './dm.service';
+import { DmCallsService } from './dm-calls.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { MinPlan, PlanGuard } from '../plan/plan.guard';
@@ -16,7 +17,8 @@ import type { JwtPayload } from '../auth/types/jwt-payload.type';
 @MinPlan('PRO_MAX')
 export class DmController {
   private readonly dm: DmService;
-  constructor(dm: DmService) { this.dm = dm; }
+  private readonly calls: DmCallsService;
+  constructor(dm: DmService, calls: DmCallsService) { this.dm = dm; this.calls = calls; }
 
   @Get('users')
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
@@ -60,18 +62,18 @@ export class DmController {
     @Body() data: InitiateDmCallDto,
     @CurrentUser() user: JwtPayload,
   ) {
-    return this.dm.initiateCall(data.conversationId, data.callType, user);
+    return this.calls.initiateCall(data.conversationId, data.callType, user);
   }
 
   @Post('calls/:callId/accept')
   @Throttle({ default: { ttl: 60_000, limit: 20 } })
   acceptCall(@Param('callId') callId: string, @CurrentUser() user: JwtPayload) {
-    return this.dm.acceptCall(callId, user);
+    return this.calls.acceptCall(callId, user);
   }
 
   @Post('calls/:callId/end')
   @Throttle({ default: { ttl: 60_000, limit: 20 } })
   endCall(@Param('callId') callId: string, @CurrentUser() user: JwtPayload) {
-    return this.dm.endCall(callId, user);
+    return this.calls.endCall(callId, user);
   }
 }

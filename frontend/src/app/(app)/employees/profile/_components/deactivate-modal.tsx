@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { deactivateEmployee, type EmployeeProfile } from "@/lib/actions/employees";
 import { PersonPicker, type PickedPerson } from "../../_components/person-picker";
+import { runAction } from "@/lib/run-action";
 
 interface Props {
   employee: EmployeeProfile;
@@ -30,8 +31,8 @@ export function DeactivateModal({ employee, onClose }: Readonly<Props>) {
     }
     startTransition(async () => {
       const reassignTo = reports === 0 ? undefined : unassigned ? null : manager?.id;
-      const result = await deactivateEmployee(employee.id, reassignTo);
-      if (!result.ok) { setError(result.error); return; }
+      const result = await runAction(() => deactivateEmployee(employee.id, reassignTo));
+      if (!result.ok) { setError(result.message); return; }
       router.push("/employees");
       router.refresh();
     });

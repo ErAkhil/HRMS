@@ -6,6 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { toggleWorkflow, createWorkflow } from "@/lib/actions/admin";
 import type { Workflow } from "@/lib/actions/admin";
+import { runAction } from "@/lib/run-action";
 
 function formatDate(iso: string | null) {
   if (!iso) return "Never run";
@@ -132,25 +133,19 @@ export function WorkflowsClient({ workflows }: Readonly<{ workflows: Workflow[] 
   const [form, setForm] = useState({ name: "", description: "", trigger: "" });
 
   async function handleToggle(id: string) {
-    try {
-      await toggleWorkflow(id);
-      router.refresh();
-    } catch {
-      setToast("Failed to toggle workflow.");
-    }
+    const result = await runAction(() => toggleWorkflow(id));
+    if (!result.ok) { setToast(result.message); return; }
+    router.refresh();
   }
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    try {
-      await createWorkflow({ name: form.name, description: form.description, trigger: form.trigger });
-      setShowModal(false);
-      setForm({ name: "", description: "", trigger: "" });
-      setToast("Workflow created!");
-      router.refresh();
-    } catch {
-      setToast("Failed to create workflow.");
-    }
+    const result = await runAction(() => createWorkflow({ name: form.name, description: form.description, trigger: form.trigger }));
+    if (!result.ok) { setToast(result.message); return; }
+    setShowModal(false);
+    setForm({ name: "", description: "", trigger: "" });
+    setToast("Workflow created!");
+    router.refresh();
   }
 
   return (

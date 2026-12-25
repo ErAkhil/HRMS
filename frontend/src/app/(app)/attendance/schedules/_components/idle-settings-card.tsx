@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { updateIdleSettings, type IdleConfig, type IdleEmployee } from "@/lib/actions/idle";
 import { FIELD, LABEL } from "./field";
+import { runAction } from "@/lib/run-action";
 import { IdleExemptAssign } from "./idle-exempt-assign";
 
 type Props = { config: IdleConfig; employees: IdleEmployee[]; onDone: (message: string) => void };
@@ -19,7 +20,8 @@ export function IdleSettingsCard({ config, employees, onDone }: Readonly<Props>)
     e.preventDefault();
     setSaving(true);
     setError(null);
-    const result = await updateIdleSettings({ idleMinutes: enabled ? idleMinutes : 0, idleAlertMinutes: alertMinutes });
+    const outcome = await runAction(() => updateIdleSettings({ idleMinutes: enabled ? idleMinutes : 0, idleAlertMinutes: alertMinutes }));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setSaving(false);
     if (result.ok) onDone(enabled ? "Idle tracking saved" : "Idle tracking turned off");
     else setError(result.error);

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { getMyWeek, saveWeek, submitWeek, type TimesheetOptions, type TimesheetRowInput, type TimesheetWeek } from "@/lib/actions/timesheets";
+import { SAVE_FAILED } from "@/lib/run-action";
 import { GridRowEditor, type EditRow } from "./grid-row";
 import { addDays, formatMinutes, groupEntries, parseHours, type GridRow } from "./hours";
 import { ReadOnlyRows, WeekTable } from "./week-table";
@@ -77,7 +78,7 @@ export function WeekClient({ week, options, canApprove }: Readonly<Props>) {
         router.refresh();
       }
     } catch {
-      setToast("Something went wrong. Please try again.");
+      setToast(SAVE_FAILED);
     } finally {
       setBusy(false);
     }

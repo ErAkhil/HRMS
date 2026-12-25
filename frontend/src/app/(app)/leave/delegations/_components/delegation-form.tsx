@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { createDelegation, type ApproverPerson } from "@/lib/actions/approval-routing";
+import { runAction } from "@/lib/run-action";
 import { FIELD, LABEL } from "@/app/(app)/attendance/schedules/_components/field";
 
 type Props = { people: ApproverPerson[]; me: string; isAdmin: boolean; onDone: (message: string) => void };
@@ -24,13 +25,14 @@ export function DelegationForm({ people, me, isAdmin, onDone }: Readonly<Props>)
   async function handleSave() {
     setSaving(true);
     setError(null);
-    const result = await createDelegation({
+    const outcome = await runAction(() => createDelegation({
       ...(isAdmin && fromUserId !== me ? { fromUserId } : {}),
       toUserId,
       startDate,
       endDate,
       note: note || undefined,
-    });
+    }));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setSaving(false);
     if (!result.ok) {
       setError(result.error);

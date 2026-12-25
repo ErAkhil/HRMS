@@ -3,13 +3,14 @@ import type { AuditService } from '../audit/audit.service';
 import type { SessionStateService } from '../auth/session-state.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { InvitationsService } from '../invitations/invitations.service';
+import type { SeatLimitService } from '../plan/seat-limit.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import { OrgAdminService, splitName } from './org-admin.service';
 
 jest.mock('../common/utils/password-hash', () => ({ hash: jest.fn().mockResolvedValue('hashed') }));
 
 type Admin = { id: string; role: string; lastLoginAt: Date | null };
-type Existing = { id: string; orgId: string; employee: { id: string } | null } | null;
+type Existing = { id: string; orgId: string; lastLoginAt?: Date | null; employee: { id: string; isActive?: boolean } | null } | null;
 
 const BOSS = { sub: 'me', orgId: 'o1', role: 'SUPER_ADMIN' } as JwtPayload;
 const admin = (id: string, over: Partial<Admin> = {}): Admin => ({ id, role: 'HR_ADMIN', lastLoginAt: null, ...over });
@@ -36,17 +37,31 @@ function setup({ admins = [], existing = null, found = true, retired }: { admins
   };
   const invitations = { inviteAdmins: jest.fn().mockResolvedValue({ sent: 1, failed: 0, skipped: [] }) };
   const audit = { log: jest.fn() };
+  const seats = { assertCanAdd: jest.fn().mockResolvedValue({}) };
   const sessions = { invalidate: jest.fn() };
   const service = new OrgAdminService(
     prisma as unknown as PrismaService, audit as unknown as AuditService, sessions as unknown as SessionStateService,
     invitations as unknown as InvitationsService,
+    seats as unknown as SeatLimitService,
   );
   const assign = (email = 'New@Apex.com') => service.assign('o2', { name: 'Asha Rao', email }, BOSS, 'ip');
   const resend = () => service.resendInvitation('o2', BOSS, 'ip');
-  return { assign, resend, tx, audit, sessions, invitations };
+  return { assign, resend, tx, audit, sessions, invitations, seats };
 }
 
 describe('OrgAdminService.assign', () => {
+  it('invites someone promoted who never signed in, so they have a way in', async () => {
+    const { assign, invitations } = setup({ existing: { id: 'u9', orgId: 'o2', lastLoginAt: null, employee: { id: 'e9', isActive: false } } });
+    expect(await assign()).toEqual({ created: false, tempPassword: null, invited: true, replaced: 0 });
+    expect(invitations.inviteAdmins).toHaveBeenCalledWith('o2', ['u9'], BOSS);
+  });
+
+  it('says so when that invitation could not be emailed', async () => {
+    const { assign, invitations } = setup({ existing: { id: 'u9', orgId: 'o2', lastLoginAt: null, employee: { id: 'e9' } } });
+    invitations.inviteAdmins.mockResolvedValueOnce({ sent: 0, failed: 1, skipped: [] });
+    expect(await assign()).toMatchObject({ created: false, invited: false });
+  });
+
   it('is refused while an active admin of the company has signed in', async () => {
     const { assign, tx } = setup({ admins: [admin('a1', { lastLoginAt: new Date() }), admin('a2')] });
     await expect(assign()).rejects.toBeInstanceOf(ConflictException);
@@ -94,11 +109,31 @@ describe('OrgAdminService.assign', () => {
   });
 
   it('promotes and reactivates someone already in the company, without touching the password', async () => {
-    const { assign, tx, sessions } = setup({ existing: { id: 'u9', orgId: 'o2', employee: { id: 'e9' } } });
-    expect(await assign()).toEqual({ created: false, tempPassword: null, replaced: 0 });
+    const { assign, tx, sessions, invitations } = setup({ existing: { id: 'u9', orgId: 'o2', lastLoginAt: new Date(), employee: { id: 'e9' } } });
+    expect(await assign()).toEqual({ created: false, tempPassword: null, invited: null, replaced: 0 });
+    expect(invitations.inviteAdmins).not.toHaveBeenCalled();
     expect(tx.user.update).toHaveBeenCalledWith({ where: { id: 'u9' }, data: { role: 'HR_ADMIN', isActive: true } });
     expect(tx.employee.update).toHaveBeenCalledWith({ where: { id: 'e9' }, data: { isActive: true, exitReason: null, endDate: null } });
     expect(sessions.invalidate).toHaveBeenCalledWith('u9');
+  });
+
+  it('checks seats inside the transaction before bringing back an inactive person or adding a new one', async () => {
+    const back = setup({ existing: { id: 'u9', orgId: 'o2', employee: { id: 'e9', isActive: false } } });
+    await back.assign();
+    expect(back.seats.assertCanAdd).toHaveBeenCalledWith('o2', 1, back.tx);
+    const fresh = setup();
+    await fresh.assign();
+    expect(fresh.seats.assertCanAdd).toHaveBeenCalledWith('o2', 1, fresh.tx);
+    const active = setup({ existing: { id: 'u9', orgId: 'o2', employee: { id: 'e9', isActive: true } } });
+    await active.assign();
+    expect(active.seats.assertCanAdd).not.toHaveBeenCalled();
+  });
+
+  it('reactivates nobody when the company is full', async () => {
+    const full = setup({ existing: { id: 'u9', orgId: 'o2', employee: { id: 'e9', isActive: false } } });
+    full.seats.assertCanAdd.mockRejectedValue(new ConflictException('Seat limit reached'));
+    await expect(full.assign()).rejects.toBeInstanceOf(ConflictException);
+    expect(full.tx.user.update).not.toHaveBeenCalled();
   });
 
   it('never takes over an account of another company or the owner address', async () => {

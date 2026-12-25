@@ -6,6 +6,8 @@ import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { createProject } from "@/lib/actions/tasks";
 import type { SerializedProject } from "@/lib/actions/tasks";
+import { ProjectActions } from "./project-actions";
+import { runAction } from "@/lib/run-action";
 
 const STATUS_STYLES: Record<string, string> = {
   ACTIVE: "rounded-full bg-primary-50 px-2.5 py-0.5 text-xs font-medium text-primary-600 dark:bg-primary-900/20 dark:text-primary-300",
@@ -51,13 +53,13 @@ export function ProjectsPageClient({ projects }: Readonly<Props>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     startTransition(async () => {
-      const result = await createProject({
+      const result = await runAction(() => createProject({
         name: fd.get("name") as string,
         description: (fd.get("description") as string) || undefined,
         startDate: (fd.get("startDate") as string) || undefined,
         dueDate: (fd.get("dueDate") as string) || undefined,
-      });
-      if (!result.ok) { setToast(result.error); return; }
+      }));
+      if (!result.ok) { setToast(result.message); return; }
       setShowModal(false);
       setToast("Project created successfully!");
       router.refresh();
@@ -122,6 +124,7 @@ export function ProjectsPageClient({ projects }: Readonly<Props>) {
                   </div>
                   <span className="text-muted text-xs">{project.doneTasks}/{project.totalTasks} tasks</span>
                 </div>
+                <ProjectActions project={project} onMessage={setToast} />
               </div>
             </div>
           ))}

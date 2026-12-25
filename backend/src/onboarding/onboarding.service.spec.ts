@@ -1,8 +1,5 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { manageableEmployees } from '../attendance/attendance-scope';
-import { OWNER_ACCOUNT } from '../auth/owner-account';
-import type { AuditService } from '../audit/audit.service';
-import type { SessionStateService } from '../auth/session-state.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { PrismaService } from '../prisma/prisma.service';
 import { OnboardingService } from './onboarding.service';
@@ -26,7 +23,7 @@ function setup(found: { id: string } | null, stored: unknown = []) {
   };
   const record = { findFirst: jest.fn().mockResolvedValue(found), findMany: jest.fn() };
   const prisma = { onboardingRecord: record, employee, $transaction: (run: (t: typeof tx) => unknown) => run(tx) };
-  const service = new OnboardingService(prisma as unknown as PrismaService, {} as SessionStateService, {} as AuditService);
+  const service = new OnboardingService(prisma as unknown as PrismaService);
   return { service, record, employee, tx, calls };
 }
 
@@ -99,99 +96,10 @@ describe('OnboardingService.getRecords', () => {
   });
 });
 
-describe('OnboardingService.deactivateExpiredExits', () => {
-  type Row = { id: string; userId: string; orgId?: string; firstName?: string; lastName?: string; managerId?: string | null };
-  function setupExits(due: { id: string }[], allowed: Row[], reportsOf: Record<string, { id: string; firstName: string; lastName: string }[]> = {}) {
-    const rows = allowed.map((r) => ({ orgId: 'o1', firstName: r.id, lastName: 'L', managerId: null, ...r }));
-    const employee = {
-      findMany: jest.fn(({ where }: { where: { managerId?: string } }): Promise<unknown[]> =>
-        Promise.resolve(where.managerId ? reportsOf[where.managerId] ?? [] : [])),
-      findFirst: jest.fn(({ where }: { where: { id: string; orgId: string } }) => {
-        const p = rows.find((r) => r.id === where.id) ?? (where.id === 'boss' && where.orgId === 'o1' ? { id: 'boss', firstName: 'Big', lastName: 'Boss', isActive: true, managerId: null } : null);
-        return Promise.resolve(p && { isActive: true, ...p });
-      }),
-      updateMany: jest.fn(),
-    };
-    employee.findMany.mockResolvedValueOnce(due).mockResolvedValueOnce(rows);
-    const user = { updateMany: jest.fn() };
-    const invalidate = jest.fn();
-    const audit = { log: jest.fn() };
-    const department = { updateMany: jest.fn() };
-    const prisma = { employee, user, department, $executeRaw: jest.fn(), $transaction: jest.fn() };
-    prisma.$transaction.mockImplementation((work: (tx: typeof prisma) => Promise<unknown>) => work(prisma));
-    const service = new OnboardingService(prisma as unknown as PrismaService, { invalidate } as unknown as SessionStateService, audit as unknown as AuditService);
-    return { service, employee, user, invalidate, audit, prisma };
-  }
-  const movedTo = (employee: ReturnType<typeof setupExits>['employee']) =>
-    (employee.updateMany.mock.calls as [{ where: { id: { in: string[] } }; data: { managerId?: string | null; isActive?: boolean } }][])
-      .filter(([a]) => 'managerId' in a.data).map(([a]) => [a.where.id.in, a.data.managerId]);
-  const notOwner = expect.objectContaining({ NOT: { user: OWNER_ACCOUNT } }) as object;
-
-  it('leaves the platform owner out when it looks for exits and again when it deactivates', async () => {
-    const { service, employee, user, invalidate, prisma } = setupExits([{ id: 'e1' }, { id: 'owner' }], [{ id: 'e1', userId: 'u1' }]);
-    await expect(service.deactivateExpiredExits()).resolves.toBe(1);
-    expect(employee.findMany).toHaveBeenNthCalledWith(1, expect.objectContaining({ where: notOwner }));
-    expect(employee.findMany).toHaveBeenNthCalledWith(2, expect.objectContaining({ where: notOwner }));
-    expect(employee.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['e1'] } }, data: { isActive: false } });
-    expect(user.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['u1'] } }, data: { isActive: false, tokenVersion: { increment: 1 } } });
-    expect(prisma.department.updateMany).toHaveBeenCalledWith({ where: { orgId: 'o1', headId: { in: ['e1'] } }, data: { headId: null } });
-    expect(invalidate).toHaveBeenCalledWith('u1');
-  });
-
-  it('changes nothing when nobody is due', async () => {
-    const { service, employee } = setupExits([], []);
-    await expect(service.deactivateExpiredExits()).resolves.toBe(0);
-    expect(employee.updateMany).not.toHaveBeenCalled();
-  });
-
-  it('moves the reports of someone leaving to their own manager, in the same transaction, logged as the scheduled job', async () => {
-    const { service, employee, audit, prisma } = setupExits([{ id: 'm1' }], [{ id: 'm1', userId: 'u1', managerId: 'boss' }], {
-      m1: [{ id: 'r1', firstName: 'R', lastName: 'One' }],
-    });
-    await expect(service.deactivateExpiredExits()).resolves.toBe(1);
-    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-    expect(movedTo(employee)).toEqual([[['r1'], 'boss']]);
-    expect(employee.updateMany).toHaveBeenLastCalledWith({ where: { id: { in: ['m1'] } }, data: { isActive: false } });
-    expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ sub: 'system', orgId: 'o1' }), expect.objectContaining({
-      action: 'employee.manager_changed', details: 'Automatically, because m1 L left. Reports to Big Boss: R One',
-    }));
-  });
-
-  it('leaves the reports without a manager when their manager\'s manager leaves the same night', async () => {
-    const { service, employee } = setupExits([{ id: 'm1' }, { id: 'boss' }], [{ id: 'm1', userId: 'u1', managerId: 'boss' }, { id: 'boss', userId: 'u2' }], {
-      m1: [{ id: 'r1', firstName: 'R', lastName: 'One' }],
-    });
-    await expect(service.deactivateExpiredExits()).resolves.toBe(2);
-    expect(movedTo(employee)).toEqual([[['r1'], null]]);
-  });
-
-  it('leaves them without a manager when the leaver had none', async () => {
-    const { service, employee } = setupExits([{ id: 'm1' }], [{ id: 'm1', userId: 'u1' }], { m1: [{ id: 'r1', firstName: 'R', lastName: 'One' }] });
-    await service.deactivateExpiredExits();
-    expect(movedTo(employee)).toEqual([[['r1'], null]]);
-  });
-});
-
-describe('OnboardingService.initiateOffboarding', () => {
-  function setupExit() {
-    const employee = { findFirst: jest.fn().mockResolvedValue({ id: 'e2', exitReason: null, startDate: new Date('2026-12-10') }), update: jest.fn() };
-    const prisma = { employee, exitChecklist: { deleteMany: jest.fn() }, $transaction: jest.fn() };
-    return { service: new OnboardingService(prisma as unknown as PrismaService, {} as SessionStateService, {} as AuditService), employee };
-  }
-
-  it('refuses a last day before the day they joined', async () => {
-    const { service, employee } = setupExit();
-    await expect(service.initiateOffboarding({ employeeId: 'e2', lastWorkingDay: '2026-12-09' }, as('HR_ADMIN'))).rejects.toThrow('before the day they joined');
-    expect(employee.update).not.toHaveBeenCalled();
-    await service.initiateOffboarding({ employeeId: 'e2', lastWorkingDay: '2099-01-01' }, as('HR_ADMIN'));
-    expect(employee.update).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe('OnboardingService.getStats', () => {
   it('leaves people who left out of the open checklists', async () => {
     const count = jest.fn().mockResolvedValue(0);
-    const service = new OnboardingService({ onboardingRecord: { count } } as unknown as PrismaService, {} as SessionStateService, {} as AuditService);
+    const service = new OnboardingService({ onboardingRecord: { count } } as unknown as PrismaService);
     await service.getStats(as('HR_ADMIN'));
     const wheres = (count.mock.calls as [{ where: { employee: object } }][]).map(([a]) => a.where.employee);
     expect(wheres).toEqual([{ orgId: 'o1', isActive: true }, { orgId: 'o1' }, { orgId: 'o1', isActive: true }]);

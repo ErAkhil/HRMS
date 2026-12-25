@@ -19,7 +19,8 @@ type Channel = {
   lastMessageAt: Date | string | null;
 };
 
-type Stats = { channelCount: number; messagesToday: number; meetingsToday: number };
+/** `messagesToday` is null when it couldn't be loaded. */
+type Stats = { channelCount: number; messagesToday: number | null; meetingsToday: number };
 
 function formatTime(date: Date | string | null) {
   if (!date) return "";
@@ -97,7 +98,7 @@ export function CollaborationPageClient({ channels, stats }: Readonly<{ channels
         </div>
         <div className={card}>
           <p className="text-sm font-medium text-dark-5 dark:text-dark-6">Messages Today</p>
-          <p className="mt-2 text-3xl font-bold text-dark dark:text-white">{stats.messagesToday}</p>
+          <p className="mt-2 text-3xl font-bold text-dark dark:text-white">{stats.messagesToday ?? "–"}</p>
           <p className="mt-1 text-xs text-dark-5 dark:text-dark-6">across all channels</p>
         </div>
         <div className={card}>

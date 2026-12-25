@@ -3,6 +3,8 @@ import type { HalfDayPeriod, LeaveType, Prisma } from '@prisma/client';
 import { eachDay, todayIn, toDate, toKey, weekday } from './leave-dates';
 import { isRemote } from './leave-policy.defaults';
 import { TIME_OFF } from './leave-scope';
+import { LEAVE_CANCELLED, NO_SHOW } from '../attendance/absence-notes';
+import { employmentWindow, firstSettledDay, withinWindow } from '../attendance/settle-window.logic';
 
 type Leave = {
   orgId: string; employeeId: string; leaveType: LeaveType; startDate: Date; endDate: Date; halfDay: boolean; halfDayPeriod: HalfDayPeriod | null;
@@ -35,6 +37,21 @@ export class LeaveAttendanceService {
     return [...eachDay(toKey(leave.startDate), toKey(leave.endDate))]
       .filter((d) => workDays.includes(weekday(d)) && !off.has(d))
       .map(toDate);
+  }
+
+  /**
+   * Days an absence may be written for this person: after the company existed and within their employment.
+   * Leave can be older than either (imported staff, old data), and those days were never working days for them.
+   */
+  private async absenceWindow(db: Prisma.TransactionClient, leave: Leave) {
+    const [org, employee] = await Promise.all([
+      db.organization.findUnique({ where: { id: leave.orgId }, select: { timezone: true, createdAt: true, attendanceLastRun: true } }),
+      db.employee.findUnique({ where: { id: leave.employeeId }, select: { startDate: true, endDate: true, createdAt: true } }),
+    ]);
+    if (!org || !employee) return null;
+    const w = employmentWindow(employee, org.timezone);
+    const companyFirst = firstSettledDay(org.createdAt, org.timezone);
+    return { org, allows: (day: string) => day >= companyFirst && withinWindow(day, w) };
   }
 
   /** Whether the other half of this half-day leave is approved leave too, so together they cover the day. */
@@ -70,16 +87,21 @@ export class LeaveAttendanceService {
     if (isRemote(leave.leaveType)) return;
     // With the other half still pending, the day may have been held blank for the pair.
     if (leave.halfDay && !(await this.otherHalfApproved(db, leave))) return this.releaseHeldDays(db, leave);
-    const org = await db.organization.findUnique({ where: { id: leave.orgId }, select: { timezone: true } });
-    const today = toDate(todayIn(org?.timezone ?? 'Asia/Kolkata'));
+    const window = await this.absenceWindow(db, leave);
+    const today = toDate(todayIn(window?.org.timezone ?? 'Asia/Kolkata'));
     const unworked = { employeeId: leave.employeeId, status: 'ON_LEAVE' as const, checkIn: null, checkOut: null };
-    await db.attendanceRecord.deleteMany({
-      where: { ...unworked, date: { gte: today > leave.startDate ? today : leave.startDate, lte: leave.endDate } },
-    });
-    await db.attendanceRecord.updateMany({
+    const past = await db.attendanceRecord.findMany({
       where: { ...unworked, date: { gte: leave.startDate, lte: leave.endDate, lt: today } },
-      data: { status: 'ABSENT', notes: 'Leave cancelled' },
+      select: { date: true },
     });
+    const absent = past.map((r) => r.date).filter((d) => window?.allows(toKey(d)));
+    const notWorkingDays = past.map((r) => r.date).filter((d) => !window?.allows(toKey(d)));
+    await db.attendanceRecord.deleteMany({
+      where: { ...unworked, OR: [{ date: { gte: today > leave.startDate ? today : leave.startDate, lte: leave.endDate } }, { date: { in: notWorkingDays } }] },
+    });
+    if (absent.length) {
+      await db.attendanceRecord.updateMany({ where: { ...unworked, date: { in: absent } }, data: { status: 'ABSENT', notes: LEAVE_CANCELLED } });
+    }
   }
 
   /**
@@ -88,13 +110,13 @@ export class LeaveAttendanceService {
    */
   async releaseHeldDays(db: Prisma.TransactionClient, leave: Leave) {
     if (isRemote(leave.leaveType)) return;
-    const org = await db.organization.findUnique({ where: { id: leave.orgId }, select: { attendanceLastRun: true } });
-    if (!org?.attendanceLastRun) return;
-    const settled = org.attendanceLastRun;
-    const dates = (await this.workingDates(db, leave)).filter((d) => d <= settled);
+    const window = await this.absenceWindow(db, leave);
+    const settled = window?.org.attendanceLastRun;
+    if (!window || !settled) return;
+    const dates = (await this.workingDates(db, leave)).filter((d) => d <= settled && window.allows(toKey(d)));
     if (!dates.length) return;
     await db.attendanceRecord.createMany({
-      data: dates.map((date) => ({ employeeId: leave.employeeId, date, status: 'ABSENT' as const })),
+      data: dates.map((date) => ({ employeeId: leave.employeeId, date, status: 'ABSENT' as const, notes: NO_SHOW })),
       skipDuplicates: true,
     });
   }

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { saveWorkSchedule, type ScheduleInput, type WorkSchedule } from "@/lib/actions/attendance-setup";
+import { runAction } from "@/lib/run-action";
 import { FIELD, LABEL } from "./field";
 
 type Props = { initial?: WorkSchedule; onDone: (message: string) => void; onCancel?: () => void };
@@ -19,7 +20,8 @@ export function ScheduleForm({ initial, onDone, onCancel }: Readonly<Props>) {
     e.preventDefault();
     setSaving(true);
     setError(null);
-    const result = await saveWorkSchedule(form, initial?.id);
+    const outcome = await runAction(() => saveWorkSchedule(form, initial?.id));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setSaving(false);
     if (!result.ok) {
       setError(result.error);

@@ -30,12 +30,12 @@ export class HrDashboardService {
     ] = await Promise.all([
       this.prisma.attendanceRecord.groupBy({
         by: ['status'],
-        where: { employee: { orgId: user.orgId }, date: today },
+        where: { employee: { orgId: user.orgId, isActive: true }, date: today },
         _count: true,
       }),
       this.prisma.employee.count({ where: { orgId: user.orgId, isActive: true } }),
-      this.prisma.leaveRequest.count({ where: { employee: { orgId: user.orgId }, status: 'PENDING' } }),
-      this.prisma.performanceReview.count({ where: { reviewee: { orgId: user.orgId }, status: 'PENDING' } }),
+      this.prisma.leaveRequest.count({ where: { employee: { orgId: user.orgId, isActive: true }, status: 'PENDING' } }),
+      this.prisma.performanceReview.count({ where: { reviewee: { orgId: user.orgId, isActive: true }, status: 'PENDING' } }),
       this.prisma.jobPosting.count({ where: { orgId: user.orgId, isActive: true } }),
       this.prisma.jobPosting.findMany({
         where: { orgId: user.orgId, isActive: true },
@@ -65,7 +65,7 @@ export class HrDashboardService {
         take: 6,
       }),
       this.prisma.leaveRequest.findMany({
-        where: { employee: { orgId: user.orgId }, status: 'PENDING' },
+        where: { employee: { orgId: user.orgId, isActive: true }, status: 'PENDING' },
         include: { employee: { select: { firstName: true, lastName: true } } },
         orderBy: { createdAt: 'asc' },
         take: 5,

@@ -10,6 +10,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { ChainForm } from "./chain-form";
 import { ChainAssign } from "./chain-assign";
+import { runAction } from "@/lib/run-action";
 import { stepLabel } from "./chain-labels";
 
 type Props = { chains: ApprovalChain[]; approvers: ApproverPerson[]; employees: ChainEmployee[] };
@@ -27,9 +28,11 @@ export function ChainsClient({ chains, approvers, employees }: Readonly<Props>) 
   }
 
   async function handleDelete(c: ApprovalChain) {
-    if (!window.confirm(`Delete ${c.name}? Its employees will follow the default chain.`)) return;
+    const fallback = c.isDefault ? "their manager or HR" : "the default chain";
+    if (!window.confirm(`Delete ${c.name}? Its employees will follow ${fallback}.`)) return;
     setBusy(c.id);
-    const result = await deleteApprovalChain(c.id);
+    const outcome = await runAction(() => deleteApprovalChain(c.id));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setBusy(null);
     if (result.ok) done("Chain deleted");
     else setToast(result.error);
@@ -37,7 +40,8 @@ export function ChainsClient({ chains, approvers, employees }: Readonly<Props>) 
 
   async function makeDefault(c: ApprovalChain) {
     setBusy(c.id);
-    const result = await saveApprovalChain({ name: c.name, isDefault: true, steps: c.steps }, c.id);
+    const outcome = await runAction(() => saveApprovalChain({ name: c.name, isDefault: true, steps: c.steps }, c.id));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setBusy(null);
     if (result.ok) done(`${c.name} is now the default`);
     else setToast(result.error);
@@ -62,9 +66,9 @@ export function ChainsClient({ chains, approvers, employees }: Readonly<Props>) 
         <h2 id="chains-title" className="section-title mb-1">Chains</h2>
         <ul className="text-muted mb-4 list-disc space-y-0.5 pl-5 text-sm">
           <li>Each level must approve before the next one sees the request. Any rejection ends it.</li>
-          <li>A level nobody can fill (for example, no manager) is skipped. If the same person appears again later, that level approves automatically.</li>
-          <li>The first chain becomes the default. Without any chain, the employee&apos;s manager or HR decides.</li>
-          <li>HR and super admins can always decide the current level.</li>
+          <li>A level nobody can fill (for example, no manager) is skipped. One person never decides two levels of a request; a later level approves automatically only when nobody else could decide it.</li>
+          <li>A chain applies only to the people assigned to it, unless you make it the default. Without a default, the employee&apos;s manager or HR decides.</li>
+          <li>HR and super admins can decide manager and role levels. A level that names a person is decided by that person or their stand-in; HR steps in only if that person has left or lost their approver role.</li>
         </ul>
         {editing === "new" && <div className="mb-4"><ChainForm approvers={approvers} onDone={done} onCancel={() => setEditing(null)} /></div>}
         {chains.length === 0 && editing !== "new" ? (
@@ -92,7 +96,7 @@ export function ChainsClient({ chains, approvers, employees }: Readonly<Props>) 
                     <div className="flex gap-2">
                       {!c.isDefault && <button type="button" disabled={busy === c.id} onClick={() => makeDefault(c)} className="btn-secondary">Make default</button>}
                       <button type="button" onClick={() => setEditing(c.id)} className="btn-secondary">Edit</button>
-                      {!c.isDefault && <button type="button" disabled={busy === c.id} onClick={() => handleDelete(c)} className="btn-danger">Delete</button>}
+                      <button type="button" disabled={busy === c.id} onClick={() => handleDelete(c)} className="btn-danger">Delete</button>
                     </div>
                   </div>
                 )}

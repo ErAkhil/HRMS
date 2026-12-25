@@ -1,8 +1,9 @@
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import type { EventsGateway } from '../events/events.gateway';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import { DmService } from './dm.service';
+import { DmCallsService } from './dm-calls.service';
 
 const user = { sub: 'me', orgId: 'o1', email: 'me@x.com', employeeId: null } as JwtPayload;
 const mine = { orgId: 'o1', OR: [{ user1Id: 'me' }, { user2Id: 'me' }] };
@@ -12,14 +13,15 @@ const query = (mock: jest.Mock, call = 0) => (mock.mock.calls as [Query][])[call
 
 function setup() {
   const prisma = {
-    employee: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null), findUnique: jest.fn().mockResolvedValue(null) },
+    employee: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null), findUnique: jest.fn().mockResolvedValue(null), count: jest.fn().mockResolvedValue(1) },
     directConversation: { findFirst: jest.fn().mockResolvedValue(null), createMany: jest.fn().mockResolvedValue({ count: 0 }), findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'new' }) },
-    directMessage: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
-    videoCall: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() },
-    callParticipant: { upsert: jest.fn() },
+    directMessage: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]), create: jest.fn().mockResolvedValue({ id: 'm1', createdAt: new Date(0) }) },
+    videoCall: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    callParticipant: { upsert: jest.fn(), updateMany: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
   };
   const events = { emitToUser: jest.fn() };
-  return { prisma, events, service: new DmService(prisma as unknown as PrismaService, events as unknown as EventsGateway) };
+  const deps = [prisma as unknown as PrismaService, events as unknown as EventsGateway] as const;
+  return { prisma, events, service: new DmService(...deps), calls: new DmCallsService(...deps) };
 }
 
 describe('starting a chat', () => {
@@ -66,12 +68,45 @@ describe('older direct messages', () => {
 
 describe('direct calls', () => {
   it('cannot be accepted or ended by someone outside the conversation', async () => {
-    const { prisma, events, service } = setup();
-    await expect(service.acceptCall('call1', user)).rejects.toBeInstanceOf(NotFoundException);
-    await expect(service.endCall('call1', user)).rejects.toBeInstanceOf(NotFoundException);
+    const { prisma, events, calls } = setup();
+    await expect(calls.acceptCall('call1', user)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(calls.endCall('call1', user)).rejects.toBeInstanceOf(NotFoundException);
     for (const call of [0, 1]) expect(query(prisma.videoCall.findFirst, call).where).toEqual({ id: 'call1', orgId: 'o1', conversation: mine });
-    expect(prisma.videoCall.update).not.toHaveBeenCalled();
+    expect(prisma.videoCall.updateMany).not.toHaveBeenCalled();
     expect(events.emitToUser).not.toHaveBeenCalled();
+  });
+
+  it('is accepted only while ringing, and never by the caller', async () => {
+    const { prisma, calls } = setup();
+    prisma.videoCall.findFirst.mockResolvedValue({ id: 'call1', initiatorId: 'u2' });
+    await calls.acceptCall('call1', user);
+    const wheres = (prisma.videoCall.updateMany.mock.calls as [Query][]).map(([q]) => q.where);
+    expect(wheres.slice(0, 2).every((w) => JSON.stringify(w).startsWith('{"AND":[{"id":"call1"}'))).toBe(true);
+    expect(wheres[2]).toEqual({ id: 'call1', status: { in: ['INITIATED', 'RINGING'] } });
+    prisma.videoCall.updateMany.mockResolvedValue({ count: 0 });
+    await expect(calls.acceptCall('call1', user)).rejects.toBeInstanceOf(ConflictException);
+    prisma.videoCall.findFirst.mockResolvedValue({ id: 'call1', initiatorId: 'me' });
+    await expect(calls.acceptCall('call1', user)).rejects.toThrow('your own call');
+  });
+
+  it('is ended once: an ended call keeps its length and tells nobody', async () => {
+    const { prisma, events, calls } = setup();
+    prisma.videoCall.findFirst.mockResolvedValueOnce({ id: 'call1', initiatorId: 'u2' }).mockResolvedValueOnce(null);
+    await expect(calls.endCall('call1', user)).resolves.toEqual({ ok: true });
+    // Only the stale-call sweep of this one call ran; the call itself was not ended again.
+    for (const [q] of prisma.videoCall.updateMany.mock.calls as [Query][]) expect(q.where).toHaveProperty('AND');
+    expect(events.emitToUser).not.toHaveBeenCalled();
+  });
+});
+
+describe('messages to someone who left', () => {
+  it('are refused, while the chat itself still opens', async () => {
+    const { prisma, service } = setup();
+    prisma.directConversation.findFirst.mockResolvedValue({ id: 'dm1', user1Id: 'me', user2Id: 'u2' });
+    prisma.employee.count.mockResolvedValue(0);
+    await expect(service.sendMessage('dm1', 'hi', user)).rejects.toThrow('no longer active');
+    expect(query(prisma.employee.count).where).toEqual({ userId: 'u2', orgId: 'o1', isActive: true, user: { isActive: true } });
+    expect(prisma.directMessage.create).not.toHaveBeenCalled();
   });
 });
 

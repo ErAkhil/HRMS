@@ -133,20 +133,30 @@ const createWorkflowSchema = z.object({
   trigger: z.string().min(2),
 });
 
-export async function createWorkflow(data: z.infer<typeof createWorkflowSchema>) {
+export async function createWorkflow(data: z.infer<typeof createWorkflowSchema>): Promise<ActionResult> {
   await requireRole("SUPER_ADMIN", "HR_ADMIN");
 
   const parsed = createWorkflowSchema.safeParse(data);
-  if (!parsed.success) throw new Error("Invalid data");
+  if (!parsed.success) return { ok: false, error: "Give the workflow a name and a trigger." };
 
-  await api.post<unknown>("/admin/workflows", parsed.data);
+  try {
+    await api.post<unknown>("/admin/workflows", parsed.data);
+  } catch (err) {
+    return failure(err, "Could not create the workflow");
+  }
   revalidatePath("/admin/workflows");
+  return { ok: true };
 }
 
-export async function toggleWorkflow(workflowId: string) {
+export async function toggleWorkflow(workflowId: string): Promise<ActionResult> {
   await requireRole("SUPER_ADMIN", "HR_ADMIN");
-  await api.patch<unknown>(`/admin/workflows/${workflowId}/toggle`);
+  try {
+    await api.patch<unknown>(`/admin/workflows/${encodeURIComponent(workflowId)}/toggle`);
+  } catch (err) {
+    return failure(err, "Could not switch the workflow");
+  }
   revalidatePath("/admin/workflows");
+  return { ok: true };
 }
 
 export async function getSecuritySettings(): Promise<SecuritySettings> {

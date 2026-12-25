@@ -1,5 +1,6 @@
 import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { PlanService } from '../plan/plan.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { Plan } from '@prisma/client';
 
@@ -19,14 +20,15 @@ const MESSAGE_LIMITS: Record<Plan, number> = {
 
 @Injectable()
 export class AiConversationsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private plans: PlanService) {}
 
-  private getLimit(plan: Plan): number {
-    return CONVERSATION_LIMITS[plan] ?? 0;
+  /** From the company's stored plan, not the token's, which is out of date after a plan change. */
+  private async limitFor(user: JwtPayload): Promise<number> {
+    return CONVERSATION_LIMITS[await this.plans.planOf(user.orgId)] ?? 0;
   }
 
   async listConversations(user: JwtPayload) {
-    const limit = this.getLimit(user.plan);
+    const limit = await this.limitFor(user);
     if (limit === 0) {
       throw new ForbiddenException('Chat history requires PRO plan or higher');
     }
@@ -45,7 +47,7 @@ export class AiConversationsService {
   }
 
   async getConversation(id: string, user: JwtPayload) {
-    const limit = this.getLimit(user.plan);
+    const limit = await this.limitFor(user);
     if (limit === 0) {
       throw new ForbiddenException('Chat history requires PRO plan or higher');
     }
@@ -65,31 +67,27 @@ export class AiConversationsService {
   }
 
   async createConversation(user: JwtPayload, title: string) {
-    const limit = this.getLimit(user.plan);
+    const limit = await this.limitFor(user);
     if (limit === 0) {
       throw new ForbiddenException('Chat history requires PRO plan or higher');
     }
 
-    if (limit !== Infinity) {
-      const count = await this.prisma.aiConversation.count({
-        where: { userId: user.sub, orgId: user.orgId },
-      });
-      if (count >= limit) {
-        // Delete the oldest to stay within limit
-        const oldest = await this.prisma.aiConversation.findFirst({
-          where: { userId: user.sub, orgId: user.orgId },
-          orderBy: { updatedAt: 'asc' },
-          select: { id: true },
-        });
-        if (oldest) {
-          await this.prisma.aiConversation.delete({ where: { id: oldest.id } });
+    const own = { userId: user.sub, orgId: user.orgId };
+    // One new chat at a time per person, so parallel requests can't each see room for one more.
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'ai-conversations:' + user.sub}))`;
+      if (limit !== Infinity) {
+        const excess = (await tx.aiConversation.count({ where: own })) - limit + 1;
+        if (excess > 0) {
+          // The oldest go, so the new one fits within the limit.
+          const oldest = await tx.aiConversation.findMany({ where: own, orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], take: excess, select: { id: true } });
+          await tx.aiConversation.deleteMany({ where: { ...own, id: { in: oldest.map((c) => c.id) } } });
         }
       }
-    }
-
-    return this.prisma.aiConversation.create({
-      data: { userId: user.sub, orgId: user.orgId, title },
-      select: { id: true, title: true, createdAt: true, updatedAt: true },
+      return tx.aiConversation.create({
+        data: { ...own, title },
+        select: { id: true, title: true, createdAt: true, updatedAt: true },
+      });
     });
   }
 
@@ -98,7 +96,7 @@ export class AiConversationsService {
     user: JwtPayload,
     messages: Array<{ role: string; content: string }>,
   ) {
-    const limit = this.getLimit(user.plan);
+    const limit = await this.limitFor(user);
     if (limit === 0) {
       throw new ForbiddenException('Chat history requires PRO plan or higher');
     }
@@ -131,11 +129,12 @@ export class AiConversationsService {
     await this.prisma.aiConversation.delete({ where: { id } });
   }
 
-  getPlanInfo(user: JwtPayload) {
-    const limit = this.getLimit(user.plan);
-    const msgLimit = MESSAGE_LIMITS[user.plan] ?? 30;
+  async getPlanInfo(user: JwtPayload) {
+    const plan = await this.plans.planOf(user.orgId);
+    const limit = CONVERSATION_LIMITS[plan] ?? 0;
+    const msgLimit = MESSAGE_LIMITS[plan] ?? 30;
     return {
-      plan: user.plan,
+      plan,
       historyEnabled: limit > 0,
       maxConversations: limit === Infinity ? null : limit,
       maxMessagesPerThread: msgLimit,

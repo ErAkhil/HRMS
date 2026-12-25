@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { assignApprovalChain, type ApprovalChain, type ChainEmployee } from "@/lib/actions/approval-routing";
+import { runAction } from "@/lib/run-action";
 import { FIELD, LABEL } from "@/app/(app)/attendance/schedules/_components/field";
 
 type Props = { chains: ApprovalChain[]; employees: ChainEmployee[]; onDone: (message: string) => void };
@@ -13,7 +14,7 @@ export function ChainAssign({ chains, employees, onDone }: Readonly<Props>) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nameOf = useMemo(() => new Map(chains.map((c) => [c.id, c.name])), [chains]);
-  const defaultName = chains.find((c) => c.isDefault)?.name ?? "Default";
+  const defaultName = chains.find((c) => c.isDefault)?.name ?? "Manager or HR";
 
   const shown = employees.filter((e) => `${e.firstName} ${e.lastName} ${e.department?.name ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()));
   const toggle = (id: string) => setPicked((p) => {
@@ -26,7 +27,8 @@ export function ChainAssign({ chains, employees, onDone }: Readonly<Props>) {
   async function handleAssign() {
     setSaving(true);
     setError(null);
-    const result = await assignApprovalChain(target === "" ? null : target, [...picked]);
+    const outcome = await runAction(() => assignApprovalChain(target === "" ? null : target, [...picked]));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setSaving(false);
     if (!result.ok) {
       setError(result.error);

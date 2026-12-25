@@ -1,5 +1,6 @@
 import { getLearningData, getOrgLearningStats } from "@/lib/actions/learning";
 import { LearningPageClient } from "./_components/learning-page-client";
+import { orElse } from "@/lib/or-else";
 
 export const metadata = { title: "Learning & Development" };
 
@@ -38,5 +39,16 @@ export default async function LearningPage() {
       }))}
       stats={stats}
     />
+  );
+}
+
+function LoadFailed() {
+  return (
+    <div className="page-container">
+      <h1 className="page-title">Learning & Development</h1>
+      <div role="alert" className="card card-p border border-rose-200 bg-rose-50 text-sm text-rose-700 dark:border-rose-900/40 dark:bg-rose-900/20 dark:text-rose-300">
+        Couldn&apos;t load your courses and learning stats. Please refresh the page in a moment.
+      </div>
+    </div>
   );
 }

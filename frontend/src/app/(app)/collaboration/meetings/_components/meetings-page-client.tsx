@@ -12,6 +12,7 @@ import type { MeetingEmployee, MeetingPage, MeetingTab, SerializedMeeting } from
 import { LiveBanner } from "./live-banner";
 import { MeetingTabs } from "./meeting-tabs";
 import { meetingListHref } from "./meeting-list-href";
+import { webLink } from "./web-link";
 
 function formatScheduledAt(iso: string) {
   const d = new Date(iso);
@@ -55,8 +56,9 @@ export function MeetingsPageClient({ data, when, live, employees, openSchedule }
   const { toast, setToast } = useToast();
 
   function join(meeting: SerializedMeeting, missing: string) {
-    if (meeting.meetingUrl) window.open(meeting.meetingUrl, "_blank", "noopener,noreferrer");
-    else setToast(missing);
+    const url = webLink(meeting.meetingUrl);
+    if (url) window.open(url, "_blank", "noopener,noreferrer");
+    else setToast(meeting.meetingUrl ? "This meeting link is not a web address, so it was not opened" : missing);
   }
 
   return (

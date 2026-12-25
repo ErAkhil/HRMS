@@ -10,3 +10,8 @@ export function ownConversations(user: Pick<JwtPayload, 'sub' | 'orgId'>): Prism
 export function conversationBetween(orgId: string, a: string, b: string): Prisma.DirectConversationWhereInput {
   return { orgId, OR: [{ user1Id: a, user2Id: b }, { user1Id: b, user2Id: a }] };
 }
+
+/** Someone who can still receive messages: an active employee with an active account in this company. */
+export function activeColleague(orgId: string, userId: string): Prisma.EmployeeWhereInput {
+  return { userId, orgId, isActive: true, user: { isActive: true } };
+}

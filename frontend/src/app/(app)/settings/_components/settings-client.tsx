@@ -5,23 +5,18 @@ import { useState, useTransition } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { NotificationSettings } from "@/components/settings/notification-settings";
-import {
-  updateUserPreferences,
-  type EmailDigestFrequency,
-  type UserPreferences,
-} from "@/lib/actions/account";
+import { updateUserPreferences, type UserPreferences } from "@/lib/actions/account";
 import type { UserRole } from "@/types/domain";
+import { runAction } from "@/lib/run-action";
 
-const DIGEST_OPTIONS: { value: EmailDigestFrequency; label: string; desc: string }[] = [
-  { value: "daily", label: "Daily Digest", desc: "Summary of all activities each morning" },
-  { value: "weekly", label: "Weekly Digest", desc: "Weekly summary every Monday" },
-  { value: "none", label: "No Digest", desc: "Only critical notifications via email" },
-];
-
-const PRIVACY_OPTIONS: { key: keyof UserPreferences["privacy"]; label: string }[] = [
-  { key: "showOnlineStatus", label: "Allow colleagues to see my online status" },
-  { key: "showInDirectory", label: "Show my profile in company directory" },
-  { key: "allowHrAnalytics", label: "Allow HR to access my performance data" },
+// No email digest is sent and the app shows no online status, so neither is offered; the stored emailDigest and
+// showOnlineStatus keys stay harmless. HR always sees performance reviews, so there is no toggle for that either.
+const PRIVACY_OPTIONS: { key: keyof UserPreferences["privacy"]; label: string; hint?: string }[] = [
+  {
+    key: "showInDirectory",
+    label: "Show my profile in company directory",
+    hint: "When off, colleagues won't find you in the directory, search or org chart. HR and your manager still see you.",
+  },
 ];
 
 interface Props {
@@ -42,13 +37,13 @@ export function SettingsClient({ initialPreferences, userRole }: Readonly<Props>
     const previous = prefs;
     setPrefs(nextPrefs);
     startTransition(async () => {
-      const res = await updateUserPreferences(patch);
+      const res = await runAction(() => updateUserPreferences(patch));
       if (res.ok) {
-        setPrefs(res.preferences);
+        setPrefs(res.data.preferences);
         setToast(successMsg);
       } else {
         setPrefs(previous);
-        setToast(res.error);
+        setToast(res.message);
       }
     });
   }
@@ -63,10 +58,6 @@ export function SettingsClient({ initialPreferences, userRole }: Readonly<Props>
       { notifications: { [key]: checked } },
       "Notification preference saved",
     );
-  }
-
-  function handleDigestChange(emailDigest: EmailDigestFrequency) {
-    savePatch({ ...prefs, emailDigest }, { emailDigest }, "Email digest preference saved");
   }
 
   function handlePrivacyToggle(key: keyof UserPreferences["privacy"], checked: boolean) {
@@ -94,36 +85,10 @@ export function SettingsClient({ initialPreferences, userRole }: Readonly<Props>
         </div>
 
         <div className="rounded-lg border border-gray-3 bg-white p-6 dark:border-dark-3 dark:bg-dark-2">
-          <h2 className="mb-4 text-lg font-semibold text-dark dark:text-white">Email Digest</h2>
-          <div className="space-y-3">
-            {DIGEST_OPTIONS.map((opt) => (
-              <label
-                key={opt.value}
-                htmlFor={`digest-${opt.value}`}
-                className="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-3 p-3 dark:border-dark-3"
-              >
-                <input
-                  id={`digest-${opt.value}`}
-                  type="radio"
-                  name="digest"
-                  value={opt.value}
-                  disabled={isPending}
-                  checked={prefs.emailDigest === opt.value}
-                  onChange={() => handleDigestChange(opt.value)}
-                  className="rounded"
-                />
-                <span className="text-sm font-medium text-dark dark:text-white">{opt.label}</span>
-                <span className="text-xs text-dark-5 dark:text-dark-6">{opt.desc}</span>
-              </label>
-            ))}
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-gray-3 bg-white p-6 dark:border-dark-3 dark:bg-dark-2">
           <h2 className="mb-4 text-lg font-semibold text-dark dark:text-white">Privacy</h2>
           <div className="space-y-3">
             {PRIVACY_OPTIONS.map((opt) => (
-              <label key={opt.key} className="flex cursor-pointer items-center gap-3">
+              <label key={opt.key} className="flex cursor-pointer items-start gap-3">
                 <input
                   type="checkbox"
                   className="rounded"
@@ -131,7 +96,10 @@ export function SettingsClient({ initialPreferences, userRole }: Readonly<Props>
                   checked={prefs.privacy[opt.key]}
                   onChange={(e) => handlePrivacyToggle(opt.key, e.target.checked)}
                 />
-                <span className="text-sm text-dark dark:text-white">{opt.label}</span>
+                <span className="text-sm text-dark dark:text-white">
+                  {opt.label}
+                  {opt.hint && <span className="mt-0.5 block text-xs text-dark-5 dark:text-dark-6">{opt.hint}</span>}
+                </span>
               </label>
             ))}
           </div>

@@ -6,6 +6,7 @@ import { MailService } from '../mail/mail.service';
 import { validatePasswordStrength } from '../common/utils/password-validator';
 import { AuthService } from './auth.service';
 import { SessionStateService } from './session-state.service';
+import { closeOpenLinks } from './open-links';
 
 const RESET_TTL_MS = 60 * 60 * 1000;
 const MAX_RESETS_PER_HOUR = 3;
@@ -117,16 +118,17 @@ export class PasswordService {
     await this.notifyChanged(record.user.orgId, record.user.email);
   }
 
+  /** A new password also closes every reset link and invitation still open, so none can overwrite it. */
   private async setPassword(userId: string, password: string) {
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        passwordHash: await hash(password, 12),
-        passwordChangedAt: new Date(),
-        mustChangePassword: false,
-        tokenVersion: { increment: 1 },
-      },
-    });
+    const now = new Date();
+    const passwordHash = await hash(password, 12);
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { passwordHash, passwordChangedAt: now, mustChangePassword: false, tokenVersion: { increment: 1 } },
+      }),
+      ...closeOpenLinks(this.prisma, userId, now),
+    ]);
     this.sessions.invalidate(userId);
   }
 

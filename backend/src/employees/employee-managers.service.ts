@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { OWNER_PROTECTED, isOwnerAccount } from '../auth/owner-account';
 import { checkManager, fullName } from './manager-check';
+import { managerAssignRefusal } from './employee-edit.logic';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { AssignManagerDto } from './dto/assign-manager.dto';
 
@@ -24,6 +25,8 @@ export class EmployeeManagersService {
       // Someone from another company reads as missing, so the answer doesn't reveal that they exist.
       if (people.length !== ids.length) throw new NotFoundException('Employee not found');
       if (people.some((p) => isOwnerAccount(p.user) && p.id !== user.employeeId)) throw new ForbiddenException(OWNER_PROTECTED);
+      const refusal = managerAssignRefusal(people.map((p) => ({ id: p.id, role: p.user.role })), user);
+      if (refusal) throw new ForbiddenException(refusal);
       const manager = await checkManager(tx, user.orgId, ids, dto.managerId);
       await tx.employee.updateMany({ where: { id: { in: ids }, orgId: user.orgId }, data: { managerId: manager?.id ?? null } });
       return { people, manager };

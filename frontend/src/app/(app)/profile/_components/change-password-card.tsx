@@ -6,6 +6,7 @@ import { changePassword, signOutOtherDevices } from "@/lib/actions/account";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { NewPasswordFields, PASSWORD_INPUT, isAcceptablePassword } from "@/components/auth/new-password-fields";
+import { runAction } from "@/lib/run-action";
 
 export function ChangePasswordCard() {
   const [current, setCurrent] = useState("");
@@ -24,10 +25,10 @@ export function ChangePasswordCard() {
     if (!canSubmit) return;
     setSaving(true);
     setError(null);
-    const result = await changePassword({ currentPassword: current, newPassword: next });
+    const result = await runAction(() => changePassword({ currentPassword: current, newPassword: next }));
     setSaving(false);
     if (!result.ok) {
-      setError(result.error);
+      setError(result.message);
       return;
     }
     setCurrent("");
@@ -40,10 +41,10 @@ export function ChangePasswordCard() {
 
   async function handleSignOutOthers() {
     setSigningOut(true);
-    const result = await signOutOtherDevices();
+    const result = await runAction(() => signOutOtherDevices());
     setSigningOut(false);
     if (result.ok) await update();
-    setToast(result.ok ? "Signed out of all other devices" : result.error);
+    setToast(result.ok ? "Signed out of all other devices" : result.message);
   }
 
   return (

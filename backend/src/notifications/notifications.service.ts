@@ -4,6 +4,7 @@ import { LeaveApprovalsService } from '../leave/leave-approvals.service';
 import { toDate, todayIn } from '../leave/leave-dates';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
+import { resolvePreferences } from '../auth/preferences.logic';
 
 export interface NotificationItem {
   id: string;
@@ -27,8 +28,13 @@ export class NotificationsService {
 
   async getNotifications(user: JwtPayload): Promise<NotificationItem[]> {
     const notifications: NotificationItem[] = [];
-    const { timezone } = await this.prisma.organization.findUniqueOrThrow({ where: { id: user.orgId }, select: { timezone: true } });
+    const [{ timezone }, me] = await Promise.all([
+      this.prisma.organization.findUniqueOrThrow({ where: { id: user.orgId }, select: { timezone: true } }),
+      this.prisma.user.findFirst({ where: { id: user.sub, orgId: user.orgId }, select: { preferences: true } }),
+    ]);
     const today = toDate(todayIn(timezone));
+    // The Settings toggles; anything never set counts as on. "Overdue tasks" keeps its old stored key.
+    const wants = resolvePreferences(me?.preferences).notifications;
 
     const isManager =
       user.role === 'SUPER_ADMIN' ||
@@ -37,7 +43,7 @@ export class NotificationsService {
 
     const [pendingLeaves, overdueTasks, pendingReviews, myLeaveUpdates] =
       await Promise.all([
-        isManager
+        isManager && wants.leaveApprovals
           ? this.prisma.leaveRequest.findMany({
               where: { employee: { orgId: user.orgId }, status: 'PENDING', ...(await this.waitingFor(user)) },
               include: { employee: { select: { firstName: true, lastName: true } } },
@@ -46,7 +52,7 @@ export class NotificationsService {
             })
           : Promise.resolve([]),
 
-        user.employeeId
+        user.employeeId && wants.taskAssignments
           ? this.prisma.task.findMany({
               where: {
                 orgId: user.orgId,
@@ -59,7 +65,7 @@ export class NotificationsService {
             })
           : Promise.resolve([]),
 
-        user.employeeId
+        user.employeeId && wants.performanceReviews
           ? this.prisma.performanceReview.findMany({
               where: {
                 revieweeId: user.employeeId,
@@ -70,7 +76,7 @@ export class NotificationsService {
             })
           : Promise.resolve([]),
 
-        user.employeeId
+        user.employeeId && wants.leaveApprovals
           ? this.prisma.leaveRequest.findMany({
               where: {
                 employeeId: user.employeeId,

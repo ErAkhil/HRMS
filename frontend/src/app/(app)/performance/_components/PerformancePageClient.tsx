@@ -15,6 +15,7 @@ import { AnalyticsTab } from "./tabs/analytics-tab";
 import { ScheduleReviewModal } from "./schedule-review-modal";
 import { SetGoalModal } from "./set-goal-modal";
 import type { OrgReview, SerializedGoal, SerializedReview, TeamPerformanceSummary } from "@/lib/actions/performance";
+import { runAction } from "@/lib/run-action";
 
 type Tab = "goals" | "reviews" | "team" | "analytics";
 
@@ -69,12 +70,12 @@ export function PerformancePageClient({ goals: initialGoals, reviews, reviewsToS
     const fd = new FormData(e.currentTarget);
     setFormError(null);
     startTransition(async () => {
-      const result = await createGoal({
+      const result = await runAction(() => createGoal({
         title: fd.get("title") as string,
         description: (fd.get("description") as string) || undefined,
         dueDate: (fd.get("dueDate") as string) || undefined,
-      });
-      if (!result.ok) { setFormError(result.error); return; }
+      }));
+      if (!result.ok) { setFormError(result.message); return; }
       setShowGoalModal(false);
       setToast("Goal created successfully!");
       router.refresh();
@@ -86,12 +87,12 @@ export function PerformancePageClient({ goals: initialGoals, reviews, reviewsToS
     const fd = new FormData(e.currentTarget);
     setFormError(null);
     startTransition(async () => {
-      const result = await scheduleReview({
+      const result = await runAction(() => scheduleReview({
         type: fd.get("type") as string,
         period: fd.get("period") as string,
         notes: (fd.get("notes") as string) || undefined,
-      });
-      if (!result.ok) { setFormError(result.error); return; }
+      }));
+      if (!result.ok) { setFormError(result.message); return; }
       setShowReviewModal(false);
       setToast("Review scheduled successfully!");
       router.refresh();

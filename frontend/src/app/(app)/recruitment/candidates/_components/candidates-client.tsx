@@ -12,6 +12,7 @@ import { AddCandidateModal } from "./add-candidate-modal";
 import { CandidateFiltersBar } from "./candidate-filters";
 import { candidateListHref } from "./candidate-list-href";
 import { CANDIDATE_STAGES, stageLabel } from "./stages";
+import { runAction } from "@/lib/run-action";
 
 const STAGE_BADGE: Record<CandidateStage, string> = {
   APPLIED:   "rounded-full bg-primary-50 px-2.5 py-0.5 text-xs font-medium text-primary-600 dark:bg-primary-900/20 dark:text-primary-300",
@@ -39,8 +40,8 @@ export function CandidatesClient({ data, filters, jobs, activeJob }: Readonly<Pr
 
   function handleStageChange(candidateId: string, newStage: CandidateStage) {
     startTransition(async () => {
-      const result = await updateCandidateStage(candidateId, newStage);
-      if (!result.ok) setToast(result.error);
+      const result = await runAction(() => updateCandidateStage(candidateId, newStage));
+      if (!result.ok) setToast(result.message);
       router.refresh();
     });
   }

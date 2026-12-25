@@ -11,7 +11,9 @@ import type { ListUsersDto } from './dto/list-users.dto';
 import type { UpdateRoleDto } from './dto/update-role.dto';
 import type { CreateWorkflowDto } from './dto/create-workflow.dto';
 import type { ToggleActiveDto } from './dto/toggle-active.dto';
-import { reassignReports, reassignmentAudit, type Departing, type Reassignment } from '../employees/reassign-reports';
+import { managerOnReturn, reassignReports, reassignmentAudit, type Departing, type Reassignment } from '../employees/reassign-reports';
+import { closeOpenRequests, closedRequestsDetails } from '../employees/close-open-requests';
+import { fullName } from '../employees/manager-check';
 import { clearDepartmentHeads } from '../employees/department-heads';
 import { lastDayOnDeactivation, reactivationClearsExit } from '../employees/leaving.logic';
 import { todayIn } from '../leave/leave-dates';
@@ -21,12 +23,6 @@ import type { SeatState } from '../plan/seat-limits.logic';
 
 type Leaver = Departing & { exitReason: string | null; endDate: Date | null };
 type ActiveChange = { moved: Reassignment | null; seats: SeatState | null; clearedExit: string };
-
-function startOfTomorrow() {
-  const d = new Date();
-  d.setHours(24, 0, 0, 0);
-  return d;
-}
 
 /** Every word must appear in the name or email, so "Asha Rao" finds the person although names are two columns. */
 function matchesWords(search = ''): Prisma.UserWhereInput[] {
@@ -164,7 +160,7 @@ export class AdminService {
       if (target.isActive === isActive) return null;
 
       const { employee } = target;
-      return isActive ? this.switchOn(tx, userId, employee, user.orgId) : this.switchOff(tx, userId, employee, user.orgId, dto.reassignTo);
+      return isActive ? this.switchOn(tx, userId, employee, user.orgId) : this.switchOff(tx, userId, employee, user, dto.reassignTo);
     });
     if (!change) return { isActive, reassigned: 0, newManagerId: null, seatWarning: null };
 
@@ -190,17 +186,22 @@ export class AdminService {
     const seats = employee ? await this.seats.assertCanAdd(orgId, 1, tx) : null;
     await tx.user.update({ where: { id: userId }, data: { isActive: true } });
     if (!employee) return { moved: null, seats, clearedExit: '' };
-    // The nightly exit job deactivates anyone whose last day is before that date, so an exit it would act
-    // on tonight has to be cleared. Exits scheduled for later still stand.
-    const cancelsExit = reactivationClearsExit(employee, startOfTomorrow());
+    // They are back, so any exit on record no longer applies; the nightly job would otherwise switch them off again.
+    const cancelsExit = reactivationClearsExit(employee);
     await tx.employee.update({ where: { id: employee.id }, data: { isActive: true, ...(cancelsExit && { exitReason: null, endDate: null }) } });
+    if (cancelsExit) await tx.exitChecklist.deleteMany({ where: { employeeId: employee.id } });
     const clearedExit = cancelsExit
-      ? `; cleared exit (last day ${employee.endDate?.toISOString().slice(0, 10)}, reason: ${employee.exitReason ?? 'none'})`
+      ? `; cleared exit (last day ${employee.endDate?.toISOString().slice(0, 10) ?? 'none'}, reason: ${employee.exitReason ?? 'none'})`
       : '';
-    return { moved: null, seats, clearedExit };
+    // A manager who left while they were away can't approve anything for them.
+    const back = await managerOnReturn(tx, orgId, employee);
+    const newManager = back ? `; reports to ${fullName(back.manager)} because their manager left` : '';
+    return { moved: null, seats, clearedExit: clearedExit + newManager };
   }
 
-  private async switchOff(tx: Prisma.TransactionClient, userId: string, employee: Leaver | null, orgId: string, reassignTo?: string | null): Promise<ActiveChange> {
+  private async switchOff(tx: Prisma.TransactionClient, userId: string, employee: Leaver | null, actor: JwtPayload, reassignTo?: string | null): Promise<ActiveChange> {
+    const orgId = actor.orgId;
+    const closed = employee ? await closeOpenRequests(tx, orgId, [employee.id], actor.sub) : { leave: 0, claims: 0 };
     const moved = employee ? await reassignReports(tx, orgId, employee, reassignTo) : null;
     // The new token version keeps sessions from before ended if they are switched back on.
     await tx.user.update({ where: { id: userId }, data: { isActive: false, tokenVersion: { increment: 1 } } });
@@ -209,7 +210,8 @@ export class AdminService {
       const { timezone } = await tx.organization.findUniqueOrThrow({ where: { id: orgId }, select: { timezone: true } });
       await tx.employee.update({ where: { id: employee.id }, data: { isActive: false, ...lastDayOnDeactivation(employee.endDate, todayIn(timezone)) } });
     }
-    return { moved, seats: null, clearedExit: '' };
+    const closedText = closedRequestsDetails(closed);
+    return { moved, seats: null, clearedExit: closedText ? `; ${closedText}` : '' };
   }
 
   getWorkflows(user: JwtPayload) {

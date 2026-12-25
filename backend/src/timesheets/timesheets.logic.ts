@@ -1,4 +1,4 @@
-import type { TimesheetStatus } from '@prisma/client';
+import type { ProjectStatus, TimesheetStatus } from '@prisma/client';
 import { addDays, isDayKey, toDate, weekday, type DayKey } from '../leave/leave-dates';
 
 export const MAX_DAY_MINUTES = 1440;
@@ -62,11 +62,16 @@ export function rowsToEntries(rows: readonly WeekRow[], days: readonly DayKey[])
   );
 }
 
+/** The days someone worked here: from their start date to their last day, when one is set. */
+export type Employment = { start: DayKey; end: DayKey | null };
+
 /** Why a set of entries can't be saved for this week, or null when it can. */
-export function weekEntriesProblem(entries: readonly EntryShape[], monday: DayKey, today: DayKey): string | null {
+export function weekEntriesProblem(entries: readonly EntryShape[], monday: DayKey, today: DayKey, employment?: Employment): string | null {
   for (const e of entries) {
     if (!isDayKey(e.date) || !inWeek(e.date, monday)) return `${e.date} is not in the week of ${monday}`;
     if (e.date > today) return `You can't log hours for ${e.date} yet`;
+    if (employment && e.date < employment.start) return `You started on ${employment.start}, so you can't log hours for ${e.date}`;
+    if (employment?.end && e.date > employment.end) return `Your last day was ${employment.end}, so you can't log hours for ${e.date}`;
     if (!Number.isInteger(e.minutes) || e.minutes < 1 || e.minutes > MAX_DAY_MINUTES) return 'Each entry must be between 1 minute and 24 hours';
   }
   const days = weekDays(monday);
@@ -87,3 +92,6 @@ export function splitBillable(groups: readonly MinuteSum[]) {
   }
   return { minutes, billableMinutes };
 }
+
+/** Projects that still take hours; a completed or cancelled one keeps only the hours already in a week. */
+export const OPEN_PROJECTS: readonly ProjectStatus[] = ['ACTIVE', 'ON_HOLD'];

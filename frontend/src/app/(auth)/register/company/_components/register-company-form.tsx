@@ -7,6 +7,7 @@ import { resendSignupCode, startSignup, verifySignup } from "@/lib/actions/regis
 import { DetailsStep, type SignupDetails } from "./details-step";
 import { CodeStep } from "./code-step";
 import { Steps } from "./form-bits";
+import { runAction } from "@/lib/run-action";
 
 const EMPTY: SignupDetails = { companyName: "", firstName: "", lastName: "", email: "", password: "" };
 
@@ -31,10 +32,10 @@ export function RegisterCompanyForm() {
     setError("");
     setNotice("");
     startTransition(async () => {
-      const res = await startSignup(details);
-      if (!res.ok) { setError(res.error); return; }
-      setToken(res.token);
-      setResendAt(Date.now() + res.resendAfterSeconds * 1000);
+      const res = await runAction(() => startSignup(details), "Couldn't send the code. Check your connection and try again.");
+      if (!res.ok) { setError(res.message); return; }
+      setToken(res.data.token);
+      setResendAt(Date.now() + res.data.resendAfterSeconds * 1000);
       setStep("code");
     });
   }
@@ -43,9 +44,9 @@ export function RegisterCompanyForm() {
     setError("");
     setNotice("");
     startResend(async () => {
-      const res = await resendSignupCode({ email: details.email, token });
-      if (!res.ok) { setError(res.error); return; }
-      setResendAt(Date.now() + res.resendAfterSeconds * 1000);
+      const res = await runAction(() => resendSignupCode({ email: details.email, token }), "Couldn't send the code. Check your connection and try again.");
+      if (!res.ok) { setError(res.message); return; }
+      setResendAt(Date.now() + res.data.resendAfterSeconds * 1000);
       setNotice("If a code can be sent, a new one is on its way. The old one no longer works.");
     });
   }
@@ -54,10 +55,11 @@ export function RegisterCompanyForm() {
     setError("");
     setNotice("");
     startTransition(async () => {
-      const res = await verifySignup({ email: details.email, token, code });
-      if (!res.ok) { setError(res.error); return; }
-      const signedIn = await signIn("credentials", { email: details.email, password: details.password, redirect: false });
-      if (signedIn?.error) {
+      const res = await runAction(() => verifySignup({ email: details.email, token, code }));
+      if (!res.ok) { setError(res.message); return; }
+      // The company exists now: if signing in fails (even on a dropped connection), the login page still works.
+      const signedIn = await signIn("credentials", { email: details.email, password: details.password, redirect: false }).catch(() => null);
+      if (!signedIn || signedIn.error) {
         router.push("/login");
         return;
       }

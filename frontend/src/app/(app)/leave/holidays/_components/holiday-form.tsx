@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { runAction } from "@/lib/run-action";
 import { saveHoliday, type Holiday } from "@/lib/actions/leave-settings";
 
 const FIELD =
@@ -19,14 +20,16 @@ export function HolidayForm({ initial, defaultDate, onDone, onCancel }: Readonly
     e.preventDefault();
     setSaving(true);
     setError(null);
-    const result = await saveHoliday({ date, name, optional }, initial?.id);
+    const outcome = await runAction(() => saveHoliday({ date, name, optional }, initial?.id));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setSaving(false);
     if (!result.ok) {
       setError(result.error);
       return;
     }
     if (!initial) setName("");
-    onDone(initial ? "Holiday updated" : "Holiday added");
+    const saved = initial ? "Holiday updated" : "Holiday added";
+    onDone(result.note ? `${saved}. ${result.note}` : saved);
   }
 
   return (

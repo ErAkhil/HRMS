@@ -1,4 +1,4 @@
-import { IsEnum, IsNumber, IsString, Max, Min, MinLength, IsDateString } from 'class-validator';
+import { IsEnum, IsNumber, IsString, Max, Min, MinLength, IsDateString, MaxLength } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class SubmitClaimDto {
@@ -17,5 +17,6 @@ export class SubmitClaimDto {
 
   @IsString()
   @MinLength(5)
+  @MaxLength(1000)
   description: string;
 }

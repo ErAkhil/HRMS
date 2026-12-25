@@ -1,10 +1,12 @@
-import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { messagePreview } from '../events/call-stamp';
 import { EventsGateway } from '../events/events.gateway';
 import { NEWEST_FIRST, olderThan } from '../collaboration/message-page.logic';
-import { conversationBetween, ownConversations } from './dm-access';
+import { activeColleague, conversationBetween, ownConversations } from './dm-access';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
+
+type Person = { firstName: string; lastName: string; avatarUrl: string | null; isActive: boolean };
 
 type ReadReceipt = {
   userId: string;
@@ -40,7 +42,7 @@ export class DmService {
     if (existing) return existing;
 
     const target = await this.prisma.employee.findFirst({
-      where: { userId: targetUserId, orgId: user.orgId, isActive: true, user: { isActive: true } },
+      where: activeColleague(user.orgId, targetUserId),
       select: { id: true },
     });
     if (!target) throw new NotFoundException('User not found');
@@ -135,14 +137,12 @@ export class DmService {
   }
 
   async sendMessage(conversationId: string, content: string, user: JwtPayload) {
-    const convo = await this.prisma.directConversation.findFirst({
-      where: {
-        id: conversationId,
-        orgId: user.orgId,
-        OR: [{ user1Id: user.sub }, { user2Id: user.sub }],
-      },
-    });
+    const convo = await this.prisma.directConversation.findFirst({ where: { AND: [ownConversations(user), { id: conversationId }] } });
     if (!convo) throw new ForbiddenException('Not a participant');
+    const otherId = convo.user1Id === user.sub ? convo.user2Id : convo.user1Id;
+    // Nobody would ever read it. The old messages stay readable.
+    const active = await this.prisma.employee.count({ where: activeColleague(user.orgId, otherId) });
+    if (!active) throw new BadRequestException('This person is no longer active, so they cannot receive messages');
 
     const trimmed = content.trim();
     const message = await this.prisma.directMessage.create({
@@ -155,8 +155,6 @@ export class DmService {
           select: { firstName: true, lastName: true, avatarUrl: true },
         })
       : null;
-
-    const otherId = convo.user1Id === user.sub ? convo.user2Id : convo.user1Id;
 
     const payload = {
       id: message.id,
@@ -175,13 +173,7 @@ export class DmService {
   }
 
   async markRead(conversationId: string, user: JwtPayload) {
-    const convo = await this.prisma.directConversation.findFirst({
-      where: {
-        id: conversationId,
-        orgId: user.orgId,
-        OR: [{ user1Id: user.sub }, { user2Id: user.sub }],
-      },
-    });
+    const convo = await this.prisma.directConversation.findFirst({ where: { AND: [ownConversations(user), { id: conversationId }] } });
     if (!convo) throw new ForbiddenException('Not a participant');
 
     await this.prisma.directMessage.updateMany({
@@ -214,14 +206,12 @@ export class DmService {
   }
 
   private async getEmployeeMap(userIds: string[], orgId: string) {
-    if (userIds.length === 0) return new Map<string, { firstName: string; lastName: string; avatarUrl: string | null }>();
-
+    if (userIds.length === 0) return new Map<string, Person>();
     const employees = await this.prisma.employee.findMany({
       where: { userId: { in: userIds }, orgId },
-      select: { userId: true, firstName: true, lastName: true, avatarUrl: true },
+      select: { userId: true, firstName: true, lastName: true, avatarUrl: true, isActive: true, user: { select: { isActive: true } } },
     });
-
-    return new Map(employees.map((employee) => [employee.userId, employee]));
+    return new Map(employees.map(({ user, ...e }) => [e.userId, { ...e, isActive: e.isActive && user.isActive }]));
   }
 
   private async getUnreadCountMap(conversationIds: string[], currentUserId: string) {
@@ -248,7 +238,7 @@ export class DmService {
       messages: { content: string; createdAt: Date }[];
     },
     currentUserId: string,
-    empMap: Map<string, { firstName: string; lastName: string; avatarUrl: string | null }>,
+    empMap: Map<string, Person>,
     unreadCountMap: Map<string, number>,
   ) {
     const otherUserId = conversation.user1Id === currentUserId ? conversation.user2Id : conversation.user1Id;
@@ -260,6 +250,8 @@ export class DmService {
       otherUserId,
       otherUserName: employee ? `${employee.firstName} ${employee.lastName}` : 'Unknown',
       otherUserAvatar: employee?.avatarUrl ?? null,
+      /** False once they left: the chat stays readable but takes no new messages. */
+      otherUserActive: employee?.isActive ?? false,
       lastMessage: lastMessage ? messagePreview(lastMessage.content) : null,
       lastMessageAt: lastMessage?.createdAt.toISOString() ?? null,
       unreadCount: unreadCountMap.get(conversation.id) ?? 0,
@@ -293,126 +285,5 @@ export class DmService {
       name: readerEmp ? `${readerEmp.firstName} ${readerEmp.lastName}` : user.email.split('@')[0],
       avatar: readerEmp?.avatarUrl ?? null,
     };
-  }
-
-  async initiateCall(conversationId: string, callType: 'audio' | 'video', user: JwtPayload) {
-    const convo = await this.prisma.directConversation.findFirst({
-      where: {
-        id: conversationId,
-        orgId: user.orgId,
-        OR: [{ user1Id: user.sub }, { user2Id: user.sub }],
-      },
-    });
-    if (!convo) throw new ForbiddenException('Not a participant');
-
-    const call = await this.prisma.videoCall.create({
-      data: {
-        orgId: user.orgId,
-        conversationId,
-        callType,
-        initiatorId: user.sub,
-        status: 'INITIATED',
-      },
-    });
-
-    await this.prisma.callParticipant.create({
-      data: {
-        callId: call.id,
-        userId: user.sub,
-      },
-    });
-
-    const emp = user.employeeId
-      ? await this.prisma.employee.findUnique({
-          where: { id: user.employeeId },
-          select: { firstName: true, lastName: true },
-        })
-      : null;
-
-    const callerName = emp ? `${emp.firstName} ${emp.lastName}` : user.email.split('@')[0];
-    const calleeId = convo.user1Id === user.sub ? convo.user2Id : convo.user1Id;
-
-    this.events.emitToUser(calleeId, 'call:incoming', {
-      callId: call.id,
-      conversationId,
-      callType,
-      callerId: user.sub,
-      callerName,
-      startedAt: call.createdAt.toISOString(),
-    });
-
-    return call;
-  }
-
-  async acceptCall(callId: string, user: JwtPayload) {
-    const call = await this.prisma.videoCall.findFirst({
-      where: {
-        id: callId,
-        orgId: user.orgId,
-        conversation: ownConversations(user),
-      },
-    });
-    if (!call) throw new NotFoundException('Call not found');
-
-    await this.prisma.callParticipant.upsert({
-      where: { callId_userId: { callId, userId: user.sub } },
-      create: { callId, userId: user.sub },
-      update: {},
-    });
-
-    await this.prisma.videoCall.update({
-      where: { id: callId },
-      data: { status: 'ACCEPTED', startedAt: new Date() },
-    });
-
-    this.events.emitToUser(call.initiatorId, 'call:accepted', {
-      callId,
-      acceptedById: user.sub,
-    });
-
-    return { ok: true };
-  }
-
-  async endCall(callId: string, user: JwtPayload) {
-    const call = await this.prisma.videoCall.findFirst({
-      where: {
-        id: callId,
-        orgId: user.orgId,
-        conversation: ownConversations(user),
-      },
-    });
-    if (!call) throw new NotFoundException('Call not found');
-
-    const durationSeconds = call.startedAt
-      ? Math.floor((Date.now() - call.startedAt.getTime()) / 1000)
-      : 0;
-
-    await this.prisma.videoCall.update({
-      where: { id: callId },
-      data: {
-        status: 'COMPLETED',
-        endedAt: new Date(),
-        durationSeconds,
-      },
-    });
-
-    await this.prisma.callParticipant.updateMany({
-      where: { callId, userId: user.sub },
-      data: { leftAt: new Date() },
-    });
-
-    const otherParticipant = await this.prisma.callParticipant.findFirst({
-      where: { callId, userId: { not: user.sub } },
-    });
-
-    if (otherParticipant) {
-      this.events.emitToUser(otherParticipant.userId, 'call:ended', {
-        callId,
-        endedBy: user.sub,
-        durationSeconds,
-      });
-    }
-
-    return { ok: true };
   }
 }

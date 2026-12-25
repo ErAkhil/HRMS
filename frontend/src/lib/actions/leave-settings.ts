@@ -108,29 +108,33 @@ const holidaySchema = z.object({
   optional: z.boolean(),
 });
 
-export async function saveHoliday(data: z.infer<typeof holidaySchema>, id?: string): Promise<SettingsResult> {
+export async function saveHoliday(data: z.infer<typeof holidaySchema>, id?: string): Promise<{ ok: true; note: string | null } | { ok: false; error: string }> {
   await requireRole("SUPER_ADMIN", "HR_ADMIN");
   const parsed = holidaySchema.safeParse(data);
   if (!parsed.success) return { ok: false, error: "Enter a date and a name of at least 2 characters" };
+  let answer: { note?: string | null } | null;
   try {
-    if (id) await api.patch<unknown>(`/leave/holidays/${encodeURIComponent(id)}`, parsed.data);
-    else await api.post<unknown>("/leave/holidays", parsed.data);
+    answer = id
+      ? await api.patch<{ note?: string | null } | null>(`/leave/holidays/${encodeURIComponent(id)}`, parsed.data)
+      : await api.post<{ note?: string | null } | null>("/leave/holidays", parsed.data);
   } catch (err) {
     return { ok: false, error: message(err, "Could not save the holiday") };
   }
   revalidatePath("/leave/holidays");
   revalidatePath("/leave");
-  return { ok: true };
+  return { ok: true, note: answer?.note ?? null };
 }
 
-export async function deleteHoliday(id: string): Promise<SettingsResult> {
+/** `note` explains what removing a past holiday doesn't redo (no automatic absences for that day). */
+export async function deleteHoliday(id: string): Promise<{ ok: true; note: string | null } | { ok: false; error: string }> {
   await requireRole("SUPER_ADMIN", "HR_ADMIN");
+  let answer: { note?: string | null } | null;
   try {
-    await api.delete<unknown>(`/leave/holidays/${encodeURIComponent(id)}`);
+    answer = await api.delete<{ note?: string | null } | null>(`/leave/holidays/${encodeURIComponent(id)}`);
   } catch (err) {
     return { ok: false, error: message(err, "Could not delete the holiday") };
   }
   revalidatePath("/leave/holidays");
   revalidatePath("/leave");
-  return { ok: true };
+  return { ok: true, note: answer?.note ?? null };
 }

@@ -2,15 +2,17 @@
 
 import { useOptimistic, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { toggleExitTask, type OffboardingRecord } from "@/lib/actions/onboarding";
+import { cancelOffboarding, toggleExitTask, type OffboardingRecord } from "@/lib/actions/onboarding";
+import { runAction } from "@/lib/run-action";
 
 interface Props {
   record: OffboardingRecord;
+  canCancel: boolean;
   onClose: () => void;
   onError: (message: string) => void;
 }
 
-export function ExitDetailsModal({ record, onClose, onError }: Readonly<Props>) {
+export function ExitDetailsModal({ record, canCancel, onClose, onError }: Readonly<Props>) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [tasks, applyTick] = useOptimistic(record.tasks, (current, tick: { id: number; done: boolean }) =>
@@ -28,9 +30,22 @@ export function ExitDetailsModal({ record, onClose, onError }: Readonly<Props>) 
   function handleToggle(id: number, done: boolean) {
     startTransition(async () => {
       applyTick({ id, done });
-      const result = await toggleExitTask(record.id, id, done);
-      if (!result.ok) onError(result.error);
+      const result = await runAction(() => toggleExitTask(record.id, id, done));
+      if (!result.ok) onError(result.message);
       router.refresh();
+    });
+  }
+
+  function handleCancelExit() {
+    if (!confirm(`Cancel the exit of ${record.name}? They stay on, and the exit checklist is cleared.`)) return;
+    startTransition(async () => {
+      const result = await runAction(() => cancelOffboarding(record.id));
+      if (!result.ok) {
+        onError(result.message);
+        return;
+      }
+      router.refresh();
+      onClose();
     });
   }
 
@@ -46,6 +61,19 @@ export function ExitDetailsModal({ record, onClose, onError }: Readonly<Props>) 
             </div>
           ))}
         </dl>
+        {record.assets.length > 0 && (
+          <div className="mt-4 border-t border-gray-3 pt-4 dark:border-dark-3">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">Assets to collect</p>
+            <ul className="space-y-1 text-sm">
+              {record.assets.map((a) => (
+                <li key={a.id} className="flex justify-between gap-4">
+                  <span className="text-dark dark:text-white">{a.name}</span>
+                  <span className="text-muted">{a.tag}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {tasks.length > 0 && <fieldset disabled={!record.canEdit || isPending} className="mt-4 border-t border-gray-3 pt-4 dark:border-dark-3">
           <legend className="sr-only">Exit checklist</legend>
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">Exit Checklist</p>
@@ -60,7 +88,12 @@ export function ExitDetailsModal({ record, onClose, onError }: Readonly<Props>) 
           </div>
           {!record.canEdit && <p className="mt-3 text-muted">Only HR or this person&apos;s manager can update the checklist.</p>}
         </fieldset>}
-        <div className="mt-5 flex justify-end">
+        <div className="mt-5 flex justify-end gap-2">
+          {canCancel && record.canEdit && record.isActive && (
+            <button type="button" onClick={handleCancelExit} disabled={isPending} className="rounded-lg border border-rose-200 px-4 py-2 text-sm font-medium text-rose-600 hover:bg-rose-50 disabled:opacity-60 dark:border-rose-900/40 dark:text-rose-400 dark:hover:bg-rose-900/20">
+              Cancel exit
+            </button>
+          )}
           <button type="button" onClick={onClose} className="btn-secondary">Close</button>
         </div>
       </div>

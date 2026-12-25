@@ -53,6 +53,10 @@ export type OffboardingRecord = {
   /** Null for people the viewer doesn't manage; their tasks are empty too. */
   reason: string | null;
   tasks: OnboardingTask[];
+  /** Assets still assigned to them, for HR to collect; empty for people the viewer doesn't manage. */
+  assets: { id: string; tag: string; name: string; category: string }[];
+  /** False once they have been switched off; only a scheduled exit of someone still active can be cancelled. */
+  isActive: boolean;
   canEdit: boolean;
   canRemind: boolean;
 };
@@ -94,6 +98,18 @@ export async function initiateOffboarding(data: { employeeId: string; lastWorkin
   } catch (err) {
     unstable_rethrow(err);
     return { ok: false, error: err instanceof Error ? err.message : "Could not start offboarding" };
+  }
+  revalidatePath("/onboarding/offboarding");
+  return { ok: true };
+}
+
+/** Withdraws a scheduled exit: the person stays, and the exit checklist is cleared. */
+export async function cancelOffboarding(employeeId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  await requireRole("SUPER_ADMIN", "HR_ADMIN");
+  try {
+    await api.delete<unknown>(`/onboarding/offboarding/${encodeURIComponent(employeeId)}`);
+  } catch (err) {
+    return actionFailure(err, "Could not cancel the exit");
   }
   revalidatePath("/onboarding/offboarding");
   return { ok: true };

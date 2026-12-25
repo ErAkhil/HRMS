@@ -5,6 +5,8 @@ import { isOwnerAccount } from '../auth/owner-account';
 import { LeaveBalanceService } from '../leave/leave-balance.service';
 import { paging, type Page } from '../common/utils/paging';
 import { MANAGER } from './manager-check';
+import { hiddenFromDirectory } from './directory-visibility';
+import { withoutHidden } from './directory-visibility.logic';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { ListEmployeesDto } from './dto/list-employees.dto';
 
@@ -29,9 +31,11 @@ export class EmployeesService {
 
   async findAll(user: JwtPayload, query: ListEmployeesDto = {}) {
     const { page, pageSize, window } = paging(query);
+    const hidden = await hiddenFromDirectory(this.prisma, user);
     const where: Prisma.EmployeeWhereInput = {
       orgId: user.orgId,
       isActive: true,
+      ...(hidden.length > 0 && { id: { notIn: hidden } }),
       ...(query.departmentId && { departmentId: query.departmentId }),
       AND: matching(query.search),
     };
@@ -58,7 +62,8 @@ export class EmployeesService {
       isActive: e.isActive,
       startDate: e.startDate.toISOString(),
       department: e.department,
-      manager: e.manager ?? null,
+      // A manager who is hidden from this viewer isn't named either.
+      manager: e.manager && !hidden.includes(e.manager.id) ? e.manager : null,
       // Pickers warn when a chosen manager can't approve anything; only HR sees login roles.
       role: isHrRole(user) ? (e.user?.role ?? null) : null,
     }));
@@ -95,6 +100,9 @@ export class EmployeesService {
     });
 
     if (!emp) throw new NotFoundException('Employee not found');
+    // Someone hidden from the directory is not found by a viewer who may not see them, nor named as a manager.
+    const hidden = await hiddenFromDirectory(this.prisma, user);
+    if (hidden.includes(emp.id)) throw new NotFoundException('Employee not found');
 
     const isHr = isHrRole(user);
     // Compensation, leave and goals are private to the employee, their manager and HR.
@@ -124,7 +132,7 @@ export class EmployeesService {
       role: isHr ? emp.user.role : null,
       departmentId: emp.departmentId,
       department: emp.department,
-      manager: emp.manager,
+      manager: emp.manager && !hidden.includes(emp.manager.id) ? emp.manager : null,
       activeReports,
       leaveBalances: balances.map((b) => ({
         id: b.leaveType,
@@ -192,7 +200,7 @@ export class EmployeesService {
       },
       orderBy: [{ managerId: 'asc' }, { firstName: 'asc' }],
     });
-    return rows;
+    return withoutHidden(rows, await hiddenFromDirectory(this.prisma, user));
   }
 
   async getDepartments(user: JwtPayload) {

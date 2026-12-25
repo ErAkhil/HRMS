@@ -6,7 +6,7 @@ import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import { paging } from '../common/utils/paging';
 import type { PageQueryDto } from '../common/dto/page-query.dto';
 import type { SaveAnnouncementDto } from './dto/announcement.dto';
-import { FEED_ORDER, audienceOf, isExpired, isInAudience, managesAnnouncements, visibleTo } from './announcements.logic';
+import { FEED_ORDER, audienceOf, expiryRefusal, isExpired, isInAudience, managesAnnouncements, resetsAcks, visibleTo } from './announcements.logic';
 
 const NO_PROFILE = 'Your account has no employee profile, so there are no announcements to show';
 
@@ -64,19 +64,37 @@ export class AnnouncementsService {
   }
 
   async create(dto: SaveAnnouncementDto, user: JwtPayload) {
-    const data = await this.validated(dto, user.orgId);
+    const data = await this.validated(dto, user.orgId, null);
     const created = await this.prisma.announcement.create({ data: { ...data, orgId: user.orgId, authorId: user.sub } });
-    // A department announcement must not reach the rest of the company, so only company-wide ones are pushed.
-    if (!created.departmentId) {
-      this.events.emitToOrg(user.orgId, 'announcement:new', { id: created.id, title: created.title, pinned: created.pinned, requiresAck: created.requiresAck });
-    }
+    await this.push(created);
     return created;
   }
 
+  /** Changing what people confirmed clears their confirmations, so they are asked again. */
   async update(id: string, dto: SaveAnnouncementDto, user: JwtPayload) {
-    await this.ownedBy(id, user.orgId);
-    const data = await this.validated(dto, user.orgId);
-    return this.prisma.announcement.update({ where: { id }, data });
+    // The row stays locked until the clearing is done, so a confirmation sent meanwhile waits and then sees the new text.
+    const { updated, reset } = await this.prisma.$transaction(async (tx) => {
+      const before = await this.locked(tx, id, user.orgId);
+      const data = await this.validated(dto, user.orgId, before);
+      const changed = resetsAcks(before, data);
+      const row = await tx.announcement.update({ where: { id }, data });
+      if (changed) await tx.announcementAck.deleteMany({ where: { announcementId: id } });
+      return { updated: row, reset: changed };
+    });
+    if (reset) await this.push(updated);
+    return { ...updated, acksReset: reset };
+  }
+
+  /** Live update for the audience only: a department announcement must not reach the rest of the company. */
+  private async push(a: { id: string; orgId: string; title: string; pinned: boolean; requiresAck: boolean; departmentId: string | null; expiresAt: Date | null }) {
+    if (isExpired(a, new Date())) return;
+    const payload = { id: a.id, title: a.title, pinned: a.pinned, requiresAck: a.requiresAck };
+    if (!a.departmentId) {
+      this.events.emitToOrg(a.orgId, 'announcement:new', payload);
+      return;
+    }
+    const readers = await this.prisma.employee.findMany({ where: audienceOf(a), select: { userId: true } });
+    for (const r of readers) this.events.emitToUser(r.userId, 'announcement:new', payload);
   }
 
   async remove(id: string, user: JwtPayload) {
@@ -87,16 +105,19 @@ export class AnnouncementsService {
 
   async acknowledge(id: string, user: JwtPayload) {
     if (!user.employeeId) throw new BadRequestException('Your account has no employee profile, so you cannot confirm announcements');
-    const [announcement, reader] = await Promise.all([this.ownedBy(id, user.orgId), this.reader(user)]);
+    const reader = await this.reader(user);
     if (!reader) throw new BadRequestException('Your employee profile is not active');
-    if (!announcement.requiresAck) throw new BadRequestException('This announcement does not need a confirmation');
-    if (!isInAudience(announcement, reader)) throw new BadRequestException('This announcement is not meant for you');
-    if (isExpired(announcement, new Date())) throw new BadRequestException('This announcement has expired');
-
-    const ack = await this.prisma.announcementAck.upsert({
-      where: { announcementId_employeeId: { announcementId: id, employeeId: reader.id } },
-      create: { announcementId: id, employeeId: reader.id },
-      update: {},
+    // Same row lock as an edit: a confirmation is checked and stored against the text as it is now, never an old one.
+    const ack = await this.prisma.$transaction(async (tx) => {
+      const announcement = await this.locked(tx, id, user.orgId);
+      if (!announcement.requiresAck) throw new BadRequestException('This announcement does not need a confirmation');
+      if (!isInAudience(announcement, reader)) throw new BadRequestException('This announcement is not meant for you');
+      if (isExpired(announcement, new Date())) throw new BadRequestException('This announcement has expired');
+      return tx.announcementAck.upsert({
+        where: { announcementId_employeeId: { announcementId: id, employeeId: reader.id } },
+        create: { announcementId: id, employeeId: reader.id },
+        update: {},
+      });
     });
     return { acknowledged: true, ackAt: ack.ackAt };
   }
@@ -136,6 +157,13 @@ export class AnnouncementsService {
     };
   }
 
+  private async locked(tx: Prisma.TransactionClient, id: string, orgId: string) {
+    await tx.$queryRaw`SELECT id FROM announcements WHERE id = ${id} AND "orgId" = ${orgId} FOR UPDATE`;
+    const found = await tx.announcement.findFirst({ where: { id, orgId } });
+    if (!found) throw new NotFoundException('Announcement not found');
+    return found;
+  }
+
   private async ownedBy(id: string, orgId: string) {
     const found = await this.prisma.announcement.findFirst({ where: { id, orgId } });
     if (!found) throw new NotFoundException('Announcement not found');
@@ -150,14 +178,16 @@ export class AnnouncementsService {
     });
   }
 
-  private async validated(dto: SaveAnnouncementDto, orgId: string) {
+  private async validated(dto: SaveAnnouncementDto, orgId: string, stored: { departmentId: string | null; expiresAt: Date | null } | null) {
     const departmentId = dto.departmentId ?? null;
-    if (departmentId) {
+    // A department deleted since must not block other edits; the page shows it as deleted so HR can pick again.
+    if (departmentId && departmentId !== stored?.departmentId) {
       const department = await this.prisma.department.findFirst({ where: { id: departmentId, orgId }, select: { id: true } });
       if (!department) throw new BadRequestException('Department not found');
     }
     const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
-    if (expiresAt && expiresAt <= new Date()) throw new BadRequestException('The expiry date must be in the future');
+    const refusal = expiryRefusal(stored?.expiresAt ?? null, expiresAt, new Date());
+    if (refusal) throw new BadRequestException(refusal);
     return {
       title: dto.title,
       body: dto.body,

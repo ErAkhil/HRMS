@@ -3,10 +3,16 @@ import type { AttendanceStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../events/events.gateway';
 import { TIME_OFF } from '../leave/leave-scope';
-import { addDays, isDayKey, toDate, todayIn, type DayKey } from '../leave/leave-dates';
+import { addDays, isDayKey, toDate, toKey, todayIn, type DayKey } from '../leave/leave-dates';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import { AttendanceContextService } from './attendance-context.service';
 import { manageableEmployees } from './attendance-scope';
+import { AuditService } from '../audit/audit.service';
+import { emitToWatchers } from './attendance-audience';
+import { storedDay } from './settle-window.logic';
+import { manualNote, punctualityFor, statusChangeProblem } from './status-change.logic';
+import { SET_MANUALLY } from './absence-notes';
+import { heatmapDays } from './heatmap.logic';
 
 // On Duty is work done away from the desk, so it counts as present.
 const WORKED: AttendanceStatus[] = ['PRESENT', 'LATE', 'REMOTE', 'HALF_DAY', 'ON_DUTY'];
@@ -22,6 +28,7 @@ export class AttendanceService {
     private readonly prisma: PrismaService,
     private readonly events: EventsGateway,
     private readonly context: AttendanceContextService,
+    private readonly audit: AuditService,
   ) {}
 
   private async today(orgId: string) {
@@ -31,9 +38,9 @@ export class AttendanceService {
   }
 
   /** Today's records, plus sessions still open from yesterday: an overnight shift is filed under the day it began. */
-  private currentRecords(orgId: string, day: DayKey): Prisma.AttendanceRecordWhereInput {
+  private currentRecords(orgId: string, day: DayKey, activeOnly = false): Prisma.AttendanceRecordWhereInput {
     return {
-      employee: { orgId },
+      employee: { orgId, ...(activeOnly && { isActive: true }) },
       OR: [{ date: toDate(day) }, { date: toDate(addDays(day, -1)), checkIn: { not: null }, checkOut: null }],
     };
   }
@@ -65,14 +72,12 @@ export class AttendanceService {
       hoursWorked: r.hoursWorked ? Number(r.hoursWorked) : null,
       breakMinutes: r.breakMinutes,
       onBreak: r.breakStartedAt !== null,
-      lateMinutes: r.lateMinutes,
-      earlyMinutes: r.earlyMinutes,
-      overBreakMinutes: r.overBreakMinutes,
+      ...punctualityFor(r, located),
       employee: r.employee,
     }));
   }
 
-  /** Clock-in coordinates can be someone's home, so only they and whoever manages them see these. */
+  /** Clock-in coordinates (and punctuality) can be someone's home, so only they and whoever manages them see these. */
   private async locationsShownTo(user: JwtPayload, employeeIds: string[]) {
     const scope = manageableEmployees(user);
     const managed = scope
@@ -83,7 +88,9 @@ export class AttendanceService {
 
   /** Absences are only recorded once the day is over, so today counts who hasn't clocked in yet instead. */
   async getStats(user: JwtPayload) {
-    const { ctx, day, date, current } = await this.today(user.orgId);
+    const { ctx, day, date } = await this.today(user.orgId);
+    // A headcount: people who have left don't count, even if they clocked in this morning.
+    const current = this.currentRecords(user.orgId, day, true);
     const [total, groups, onLeaveToday, working] = await Promise.all([
       this.prisma.employee.count({ where: { orgId: user.orgId, isActive: true } }),
       this.prisma.attendanceRecord.groupBy({
@@ -118,33 +125,36 @@ export class AttendanceService {
 
   async getMonthlyHeatmap(month: number, year: number, user: JwtPayload) {
     const { start, end } = monthRange(month, year);
-    const [totalEmployees, records] = await Promise.all([
-      this.prisma.employee.count({ where: { orgId: user.orgId, isActive: true } }),
+    const [staff, records] = await Promise.all([
+      // Everyone employed at some point in the month, leavers included for the days before they left.
+      this.prisma.employee.findMany({
+        where: { orgId: user.orgId, startDate: { lte: end }, OR: [{ isActive: true }, { endDate: { gte: start } }] },
+        select: { id: true, startDate: true, endDate: true },
+      }),
       this.prisma.attendanceRecord.findMany({
         where: { employee: { orgId: user.orgId }, date: { gte: start, lte: end }, status: { in: WORKED } },
-        select: { date: true },
+        select: { employeeId: true, date: true },
       }),
     ]);
-    if (totalEmployees === 0) return [];
-
-    const countByDay = new Map<number, number>();
-    for (const r of records) {
-      const d = r.date.getUTCDate();
-      countByDay.set(d, (countByDay.get(d) ?? 0) + 1);
-    }
-    return Array.from({ length: end.getUTCDate() }, (_, i) => ({
-      day: i + 1,
-      pct: Math.round(((countByDay.get(i + 1) ?? 0) / totalEmployees) * 100),
-    }));
+    if (staff.length === 0) return [];
+    return heatmapDays(
+      toKey(start), toKey(end),
+      staff.map((e) => ({ id: e.id, from: toKey(e.startDate), to: e.endDate ? toKey(e.endDate) : null })),
+      records.map((r) => ({ employeeId: r.employeeId, day: toKey(r.date) })),
+    );
   }
 
+  /** Late and present rates by department: HR for the company, a manager for their own people, employees nothing. */
   async getDeptReport(month: number, year: number, user: JwtPayload) {
+    const scope = manageableEmployees(user);
+    if (!scope) return [];
     const { start, end } = monthRange(month, year);
+    const people: Prisma.EmployeeWhereInput = { AND: [scope, { isActive: true }] };
     const departments = await this.prisma.department.findMany({
-      where: { orgId: user.orgId },
+      where: { orgId: user.orgId, employees: { some: people } },
       include: {
         employees: {
-          where: { isActive: true },
+          where: people,
           select: { id: true, attendance: { where: { date: { gte: start, lte: end } }, select: { status: true, hoursWorked: true } } },
         },
       },
@@ -172,33 +182,54 @@ export class AttendanceService {
     return record;
   }
 
+  /** Status counts for a month over whose attendance the caller may see: HR the company, a manager their team, anyone else their own. */
   async getSummary(month: number, year: number, user: JwtPayload) {
     const { start, end } = monthRange(month, year);
+    const employee = manageableEmployees(user) ?? { orgId: user.orgId, id: user.employeeId ?? '__none__' };
     return this.prisma.attendanceRecord.groupBy({
       by: ['status'],
-      where: { employee: { orgId: user.orgId }, date: { gte: start, lte: end } },
+      where: { employee, date: { gte: start, lte: end } },
       _count: true,
     });
   }
 
-  async updateStatus(employeeId: string, date: string, status: AttendanceStatus, user: JwtPayload) {
+  async updateStatus(employeeId: string, date: string, status: AttendanceStatus, user: JwtPayload, ipAddress: string) {
     const scope = manageableEmployees(user);
     if (!scope) throw new ForbiddenException();
-    if (user.role === 'MANAGER' && employeeId === user.employeeId) {
-      throw new ForbiddenException('You cannot change your own attendance; request a correction instead');
-    }
-    const employee = await this.prisma.employee.findFirst({ where: { AND: [scope, { id: employeeId }] }, select: { orgId: true } });
+    // Nobody, HR included, edits their own attendance outside the correction workflow.
+    if (employeeId === user.employeeId) throw new ForbiddenException('You cannot change your own attendance; request a correction instead');
+    const employee = await this.prisma.employee.findFirst({
+      where: { AND: [scope, { id: employeeId }] },
+      select: { orgId: true, firstName: true, lastName: true, startDate: true, endDate: true },
+    });
     if (!employee) throw new NotFoundException('Employee not found, or not in your team');
     if (status === 'ON_DUTY') throw new BadRequestException('Use Mark On Duty, which records the reason');
     // Accept a bare day or an ISO timestamp; either way only the calendar day matters.
-    const d = toDate(isDayKey(date) ? date : date.slice(0, 10));
+    const day = isDayKey(date) ? date : date.slice(0, 10);
+    if (!isDayKey(day)) throw new BadRequestException('Choose a valid date');
+    const ctx = await this.context.forOrg(user.orgId);
+    const name = `${employee.firstName} ${employee.lastName}`;
+    const problem = statusChangeProblem({
+      day, today: todayIn(ctx.timezone), startDay: storedDay(employee.startDate, ctx.timezone), lastDay: employee.endDate ? storedDay(employee.endDate, ctx.timezone) : null, name,
+    });
+    if (problem) throw new BadRequestException(problem);
+
+    const d = toDate(day);
     const existing = await this.prisma.attendanceRecord.findUnique({ where: { employeeId_date: { employeeId, date: d } } });
     await this.prisma.attendanceRecord.upsert({
       where: { employeeId_date: { employeeId, date: d } },
-      update: { status },
-      create: { employeeId, date: d, status },
+      update: { status, notes: manualNote(existing?.notes, SET_MANUALLY) },
+      create: { employeeId, date: d, status, notes: SET_MANUALLY },
     });
-    this.events.emitToOrg(employee.orgId, 'attendance:status-changed', { employeeId, previousStatus: existing?.status ?? null, status });
+    await this.audit.log(user, {
+      action: 'attendance.status_changed',
+      resource: `Attendance ${name} ${day}`,
+      details: `${existing?.status ?? 'no record'} → ${status}`,
+      ipAddress,
+    });
+    emitToWatchers(this.prisma, this.events, employee.orgId, employeeId, [
+      ['attendance:status-changed', { employeeId, previousStatus: existing?.status ?? null, status }],
+    ]);
     return { success: true };
   }
 }

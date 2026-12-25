@@ -8,6 +8,7 @@ import type { CompOffCredit } from "@/lib/actions/attendance-setup";
 import { formatLeaveDate } from "@/lib/leave-format";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
+import { runAction } from "@/lib/run-action";
 import { CorrectionForm } from "./correction-form";
 
 type Props = { mine: Correction[]; team: Correction[]; compOffs: CompOffCredit[]; approver: boolean };
@@ -30,7 +31,8 @@ export function CorrectionsClient({ mine, team, compOffs, approver }: Readonly<P
 
   async function act(id: string, action: () => Promise<{ ok: true } | { ok: false; error: string }>, success: string) {
     setBusy(id);
-    const result = await action();
+    const outcome = await runAction(() => action());
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setBusy(null);
     setToast(result.ok ? success : result.error);
     if (result.ok) router.refresh();

@@ -46,8 +46,8 @@ export type CandidateBoard = {
 
 const candidateSchema = z.object({
   jobId: z.string().min(1),
-  name: z.string().min(1),
-  email: z.string().email(),
+  name: z.string().trim().min(1),
+  email: z.string().trim().toLowerCase().email(),
   phone: z.string().optional(),
   source: z.string().optional(),
 });

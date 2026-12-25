@@ -18,6 +18,20 @@ const commit = (s: Setup, rows = ROWS, role: UserRole = 'HR_ADMIN', orgId?: stri
 const createdEmployees = (s: Setup) => (s.tx.employee.create.mock.calls as unknown as [Created][]).map(([args]) => args.data);
 
 describe('EmployeeImportService.commit', () => {
+  it("fills a blank join date with the company's today, not UTC's", async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-31T20:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] });
+    try {
+      const s = setup();
+      s.tx.organization.findUnique.mockResolvedValue({ timezone: 'Asia/Kolkata' });
+      s.tx.$queryRaw.mockResolvedValue([{ highest: 7 }]);
+      await commit(s);
+      const b = (s.tx.employee.create.mock.calls as unknown as [{ data: { email: string; startDate: Date } }][]).find(([x]) => x.data.email === 'b@new.com');
+      expect(b?.[0].data.startDate).toEqual(new Date('2027-01-01T00:00:00Z'));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('creates everyone in one transaction, managers first, with the next codes and new departments', async () => {
     const s = setup();
     s.tx.$queryRaw.mockResolvedValue([{ highest: 7 }]);

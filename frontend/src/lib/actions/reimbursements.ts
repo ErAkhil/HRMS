@@ -94,3 +94,29 @@ export async function rejectClaim(claimId: string): Promise<ActionResult> {
   revalidatePath("/payroll/reimbursements");
   return { ok: true };
 }
+
+/** The owner fixes a claim while it is still pending. */
+export async function updateClaim(claimId: string, data: z.infer<typeof claimSchema>): Promise<ActionResult> {
+  await requireAuth();
+  const parsed = claimSchema.safeParse(data);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid data" };
+  try {
+    await api.patch<unknown>(`/reimbursements/${encodeURIComponent(claimId)}`, parsed.data);
+  } catch (err) {
+    return actionFailure(err, "Failed to update claim");
+  }
+  revalidatePath("/payroll/reimbursements");
+  return { ok: true };
+}
+
+/** The owner withdraws a pending claim; it is removed. */
+export async function cancelClaim(claimId: string): Promise<ActionResult> {
+  await requireAuth();
+  try {
+    await api.delete<unknown>(`/reimbursements/${encodeURIComponent(claimId)}`);
+  } catch (err) {
+    return actionFailure(err, "Failed to withdraw claim");
+  }
+  revalidatePath("/payroll/reimbursements");
+  return { ok: true };
+}

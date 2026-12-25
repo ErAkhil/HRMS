@@ -78,3 +78,49 @@ describe('whether anyone else can decide', () => {
     expect(await approvals.someoneElseDecides('o1', 'e-hr', chain('hr'))).toBe(false);
   });
 });
+
+describe('who may decide', () => {
+  const lv = (level: number, kind: string, extra: Record<string, unknown> = {}) =>
+    ({ level, kind, role: null, userId: null, status: 'PENDING', decidedBy: null, onBehalfOf: null, auto: false, autoApprove: false, ...extra });
+  const req = (employeeId: string, approvals: ReturnType<typeof lv>[] = [], managerId: string | null = null, isActive = true) =>
+    ({ id: 'r1', employeeId, status: 'PENDING' as const, employee: { managerId, isActive }, approvals }) as never;
+  const as = (id: string, role: UserRole) => ({ sub: id, orgId: 'o1', employeeId: `e-${id}`, role }) as never;
+  async function can(staff: Staff[], r: never, who: [string, UserRole], handovers: Handover[] = []) {
+    const { approvals } = setup(staff, handovers);
+    return approvals.access(r, as(...who), await approvals.approversOf('o1', r, who[0])).canDecide;
+  }
+
+  it('lets an admin decide their own leave only when nobody else can', async () => {
+    expect(await can([OWNER, HR], req('e-owner'), ['owner', 'SUPER_ADMIN'])).toBe(false);
+    expect(await can([OWNER], req('e-owner'), ['owner', 'SUPER_ADMIN'])).toBe(true);
+    expect(await can([HR, OWNER], req('e-hr'), ['hr', 'HR_ADMIN'])).toBe(false);
+  });
+
+  it('keeps a named level for that person or their stand-in; HR steps in only once they are gone', async () => {
+    const chain = [lv(1, 'MANAGER', { status: 'APPROVED', decidedBy: 'boss' }), lv(2, 'USER', { userId: 'dir' })];
+    const staff: Staff[] = [W, HR, ['boss', 'MANAGER'], ['dir', 'MANAGER'], ['stand', 'MANAGER']];
+    expect(await can(staff, req('e-w', chain, 'e-boss'), ['hr', 'HR_ADMIN'])).toBe(false);
+    expect(await can(staff, req('e-w', chain, 'e-boss'), ['dir', 'MANAGER'])).toBe(true);
+    expect(await can(staff, req('e-w', chain, 'e-boss'), ['stand', 'MANAGER'], [{ fromUserId: 'dir', toUserId: 'stand', createdBy: 'dir' }])).toBe(true);
+    expect(await can([W, HR, ['boss', 'MANAGER'], ['dir', 'MANAGER', false]], req('e-w', chain, 'e-boss'), ['hr', 'HR_ADMIN'])).toBe(true);
+  });
+
+  it('never lets one person decide two levels while someone else can', async () => {
+    const chain = [lv(1, 'MANAGER', { status: 'APPROVED', decidedBy: 'hr' }), lv(2, 'ROLE', { role: 'HR_ADMIN' })];
+    expect(await can([W, HR, ['hr2', 'HR_ADMIN']], req('e-w', chain), ['hr', 'HR_ADMIN'])).toBe(false);
+    expect(await can([W, HR, ['hr2', 'HR_ADMIN']], req('e-w', chain), ['hr2', 'HR_ADMIN'])).toBe(true);
+    expect(await can([W, HR, OWNER], req('e-w', chain), ['hr', 'HR_ADMIN'])).toBe(false);
+    expect(await can([W, HR], req('e-w', chain), ['hr', 'HR_ADMIN'])).toBe(true);
+  });
+
+  it('ignores a stand-in who has since lost their approving role or left', async () => {
+    const h = [{ fromUserId: 'boss', toUserId: 'stand', createdBy: 'boss' }];
+    expect(await can([W, HR, ['boss', 'MANAGER'], ['stand', 'MANAGER']], req('e-w', [], 'e-boss'), ['stand', 'MANAGER'], h)).toBe(true);
+    expect(await can([W, HR, ['boss', 'MANAGER'], ['stand', 'EMPLOYEE']], req('e-w', [], 'e-boss'), ['stand', 'EMPLOYEE'], h)).toBe(false);
+    expect(await can([W, HR, ['boss', 'MANAGER'], ['stand', 'MANAGER', false]], req('e-w', [], 'e-boss'), ['stand', 'MANAGER'], h)).toBe(false);
+  });
+
+  it('lets nobody decide for someone who has left', async () => {
+    expect(await can([W, HR], req('e-w', [], null, false), ['hr', 'HR_ADMIN'])).toBe(false);
+  });
+});

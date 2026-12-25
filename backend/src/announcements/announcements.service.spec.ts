@@ -20,11 +20,14 @@ function setup({ found = policy, reader = { id: 'me', orgId: 'o1', departmentId:
       update: jest.fn().mockResolvedValue(policy),
       deleteMany: jest.fn().mockResolvedValue({ count: found ? 1 : 0 }),
     },
-    announcementAck: { upsert: jest.fn().mockResolvedValue({ ackAt: new Date() }), findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(3) },
-    employee: { findFirst: jest.fn().mockResolvedValue(reader), count: jest.fn().mockResolvedValue(7), findMany: jest.fn().mockResolvedValue([]) },
+    announcementAck: { upsert: jest.fn().mockResolvedValue({ ackAt: new Date() }), findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(3), deleteMany: jest.fn().mockResolvedValue({ count: 3 }) },
+    employee: { findFirst: jest.fn().mockResolvedValue(reader), count: jest.fn().mockResolvedValue(7), findMany: jest.fn().mockResolvedValue([{ userId: 'u7' }]) },
+    $queryRaw: jest.fn().mockResolvedValue([]),
     department: { findFirst: jest.fn().mockResolvedValue(department), findMany: jest.fn().mockResolvedValue([]) },
   };
-  const events = { emitToOrg: jest.fn() };
+  // The transaction runs on the same fakes, so a test sees every query in order.
+  Object.assign(prisma, { $transaction: jest.fn((work: (tx: unknown) => unknown) => work(prisma)) });
+  const events = { emitToOrg: jest.fn(), emitToUser: jest.fn() };
   return { service: new AnnouncementsService(prisma as unknown as PrismaService, events as unknown as EventsGateway), prisma, events };
 }
 
@@ -90,8 +93,47 @@ describe('AnnouncementsService writes', () => {
     const { service, events } = setup();
     await service.create({ title: 'Sales only', body: 'x', departmentId: 'sales' }, as('HR_ADMIN'));
     expect(events.emitToOrg).not.toHaveBeenCalled();
+    expect(events.emitToUser).toHaveBeenCalledWith('u7', 'announcement:new', expect.objectContaining({ title: 'Sales only' }));
     await service.create({ title: 'Everyone', body: 'x' }, as('HR_ADMIN'));
     expect(events.emitToOrg).toHaveBeenCalledWith('o1', 'announcement:new', expect.objectContaining({ title: 'Everyone' }));
+  });
+
+  it('clears confirmations when the text of a confirmed policy changes, and tells the audience', async () => {
+    const { service, prisma, events } = setup();
+    await expect(service.update('a1', { title: 'Policy', body: 'v2', requiresAck: true, departmentId: 'sales' }, as('HR_ADMIN'))).resolves.toMatchObject({ acksReset: true });
+    expect(prisma.announcementAck.deleteMany).toHaveBeenCalledWith({ where: { announcementId: 'a1' } });
+    expect(events.emitToUser).toHaveBeenCalled();
+  });
+
+  it('locks the announcement row before an edit or a confirmation reads it', async () => {
+    const { service, prisma } = setup();
+    await service.update('a1', { title: 'Policy', body: 'v2', requiresAck: true, departmentId: 'sales' }, as('HR_ADMIN'));
+    await service.acknowledge('a1', as('EMPLOYEE'));
+    const locks = prisma.$queryRaw.mock.calls.map((c: unknown[]) => (c[0] as string[]).join('?'));
+    expect(locks).toEqual(['SELECT id FROM announcements WHERE id = ? AND "orgId" = ? FOR UPDATE', 'SELECT id FROM announcements WHERE id = ? AND "orgId" = ? FOR UPDATE']);
+    expect(prisma.$queryRaw.mock.invocationCallOrder[1]).toBeLessThan(prisma.announcement.findFirst.mock.invocationCallOrder[1]);
+    expect(prisma.$queryRaw.mock.invocationCallOrder[1]).toBeLessThan(prisma.announcementAck.upsert.mock.invocationCallOrder[0]);
+  });
+
+  it('keeps confirmations when only the pin changes', async () => {
+    const { service, prisma } = setup();
+    await service.update('a1', { title: 'Policy', body: 'Read me', requiresAck: true, pinned: true, departmentId: 'sales' }, as('HR_ADMIN'));
+    expect(prisma.announcementAck.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('lets HR edit an announcement whose department was deleted, keeping it', async () => {
+    const { service, prisma } = setup({ department: null });
+    await service.update('a1', { title: 'Policy', body: 'Read me', requiresAck: true, departmentId: 'sales' }, as('HR_ADMIN'));
+    expect(prisma.department.findFirst).not.toHaveBeenCalled();
+    await expect(service.update('a1', { title: 'Policy', body: 'Read me', departmentId: 'other' }, as('HR_ADMIN'))).rejects.toThrow('Department not found');
+  });
+
+  it('lets HR fix an expired announcement keeping its expiry', async () => {
+    const expiresAt = new Date(Date.now() - 86_400_000);
+    const { service, prisma } = setup({ found: { ...policy, expiresAt } as unknown as typeof policy });
+    await service.update('a1', { title: 'Policy', body: 'Read me', requiresAck: true, departmentId: 'sales', expiresAt: expiresAt.toISOString() }, as('HR_ADMIN'));
+    expect(prisma.announcement.update).toHaveBeenCalled();
+    await expect(service.update('a1', { title: 'Policy', body: 'Read me', expiresAt: new Date(Date.now() - 1000).toISOString() }, as('HR_ADMIN'))).rejects.toThrow('future');
   });
 
   it('counts confirmations among the active audience only', async () => {

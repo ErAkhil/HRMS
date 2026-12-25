@@ -33,10 +33,24 @@ describe('approval routing', () => {
     expect(r.changes).toEqual([{ level: 2, status: 'APPROVED', auto: true }, { level: 3, status: 'PENDING' }]);
   });
 
-  it("doesn't ask the same person twice", () => {
+  it('leaves a later level to someone else when the earlier approver could decide it too', () => {
     const levels = [lvl(1, { status: 'APPROVED' }), lvl(2, { kind: 'ROLE', role: 'HR_ADMIN' })];
     const r = advance(levels, new Map([[2, ['hr', 'm']]]), 'm');
-    expect(r).toMatchObject({ changes: [{ level: 2, status: 'APPROVED', auto: true }], done: true });
+    expect(r).toMatchObject({ changes: [{ level: 2, status: 'PENDING' }], done: false });
+  });
+
+  it('approves a later level automatically only when nobody else could decide it', () => {
+    const levels = [lvl(1, { status: 'APPROVED' }), lvl(2, { kind: 'ROLE', role: 'HR_ADMIN' })];
+    expect(advance(levels, new Map([[2, ['m']]]), 'm')).toMatchObject({ changes: [{ level: 2, status: 'APPROVED', auto: true }], done: true });
+    // Another admin could override a role level, so it waits for them.
+    expect(advance(levels, new Map([[2, ['m']]]), 'm', ['m', 'sa'])).toMatchObject({ changes: [{ level: 2, status: 'PENDING' }] });
+  });
+
+  it('never lets the decider of level 1 also take level 3', () => {
+    const levels = [lvl(1, { status: 'APPROVED', decidedBy: 'hr' }), lvl(2, { status: 'APPROVED', decidedBy: 'm' }), lvl(3, { kind: 'USER', userId: 'hr' })];
+    // Only hr can decide the named level 3, so it completes; with a stand-in it would wait for them.
+    expect(advance(levels, new Map([[3, ['hr']]]), 'm')).toMatchObject({ changes: [{ level: 3, status: 'APPROVED', auto: true }] });
+    expect(advance(levels, new Map([[3, ['hr', 'standin']]]), 'm')).toMatchObject({ changes: [{ level: 3, status: 'PENDING' }] });
   });
 
   it('finishes when the last level is approved', () => {

@@ -8,19 +8,22 @@ import { toDate, toKey } from './leave-dates';
 // 2026-12-16 is a Wednesday, already settled by the day-end job.
 const DAY = toDate('2026-12-16');
 type Row = { id: string; date: Date; status: string; checkIn: Date | null; checkOut: Date | null };
-type Where = { status?: string | { not: string }; checkIn?: null; date?: { in?: Date[]; gte?: Date; lte?: Date; lt?: Date } };
+type Where = { status?: string | { not: string }; checkIn?: null; date?: { in?: Date[]; gte?: Date; lte?: Date; lt?: Date }; OR?: Where[] };
 
-function setup(otherHalf: HalfDayPeriod | null, status: string | null, checkIn: Date | null = null) {
+function setup(otherHalf: HalfDayPeriod | null, status: string | null, checkIn: Date | null = null, employment = { start: toDate('2020-01-01') }) {
   let rows: Row[] = status ? [{ id: 'r1', date: DAY, status, checkIn, checkOut: null }] : [];
-  const matches = (r: Row, w: Where) =>
+  const matches = (r: Row, w: Where): boolean =>
+    (!w.OR || w.OR.some((o) => matches(r, o))) &&
     (!w.status || (typeof w.status === 'string' ? r.status === w.status : r.status !== w.status.not)) && (w.checkIn === undefined || !r.checkIn)
     && (!w.date?.in || w.date.in.some((d) => +d === +r.date))
     && (!w.date?.gte || r.date >= w.date.gte) && (!w.date?.lte || r.date <= w.date.lte) && (!w.date?.lt || r.date < w.date.lt);
   const db = {
-    organization: { findUnique: () => Promise.resolve({ workDays: [1, 2, 3, 4, 5], timezone: 'UTC', attendanceLastRun: DAY }) },
+    organization: { findUnique: () => Promise.resolve({ workDays: [1, 2, 3, 4, 5], timezone: 'UTC', attendanceLastRun: DAY, createdAt: new Date('2020-01-01T00:00:00Z') }) },
+    employee: { findUnique: () => Promise.resolve({ startDate: employment.start, endDate: null, createdAt: new Date('2020-01-01T00:00:00Z') }) },
     holiday: { findMany: () => Promise.resolve([]) },
     leaveRequest: { findMany: () => Promise.resolve(otherHalf ? [{ halfDayPeriod: otherHalf }] : []) },
     attendanceRecord: {
+      findMany: ({ where }: { where: Where }) => Promise.resolve(rows.filter((r) => matches(r, where))),
       createMany: ({ data }: { data: { date: Date; status: string }[] }) => {
         for (const d of data) if (!rows.some((r) => +r.date === +d.date)) rows.push({ id: toKey(d.date), checkIn: null, checkOut: null, ...d });
         return Promise.resolve({});
@@ -71,6 +74,29 @@ describe('half-day leave and attendance', () => {
   });
 });
 
+describe('days that were never working days for the person', () => {
+  beforeEach(() => jest.useFakeTimers({ now: new Date('2026-12-18T12:00:00Z') }));
+  afterEach(() => jest.useRealTimers());
+
+  it('rejecting leave from before the start date writes no absence', async () => {
+    const { service, db, leave, status } = setup(null, null, null, { start: toDate('2026-12-17') });
+    await service.releaseHeldDays(db, { ...leave, halfDay: false, halfDayPeriod: null });
+    expect(status()).toBeNull();
+  });
+
+  it('rejecting leave within the employment still records the absence', async () => {
+    const { service, db, leave, status } = setup(null, null);
+    await service.releaseHeldDays(db, { ...leave, halfDay: false, halfDayPeriod: null });
+    expect(status()).toBe('ABSENT');
+  });
+
+  it('cancelling old leave from before the start date removes the day instead of marking it absent', async () => {
+    const { service, db, leave, status } = setup(null, 'ON_LEAVE', null, { start: toDate('2026-12-17') });
+    await service.clearOnLeave(db, { ...leave, halfDay: false, halfDayPeriod: null });
+    expect(status()).toBeNull();
+  });
+});
+
 describe('deciding and cancelling', () => {
   const hr = { sub: 'u-hr', orgId: 'o1', employeeId: null, role: 'HR_ADMIN', email: 'hr@x.com' } as JwtPayload;
 
@@ -79,7 +105,7 @@ describe('deciding and cancelling', () => {
     const { db, status } = setup(null, initial === 'APPROVED' ? 'ON_LEAVE' : null);
     const row = {
       id: 'l1', employeeId: 'e1', leaveType: 'ANNUAL', startDate: DAY, endDate: DAY, days: 1, halfDay: false, halfDayPeriod: null, status: initial as string,
-      approvedAt: null, cancelledAt: null, createdAt: DAY, updatedAt: DAY, approvals: [], employee: { orgId: 'o1', managerId: null },
+      approvedAt: null, cancelledAt: null, createdAt: DAY, updatedAt: DAY, approvals: [], employee: { orgId: 'o1', managerId: null, isActive: true },
     };
     const turn = () => new Promise((done) => setImmediate(done));
     const read = async () => { await turn(); return { ...row }; };
@@ -111,7 +137,7 @@ describe('deciding and cancelling', () => {
             },
             findUniqueOrThrow: read,
           },
-          attendanceRecord: { createMany: slow('createMany'), updateMany: slow('updateMany'), deleteMany: slow('deleteMany') },
+          attendanceRecord: { findMany: (args: never) => (db.attendanceRecord.findMany as unknown as (a: never) => Promise<unknown>)(args), createMany: slow('createMany'), updateMany: slow('updateMany'), deleteMany: slow('deleteMany') },
         };
         try {
           return await run(tx);
@@ -123,7 +149,8 @@ describe('deciding and cancelling', () => {
     const none = {} as never;
     const approvals = new LeaveApprovalsService(prisma as never, none, none, { active: () => Promise.resolve([]) } as never);
     const notify = { decided: () => Promise.resolve(), cancelled: () => Promise.resolve() };
-    const service = new LeaveService(prisma as never, none, none, none, new LeaveAttendanceService(), notify as never, approvals);
+    const rules = { firstWorkedDay: () => Promise.resolve(null) };
+    const service = new LeaveService(prisma as never, none, none, rules as never, new LeaveAttendanceService(), notify as never, approvals);
     return { service, row, status, turn };
   }
 

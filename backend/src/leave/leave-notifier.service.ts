@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { MailService } from '../mail/mail.service';
 import { DEFAULT_POLICIES } from './leave-policy.defaults';
 import { toKey } from './leave-dates';
+import { resolvePreferences } from '../auth/preferences.logic';
 
 type LeaveForMail = {
   id: string;
@@ -44,13 +45,30 @@ export class LeaveNotifier {
     return emp && { ...emp, name: `${emp.firstName} ${emp.lastName}`, hrEmail: emp.org.hrEmail };
   }
 
-  async requested(leave: LeaveForMail, to: string[]) {
+  /** The addresses whose owners still want leave emails ("Leave approvals" on; unset counts as on). One query for all. */
+  private async wanting(orgId: string, emails: string[]): Promise<string[]> {
+    if (!emails.length) return [];
+    const users = await this.prisma.user.findMany({
+      where: { orgId, email: { in: emails, mode: 'insensitive' } },
+      select: { email: true, preferences: true },
+    });
+    const off = new Set(
+      users.filter((u) => !resolvePreferences(u.preferences).notifications.leaveApprovals).map((u) => u.email.toLowerCase()),
+    );
+    return emails.filter((e) => !off.has(e.toLowerCase()));
+  }
+
+  async requested(leave: LeaveForMail, approvers: string[]) {
     const p = await this.people(leave.employeeId);
-    if (!p || !to.length) return;
+    if (!p) return;
+    // The company's HR inbox is not a person with settings: it still hears about requests when every approver opted out.
+    const to = await this.wanting(p.orgId, approvers);
+    const hr = p.hrEmail ? [p.hrEmail] : [];
+    if (!to.length && !hr.length) return;
     await this.mail.send({
       orgId: p.orgId,
-      to,
-      cc: p.hrEmail ?? undefined,
+      to: to.length ? to : hr,
+      cc: to.length ? hr : undefined,
       event: 'leave.requested',
       content: {
         subject: `Leave request from ${p.name}`,
@@ -62,7 +80,8 @@ export class LeaveNotifier {
 
   async decided(leave: LeaveForMail, status: 'APPROVED' | 'REJECTED', deciderName: string) {
     const p = await this.people(leave.employeeId);
-    if (!p) return;
+    const to = p && (await this.wanting(p.orgId, [p.email]));
+    if (!p || !to?.length) return;
     const verb = status === 'APPROVED' ? 'approved' : 'rejected';
     await this.mail.send({
       orgId: p.orgId,
@@ -84,9 +103,11 @@ export class LeaveNotifier {
     const p = await this.people(leave.employeeId);
     const byOwner = approvers !== null;
     if (!p || approvers?.length === 0) return;
+    const to = await this.wanting(p.orgId, approvers ?? [p.email]);
+    if (!to.length) return;
     await this.mail.send({
       orgId: p.orgId,
-      to: approvers ?? p.email,
+      to,
       cc: byOwner ? p.hrEmail ?? undefined : undefined,
       event: 'leave.cancelled',
       content: {

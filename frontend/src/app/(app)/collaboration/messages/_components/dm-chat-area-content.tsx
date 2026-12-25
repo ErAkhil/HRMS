@@ -123,6 +123,11 @@ export function DmChatAreaContent({
         onCallUser={onCallUser}
         bottomRef={bottomRef}
       />
+      {mode === "dm" && conversation?.otherUserActive === false ? (
+        <p className="border-t border-gray-3 bg-white p-4 text-center text-sm text-dark-5 dark:border-dark-3 dark:bg-dark-2 dark:text-dark-6">
+          {conversation.otherUserName} is no longer active. You can read this chat, but not send new messages.
+        </p>
+      ) : (
       <Composer
         inputRef={inputRef}
         placeholder={getComposerPlaceholder(mode, channel?.name, conversation?.otherUserName)}
@@ -132,6 +137,7 @@ export function DmChatAreaContent({
         onEmoji={onEmoji}
         onSend={onSend}
       />
+      )}
     </div>
   );
 }

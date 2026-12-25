@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ModalDialog } from "@/components/ui/modal-dialog";
 import { addCandidate, type SerializedJobPosting } from "@/lib/actions/recruitment";
+import { runAction } from "@/lib/run-action";
 
 const SOURCES = ["LinkedIn", "Indeed", "Referral", "Direct", "Other"];
 
@@ -24,14 +25,14 @@ export function AddCandidateModal({ jobs, activeJob, onClose, onAdded }: Readonl
     const fd = new FormData(e.currentTarget);
     setError(null);
     startTransition(async () => {
-      const result = await addCandidate({
+      const result = await runAction(() => addCandidate({
         jobId: fd.get("jobId") as string,
         name: fd.get("name") as string,
         email: fd.get("email") as string,
         phone: (fd.get("phone") as string) || undefined,
         source: (fd.get("source") as string) || undefined,
-      });
-      if (!result.ok) { setError(result.error); return; }
+      }));
+      if (!result.ok) { setError(result.message); return; }
       onClose();
       onAdded("Candidate added successfully!");
       router.refresh();

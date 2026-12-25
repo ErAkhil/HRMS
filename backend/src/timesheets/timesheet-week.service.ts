@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { toDate, toKey, todayIn, type DayKey } from '../leave/leave-dates';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
-import { dayTotals, isEditable, weekDays } from './timesheets.logic';
+import { dayTotals, isEditable, OPEN_PROJECTS, weekDays, type Employment } from './timesheets.logic';
 
 const none = <T>() => Promise.resolve<T[]>([]);
 
@@ -23,6 +23,12 @@ export class TimesheetWeekService {
     const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { timezone: true } });
     if (!org) throw new NotFoundException('Organization not found');
     return todayIn(org.timezone);
+  }
+
+  async employment(orgId: string, employeeId: string): Promise<Employment> {
+    const e = await this.prisma.employee.findFirst({ where: { id: employeeId, orgId }, select: { startDate: true, endDate: true } });
+    if (!e) throw new NotFoundException('Employee not found');
+    return { start: toKey(e.startDate), end: e.endDate ? toKey(e.endDate) : null };
   }
 
   /** The week as the grid shows it; nothing is created when there is no timesheet yet. */
@@ -82,11 +88,13 @@ export class TimesheetWeekService {
    * Checks every project and task against the org and the person, and returns each task's project so an
    * entry logged against a task still counts towards that project in reports.
    */
-  async checkRefs(orgId: string, employeeId: string, refs: readonly Ref[]): Promise<Map<string, string | null>> {
+  async checkRefs(orgId: string, employeeId: string, refs: readonly Ref[], monday: DayKey): Promise<Map<string, string | null>> {
     const projectIds = [...new Set(refs.map((r) => r.projectId).filter((id): id is string => !!id))];
     const taskIds = [...new Set(refs.map((r) => r.taskId).filter((id): id is string => !!id))];
     const [projects, tasks] = await Promise.all([
-      projectIds.length ? this.prisma.project.findMany({ where: { id: { in: projectIds }, orgId }, select: { id: true } }) : none<{ id: string }>(),
+      projectIds.length
+        ? this.prisma.project.findMany({ where: { id: { in: projectIds }, orgId }, select: { id: true, status: true } })
+        : none<{ id: string; status: string }>(),
       taskIds.length
         ? this.prisma.task.findMany({
             // A task they already logged hours against stays usable after it is handed to someone else, or the week could never be saved again.
@@ -96,6 +104,7 @@ export class TimesheetWeekService {
         : none<{ id: string; projectId: string | null }>(),
     ]);
     if (projects.length !== projectIds.length) throw new BadRequestException('Project not found');
+    await this.checkOpen(employeeId, monday, projects.filter((p) => !(OPEN_PROJECTS as readonly string[]).includes(p.status)).map((p) => p.id));
     if (tasks.length !== taskIds.length) throw new BadRequestException('You can only log time against tasks assigned to you');
 
     const taskProject = new Map(tasks.map((t) => [t.id, t.projectId]));
@@ -105,6 +114,17 @@ export class TimesheetWeekService {
       }
     }
     return taskProject;
+  }
+
+  /** A closed project takes no new hours; ones already in this week stay, or the week could never be saved again. */
+  private async checkOpen(employeeId: string, monday: DayKey, closedIds: string[]) {
+    if (!closedIds.length) return;
+    const kept = await this.prisma.timesheetEntry.findMany({
+      where: { projectId: { in: closedIds }, timesheet: { employeeId, weekStart: toDate(monday) } },
+      select: { projectId: true },
+      distinct: ['projectId'],
+    });
+    if (kept.length < closedIds.length) throw new BadRequestException('That project is completed or cancelled, so it no longer takes hours');
   }
 
   /**

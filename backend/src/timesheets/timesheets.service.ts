@@ -44,12 +44,12 @@ export class TimesheetsService {
   /** Replaces the whole week with the grid's rows in one transaction. */
   async saveWeek(user: JwtPayload, dto: SaveWeekDto) {
     const employeeId = this.weeks.employeeOf(user);
-    const today = await this.weeks.today(user.orgId);
+    const [today, employment] = await Promise.all([this.weeks.today(user.orgId), this.weeks.employment(user.orgId, employeeId)]);
     const monday = mondayOf(dayOrThrow(dto.week));
     const entries = rowsToEntries(dto.rows, weekDays(monday));
-    const problem = weekEntriesProblem(entries, monday, today);
+    const problem = weekEntriesProblem(entries, monday, today, employment);
     if (problem) throw new BadRequestException(problem);
-    const taskProject = await this.weeks.checkRefs(user.orgId, employeeId, entries);
+    const taskProject = await this.weeks.checkRefs(user.orgId, employeeId, entries, monday);
 
     const exists = await this.prisma.timesheet.findUnique({
       where: { employeeId_weekStart: { employeeId, weekStart: toDate(monday) } },
@@ -76,12 +76,12 @@ export class TimesheetsService {
 
   async addEntry(user: JwtPayload, dto: CreateEntryDto) {
     const employeeId = this.weeks.employeeOf(user);
-    const today = await this.weeks.today(user.orgId);
+    const [today, employment] = await Promise.all([this.weeks.today(user.orgId), this.weeks.employment(user.orgId, employeeId)]);
     const date = dayOrThrow(dto.date);
     const monday = mondayOf(date);
-    const problem = weekEntriesProblem([{ date, minutes: dto.minutes }], monday, today);
+    const problem = weekEntriesProblem([{ date, minutes: dto.minutes }], monday, today, employment);
     if (problem) throw new BadRequestException(problem);
-    const taskProject = await this.weeks.checkRefs(user.orgId, employeeId, [dto]);
+    const taskProject = await this.weeks.checkRefs(user.orgId, employeeId, [dto], monday);
 
     await this.prisma.$transaction(async (tx) => {
       const timesheetId = await this.weeks.openForEdit(tx, user.orgId, employeeId, monday);
@@ -104,15 +104,15 @@ export class TimesheetsService {
   async updateEntry(user: JwtPayload, entryId: string, dto: UpdateEntryDto) {
     const employeeId = this.weeks.employeeOf(user);
     const entry = await this.ownEntry(user, employeeId, entryId);
-    const today = await this.weeks.today(user.orgId);
+    const [today, employment] = await Promise.all([this.weeks.today(user.orgId), this.weeks.employment(user.orgId, employeeId)]);
     const monday = toKey(entry.timesheet.weekStart);
     const date = dto.date === undefined ? toKey(entry.date) : dayOrThrow(dto.date);
     const minutes = dto.minutes ?? entry.minutes;
-    const problem = weekEntriesProblem([{ date, minutes }], monday, today);
+    const problem = weekEntriesProblem([{ date, minutes }], monday, today, employment);
     if (problem) throw new BadRequestException(problem);
     const projectId = dto.projectId === undefined ? entry.projectId : dto.projectId || null;
     const taskId = dto.taskId === undefined ? entry.taskId : dto.taskId || null;
-    const taskProject = await this.weeks.checkRefs(user.orgId, employeeId, [{ projectId, taskId }]);
+    const taskProject = await this.weeks.checkRefs(user.orgId, employeeId, [{ projectId, taskId }], monday);
 
     await this.prisma.$transaction(async (tx) => {
       await this.weeks.reopen(tx, entry.timesheetId);

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect, storageFor, watchProblems } from "./fixtures";
 import { callApi, signInApi } from "./api";
@@ -5,6 +6,12 @@ import { callApi, signInApi } from "./api";
 type Counts = { upcoming: number; live: number; past: number };
 type MeetingItem = { id: string; title: string; scheduledAt: string };
 type MeetingPage = { items: MeetingItem[]; total: number; page: number; pageSize: number; counts: Counts };
+
+// Meetings can only be booked in the future, so past ones are booked ahead and then moved back in the test database.
+const CONTAINER = process.env.E2E_DB_CONTAINER ?? "hrms-postgres";
+const DB = process.env.E2E_DB_NAME ?? "hrms_test_copy";
+const moveMeeting = (id: string, at: Date) =>
+  execFileSync("docker", ["exec", CONTAINER, "psql", "-U", "postgres", "-d", DB, "-v", "ON_ERROR_STOP=1", "-tAc", `update meetings set "scheduledAt" = '${at.toISOString()}' where id = '${id}'`]);
 
 const PAGE_SIZE = 25;
 const marker = `Paging${Date.now()}`;
@@ -31,9 +38,15 @@ test.describe("meetings", () => {
     test.setTimeout(180_000);
     token = (await signInApi(request, "SUPER_ADMIN")).token;
     const [someone] = await callApi<{ id: string }[]>(request, token, "GET", "/meetings/employees");
-    const schedule = (title: string, at: Date, durationMins: number) => callApi(request, token, "POST", "/meetings", {
-      title, type: "Team", date: localDay(at), time: localTime(at), durationMins, platform: "Zoom", participantIds: [someone.id],
-    });
+    let slot = 0;
+    const schedule = async (title: string, at: Date, durationMins: number) => {
+      const ahead = new Date(Date.now() + (2 + slot++) * 86_400_000);
+      ahead.setHours(9, 0, 0, 0);
+      const { id } = await callApi<{ id: string }>(request, token, "POST", "/meetings", {
+        title, type: "Team", date: localDay(ahead), time: localTime(ahead), durationMins, platform: "Zoom", participantIds: [someone.id],
+      });
+      moveMeeting(id, at);
+    };
     // Days before the oldest past meeting, so this run's meetings end the past tab even when earlier runs left theirs; 01 is the oldest.
     const { counts } = await pastPage(request, 1);
     const oldest = (await pastPage(request, lastPage(counts.past))).items.at(-1);

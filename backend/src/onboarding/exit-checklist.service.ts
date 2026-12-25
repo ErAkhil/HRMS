@@ -28,7 +28,12 @@ export class ExitChecklistService {
     const [employees, editable, remindable] = await Promise.all([
       this.prisma.employee.findMany({
         where,
-        include: { department: { select: { name: true } }, exitChecklist: { select: { tasks: true } } },
+        include: {
+          department: { select: { name: true } },
+          exitChecklist: { select: { tasks: true } },
+          // What HR has to collect before they go.
+          assets: { where: { orgId: user.orgId, status: 'ASSIGNED' }, select: { id: true, tag: true, name: true, category: true }, orderBy: [{ tag: 'asc' }, { id: 'asc' }] },
+        },
         orderBy: { endDate: 'desc' },
       }),
       this.prisma.employee.findMany({ where: { AND: [scope, where] }, select: { id: true } }),
@@ -49,6 +54,8 @@ export class ExitChecklistService {
       // Why someone leaves is between them, their manager and HR; other managers only see that they are leaving.
       reason: remindableIds.has(emp.id) ? emp.exitReason ?? 'Resignation' : null,
       tasks: remindableIds.has(emp.id) ? parseExitTasks(emp.exitChecklist?.tasks) : [],
+      assets: remindableIds.has(emp.id) ? emp.assets : [],
+      isActive: emp.isActive,
       canEdit: editableIds.has(emp.id),
       canRemind: remindableIds.has(emp.id),
     }));

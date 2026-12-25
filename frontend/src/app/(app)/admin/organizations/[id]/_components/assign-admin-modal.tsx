@@ -3,11 +3,12 @@
 import { useState, useTransition } from "react";
 import { ModalDialog } from "@/components/ui/modal-dialog";
 import { assignOrgAdmin, type Org } from "@/lib/actions/organizations";
+import { runAction } from "@/lib/run-action";
 
 interface Props {
   org: Org;
   onClose: () => void;
-  onAssigned: (email: string, tempPassword: string | null) => void;
+  onAssigned: (email: string, tempPassword: string | null, invited: boolean | null) => void;
 }
 
 export function AssignAdminModal({ org, onClose, onAssigned }: Readonly<Props>) {
@@ -19,9 +20,9 @@ export function AssignAdminModal({ org, onClose, onAssigned }: Readonly<Props>) 
     const fd = new FormData(e.currentTarget);
     setError(null);
     startTransition(async () => {
-      const result = await assignOrgAdmin(org.id, { name: String(fd.get("name") ?? ""), email: String(fd.get("email") ?? "") });
-      if (!result.ok) { setError(result.error); return; }
-      onAssigned(result.email, result.tempPassword);
+      const result = await runAction(() => assignOrgAdmin(org.id, { name: String(fd.get("name") ?? ""), email: String(fd.get("email") ?? "") }));
+      if (!result.ok) { setError(result.message); return; }
+      onAssigned(result.data.email, result.data.tempPassword, result.data.invited);
     });
   }
 

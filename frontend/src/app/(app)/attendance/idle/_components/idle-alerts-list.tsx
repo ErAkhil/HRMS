@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
+import { runAction } from "@/lib/run-action";
 import { resolveIdleAlert, type IdleAlert } from "@/lib/actions/idle";
 
 type Props = { alerts: IdleAlert[]; showAll: boolean; date?: string };
@@ -20,7 +21,8 @@ export function IdleAlertsList({ alerts, showAll, date }: Readonly<Props>) {
 
   async function resolve(id: string) {
     setBusy(id);
-    const result = await resolveIdleAlert(id);
+    const outcome = await runAction(() => resolveIdleAlert(id));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setBusy(null);
     setToast(result.ok ? "Alert resolved" : result.error);
     if (result.ok) router.refresh();

@@ -2,18 +2,19 @@ import { IsEmail, IsString, IsOptional, IsNumber, IsEnum, Max, MaxLength, Min } 
 import { Type } from 'class-transformer';
 import { UserRole } from '@prisma/client';
 import { MAX_SALARY } from './salary-limit';
+import { RequiredText } from './text-fields';
 
 export class CreateEmployeeDto {
-  @IsString()
+  @RequiredText(100)
   firstName: string;
 
-  @IsString()
+  @RequiredText(100)
   lastName: string;
 
   @IsEmail()
   email: string;
 
-  @IsString()
+  @RequiredText(150)
   title: string;
 
   @IsOptional()
@@ -24,7 +25,9 @@ export class CreateEmployeeDto {
   @IsString()
   employmentType?: string;
 
+  /** YYYY-MM-DD; the range is checked by startDateRefusal() in the service. */
   @IsString()
+  @MaxLength(10)
   startDate: string;
 
   @Type(() => Number)

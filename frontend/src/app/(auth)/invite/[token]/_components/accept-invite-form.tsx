@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { acceptInvitation } from "@/lib/actions/invitations";
 import { NewPasswordFields, isAcceptablePassword } from "@/components/auth/new-password-fields";
+import { runAction } from "@/lib/run-action";
 
 export function AcceptInviteForm({ token, email }: { token: string; email: string }) {
   const router = useRouter();
@@ -19,10 +20,11 @@ export function AcceptInviteForm({ token, email }: { token: string; email: strin
     if (!isAcceptablePassword(next, confirm)) return;
     setError(null);
     startTransition(async () => {
-      const result = await acceptInvitation({ token, password: next });
-      if (!result.ok) { setError(result.error); return; }
-      const signedIn = await signIn("credentials", { email: result.email, password: next, redirect: false });
-      if (signedIn?.error) {
+      const result = await runAction(() => acceptInvitation({ token, password: next }));
+      if (!result.ok) { setError(result.message); return; }
+      // The account exists now: if signing in fails (even on a dropped connection), the login page still works.
+      const signedIn = await signIn("credentials", { email: result.data.email, password: next, redirect: false }).catch(() => null);
+      if (!signedIn || signedIn.error) {
         router.push("/login");
         return;
       }

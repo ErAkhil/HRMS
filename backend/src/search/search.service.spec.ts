@@ -3,6 +3,10 @@ import type { Plan } from '@prisma/client';
 import type { PlanService } from '../plan/plan.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import { SearchService } from './search.service';
+import { hiddenFromDirectory } from '../employees/directory-visibility';
+
+jest.mock('../employees/directory-visibility', () => ({ hiddenFromDirectory: jest.fn().mockResolvedValue([]) }));
+const hidden = hiddenFromDirectory as jest.MockedFunction<typeof hiddenFromDirectory>;
 
 const onPlan = (plan: Plan) => ({ planOf: jest.fn().mockResolvedValue(plan) }) as unknown as PlanService;
 
@@ -104,9 +108,15 @@ describe('SearchService meeting results', () => {
     expect(whereOf(meeting)).toEqual({ AND: [{ orgId: 'o1', OR: [{ participants: { some: { employeeId: 'me' } } }, { createdById: 'u1' }] }, title] });
   });
 
-  it('keeps managers to their own company', async () => {
+  it('limits managers, like employees, to meetings they join or scheduled', async () => {
     const { search, meeting } = setup();
     await search.globalSearch('sync', { sub: 'u1', orgId: 'o1', employeeId: 'me', role: 'MANAGER' } as JwtPayload);
+    expect(whereOf(meeting)).toEqual({ AND: [{ orgId: 'o1', OR: [{ participants: { some: { employeeId: 'me' } } }, { createdById: 'u1' }] }, title] });
+  });
+
+  it('keeps HR to their own company', async () => {
+    const { search, meeting } = setup();
+    await search.globalSearch('sync', { sub: 'u1', orgId: 'o1', employeeId: 'me', role: 'HR_ADMIN' } as JwtPayload);
     expect(whereOf(meeting)).toEqual({ AND: [{ orgId: 'o1' }, title] });
   });
 
@@ -116,5 +126,48 @@ describe('SearchService meeting results', () => {
     await search.globalSearch('sync', { sub: 'u2', orgId: 'o1', employeeId: null, role: 'EMPLOYEE' } as JwtPayload);
     expect(meeting.findMany).toHaveBeenCalledTimes(2);
     expect(whereOf(meeting, 1)).toEqual({ AND: [{ orgId: 'o1', OR: [{ participants: { some: { employeeId: '__NONE__' } } }, { createdById: 'u2' }] }, title] });
+  });
+});
+
+describe('SearchService task results', () => {
+  async function taskWhere(role: JwtPayload['role'], employeeId: string | null = 'me') {
+    const none = { findMany: jest.fn().mockResolvedValue([]) };
+    const task = { findMany: jest.fn().mockResolvedValue([]) };
+    const prisma = {
+      employee: none, task, project: none, meeting: none, course: none, jobPosting: none, candidate: none, goal: none, leaveRequest: none,
+    } as unknown as PrismaService;
+    await new SearchService(prisma, onPlan('PRO_MAX')).globalSearch('zebra', { sub: 'u1', orgId: 'o1', employeeId, role } as JwtPayload);
+    const call = task.findMany.mock.calls[0] as [{ where: { AND: unknown[] } }] | undefined;
+    return call?.[0].where.AND[0];
+  }
+
+  it('uses the task board scope: a manager gets their own and their reports’ tasks, not HR’s', async () => {
+    await expect(taskWhere('MANAGER')).resolves.toEqual({ orgId: 'o1', OR: [{ assigneeId: 'me' }, { createdById: 'me' }, { assignee: { managerId: 'me' } }] });
+    await expect(taskWhere('EMPLOYEE')).resolves.toEqual({ orgId: 'o1', OR: [{ assigneeId: 'me' }, { createdById: 'me' }] });
+    await expect(taskWhere('HR_ADMIN')).resolves.toEqual({ orgId: 'o1' });
+    await expect(taskWhere('MANAGER', null)).resolves.toBeUndefined();
+  });
+});
+
+describe('SearchService employee results', () => {
+  async function employeeWhere(hiddenIds: string[]) {
+    hidden.mockResolvedValueOnce(hiddenIds);
+    const none = { findMany: jest.fn().mockResolvedValue([]) };
+    const employee = { findMany: jest.fn().mockResolvedValue([]) };
+    const prisma = {
+      employee, task: none, project: none, meeting: none, course: none, jobPosting: none, candidate: none, goal: none, leaveRequest: none,
+    } as unknown as PrismaService;
+    const user = { sub: 'u9', orgId: 'o1', employeeId: 'me', role: 'EMPLOYEE' } as JwtPayload;
+    await new SearchService(prisma, onPlan('PRO_MAX')).globalSearch('priya', user);
+    expect(hidden).toHaveBeenLastCalledWith(prisma, user);
+    return (employee.findMany.mock.calls[0] as [{ where: Record<string, unknown> }])[0].where;
+  }
+
+  it('leaves out people who chose not to show in the directory', async () => {
+    expect((await employeeWhere(['e7'])).id).toEqual({ notIn: ['e7'] });
+  });
+
+  it('adds no filter when nobody is hidden from this viewer', async () => {
+    expect(await employeeWhere([])).not.toHaveProperty('id');
   });
 });

@@ -95,4 +95,37 @@ describe('EmployeesService.findOne', () => {
       prisma.employee.findFirst.mockResolvedValue({ id: 'e1', managerId: null, startDate: new Date(), salary: 1, goals: [], user: { role: 'SUPER_ADMIN', email: 'a@x.com' } });
       await expect(service.findOne('e1', as(viewer))).resolves.toMatchObject({ role });
     });
+
+  const hiddenPeople = [{ employee: { id: 'e1', managerId: 'm1' } }, { employee: { id: 'boss', managerId: null } }];
+  const profile = { id: 'e1', managerId: 'boss', manager: { id: 'boss', firstName: 'B', lastName: 'S' }, startDate: new Date(), salary: 1, goals: [], user: { role: 'EMPLOYEE', email: 'a@x.com' } };
+
+  it('is not found by a colleague when the person hid themselves from the directory', async () => {
+    const { prisma, service, as } = setup({ forEmployee: jest.fn().mockResolvedValue([]) });
+    prisma.user.findMany.mockResolvedValue(hiddenPeople);
+    prisma.employee.findFirst.mockResolvedValue(profile);
+    await expect(service.findOne('e1', { ...as('EMPLOYEE'), employeeId: 'x9' })).rejects.toThrow('Employee not found');
+  });
+
+  it('is still shown to HR and to their own manager, without naming a hidden manager to the manager', async () => {
+    const hr = setup({ forEmployee: jest.fn().mockResolvedValue([]) });
+    hr.prisma.employee.findFirst.mockResolvedValue(profile);
+    await expect(hr.service.findOne('e1', hr.as('HR_ADMIN'))).resolves.toMatchObject({ id: 'e1', manager: { id: 'boss' } });
+    const own = setup({ forEmployee: jest.fn().mockResolvedValue([]) });
+    own.prisma.user.findMany.mockResolvedValue(hiddenPeople);
+    own.prisma.employee.findFirst.mockResolvedValue({ ...profile, managerId: 'm1', manager: { id: 'boss', firstName: 'B', lastName: 'S' } });
+    await expect(own.service.findOne('e1', { ...own.as('MANAGER'), employeeId: 'm1' })).resolves.toMatchObject({ id: 'e1', manager: null });
+  });
+});
+
+describe('EmployeesService.findAll and hidden managers', () => {
+  it("doesn't name a manager hidden from the viewer", async () => {
+    const { prisma, service, as } = setup();
+    prisma.user.findMany.mockResolvedValue([{ employee: { id: 'boss', managerId: null } }]);
+    prisma.employee.findMany.mockResolvedValue([
+      { id: 'e2', firstName: 'A', lastName: 'B', startDate: new Date(), department: null, manager: { id: 'boss', firstName: 'B', lastName: 'S' } },
+      { id: 'e3', firstName: 'C', lastName: 'D', startDate: new Date(), department: null, manager: { id: 'm1', firstName: 'M', lastName: 'O' } },
+    ]);
+    const { items } = await service.findAll({ ...as('EMPLOYEE'), employeeId: 'e2' });
+    expect(items.map((i) => i.manager?.id ?? null)).toEqual([null, 'm1']);
+  });
 });

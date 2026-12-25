@@ -20,11 +20,12 @@ const TYPE_ICONS: Record<string, string> = {
   dm: "💬",
   channel: "📢",
   call: "📞",
+  announcement: "📣",
 };
 
 type RtNotif = {
   id: string;
-  type: "dm" | "channel" | "call";
+  type: "dm" | "channel" | "call" | "announcement";
   title: string;
   description: string;
   href: string;
@@ -114,6 +115,22 @@ export function Notification() {
     ]);
   }, [currentUserId]);
 
+  const handleAnnouncement = useCallback((data: unknown) => {
+    const p = data as { id: string; title: string; requiresAck: boolean };
+    setRtNotifs((prev) => [
+      {
+        id: `ann-${p.id}-${Date.now()}`,
+        type: "announcement",
+        title: p.requiresAck ? "Please confirm an announcement" : "New announcement",
+        description: p.title.length > 70 ? p.title.slice(0, 70) + "…" : p.title,
+        href: "/announcements",
+        time: "Just now",
+        read: false,
+      },
+      ...prev.slice(0, 9),
+    ]);
+  }, []);
+
   // An admin changed this person's role or their company's plan; the menu and page access depend on both.
   const handleSessionChanged = useCallback(() => {
     void update({ refresh: true }).then(() => router.refresh());
@@ -124,6 +141,7 @@ export function Notification() {
     "message:new": handleMessageNew,
     "call:invite": handleCallInvite,
     "session:changed": handleSessionChanged,
+    "announcement:new": handleAnnouncement,
   });
 
   // ─── Derived state ────────────────────────────────────────────────────────────

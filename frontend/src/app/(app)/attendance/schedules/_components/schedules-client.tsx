@@ -12,6 +12,7 @@ import { ScheduleForm } from "./schedule-form";
 import { ScheduleAssign } from "./schedule-assign";
 import { AttendanceRulesCard } from "./attendance-rules-card";
 import { IdleSettingsCard } from "./idle-settings-card";
+import { runAction } from "@/lib/run-action";
 import type { IdleConfig, IdleEmployee } from "@/lib/actions/idle";
 
 type Props = {
@@ -41,7 +42,8 @@ export function SchedulesClient({ settings, fallback, schedules, employees, idle
   async function handleDelete(s: WorkSchedule) {
     if (!window.confirm(`Delete ${s.name}?`)) return;
     setBusy(s.id);
-    const result = await deleteWorkSchedule(s.id);
+    const outcome = await runAction(() => deleteWorkSchedule(s.id));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setBusy(null);
     if (result.ok) done("Schedule deleted");
     else setToast(result.error);

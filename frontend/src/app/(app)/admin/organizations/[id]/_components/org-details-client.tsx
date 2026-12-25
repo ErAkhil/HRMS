@@ -23,10 +23,12 @@ export function OrgDetailsClient({ org, isOwn }: Readonly<Props>) {
   const [assigning, setAssigning] = useState(false);
   const [login, setLogin] = useState<{ email: string; password: string } | null>(null);
 
-  function handleAssigned(email: string, password: string | null) {
+  function handleAssigned(email: string, password: string | null, invited: boolean | null) {
     setAssigning(false);
     if (password) setLogin({ email, password });
-    else setToast(`${email} is now the HR admin and signs in with their own password, or uses Forgot password if they never chose one`);
+    else if (invited === false) setToast(`${email} is now the HR admin, but the invitation email could not be sent. Use "Send invitation again" on this page`);
+    else if (invited) setToast(`${email} is now the HR admin. They never signed in, so an invitation to set a password was emailed to them`);
+    else setToast(`${email} is now the HR admin and signs in with their own password (Forgot password works if they lost it)`);
   }
 
   return (

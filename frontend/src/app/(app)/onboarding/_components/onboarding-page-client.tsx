@@ -9,6 +9,7 @@ import Link from "next/link";
 import { createOnboarding, type ActiveEmployee, type OnboardingRecord } from "@/lib/actions/onboarding";
 import { NewOnboardingModal } from "./new-onboarding-modal";
 import { OnboardingChecklistModal } from "./onboarding-checklist-modal";
+import { runAction } from "@/lib/run-action";
 
 type Stats = {
   inProgress: number;
@@ -92,13 +93,13 @@ export function OnboardingPageClient({ records: initialRecords, stats, available
     const fd = new FormData(e.currentTarget);
     setFormError(null);
     startTransition(async () => {
-      const result = await createOnboarding({
+      const result = await runAction(() => createOnboarding({
         employeeId: fd.get("employeeId") as string,
         startDate: fd.get("startDate") as string,
         dueDate: (fd.get("dueDate") as string) || undefined,
-      });
+      }));
       if (!result.ok) {
-        setFormError(result.error);
+        setFormError(result.message);
         return;
       }
       setShowModal(false);

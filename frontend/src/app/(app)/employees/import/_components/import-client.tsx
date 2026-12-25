@@ -13,6 +13,7 @@ import { ImportSuccess } from "./import-success";
 import { ActionError, SeatWarningNote } from "../../_components/seat-notice";
 import type { InviteOutcome } from "../../_components/invitation-note";
 import { sendInvitations } from "@/lib/actions/invitations";
+import { runAction, LOAD_FAILED } from "@/lib/run-action";
 
 const INVITE_BATCH = 500;
 
@@ -21,10 +22,10 @@ async function inviteAll(userIds: string[]): Promise<InviteOutcome> {
   let sent = 0;
   let failed = 0;
   for (let i = 0; i < userIds.length; i += INVITE_BATCH) {
-    const result = await sendInvitations(userIds.slice(i, i + INVITE_BATCH));
-    if (!result.ok) return { error: sent ? `${result.error} (${sent} were sent before this)` : result.error };
-    sent += result.sent;
-    failed += result.failed;
+    const result = await runAction(() => sendInvitations(userIds.slice(i, i + INVITE_BATCH)));
+    if (!result.ok) return { error: sent ? `${result.message} (${sent} were sent before this)` : result.message };
+    sent += result.data.sent;
+    failed += result.data.failed;
   }
   if (failed) return { error: `the mail server did not accept ${failed} of ${sent + failed} emails; the Email Log shows why. ${sent} were sent.` };
   return { sent };
@@ -60,7 +61,10 @@ export function ImportClient() {
     startTransition(async () => {
       const read = readEmployeeCsv(await file.text());
       if (!read.ok) { setError({ error: read.error }); return; }
-      const result = await previewEmployeeImport(read.rows);
+      // Wrapped so a refusal keeps its seatLimit flag; runAction only turns a dropped request into a message.
+      const answer = await runAction(() => previewEmployeeImport(read.rows).then((value) => ({ value })), LOAD_FAILED);
+      if (!answer.ok) { setError({ error: answer.message }); return; }
+      const result = answer.data.value;
       if (!result.ok) { setError(result); return; }
       setChecked({ fileName: file.name, rows: read.rows, ignored: read.ignored, preview: result });
     });
@@ -70,7 +74,9 @@ export function ImportClient() {
     if (!checked) return;
     setError(null);
     startTransition(async () => {
-      const result = await commitEmployeeImport(checked.rows);
+      const answer = await runAction(() => commitEmployeeImport(checked.rows).then((value) => ({ value })));
+      if (!answer.ok) { setError({ error: answer.message }); return; }
+      const result = answer.data.value;
       if (!result.ok) { setError(result); return; }
       // Everyone is already created; invitations failing only changes the message.
       setInvited(invite && result.userIds.length ? await inviteAll(result.userIds) : null);

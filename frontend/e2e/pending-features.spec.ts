@@ -3,26 +3,29 @@ import { test, expect, storageFor, watchProblems } from "./fixtures";
 test.describe("settings preferences persistence", () => {
   test.use({ storageState: storageFor("EMPLOYEE") });
 
-  test("saves email digest and privacy settings across reload and links to profile", async ({ page }) => {
+  test("saves notification and privacy settings across reload and links to profile", async ({ page }) => {
     const problems = watchProblems(page);
     await page.goto("/settings");
 
-    const weekly = page.getByLabel(/weekly digest/i);
-    await weekly.check();
-    await expect(page.getByText(/email digest preference saved/i)).toBeVisible({ timeout: 15_000 });
+    const overdue = page.getByLabel(/overdue tasks/i);
+    const prevOverdue = await overdue.isChecked();
+    await overdue.setChecked(!prevOverdue);
+    await expect(page.getByText(/notification preference saved/i)).toBeVisible({ timeout: 15_000 });
 
-    const onlineCheckbox = page.getByLabel(/allow colleagues to see my online status/i);
-    const prevOnline = await onlineCheckbox.isChecked();
-    await onlineCheckbox.setChecked(!prevOnline);
+    const directory = page.getByLabel(/show my profile in company directory/i);
+    const prevDirectory = await directory.isChecked();
+    await directory.setChecked(!prevDirectory);
     await expect(page.getByText(/privacy preference saved/i)).toBeVisible({ timeout: 15_000 });
 
     await page.reload();
-    await expect(page.getByLabel(/weekly digest/i)).toBeChecked();
-    await expect(page.getByLabel(/allow colleagues to see my online status/i)).toBeChecked({ checked: !prevOnline });
+    await expect(page.getByLabel(/overdue tasks/i)).toBeChecked({ checked: !prevOverdue });
+    await expect(page.getByLabel(/show my profile in company directory/i)).toBeChecked({ checked: !prevDirectory });
 
     // Restore original settings
-    await page.getByLabel(/daily digest/i).check();
-    await page.getByLabel(/allow colleagues to see my online status/i).setChecked(prevOnline);
+    await page.getByLabel(/overdue tasks/i).setChecked(prevOverdue);
+    await expect(page.getByText(/notification preference saved/i)).toBeVisible({ timeout: 15_000 });
+    await page.getByLabel(/show my profile in company directory/i).setChecked(prevDirectory);
+    await expect(page.getByText(/privacy preference saved/i)).toBeVisible({ timeout: 15_000 });
 
     await page.getByRole("link", { name: /view profile/i }).click();
     await expect(page).toHaveURL(/\/profile/);
@@ -82,7 +85,7 @@ test.describe("contact inquiry and upgrade support link", () => {
     const ctx = await browser.newContext({ storageState: storageFor("EMPLOYEE") });
     const page = await ctx.newPage();
     await page.goto("/upgrade");
-    await page.getByRole("link", { name: /reach out to support/i }).click();
+    await page.getByRole("link", { name: /contact us/i }).click();
     await expect(page).toHaveURL(/\/contact/);
     await ctx.close();
   });

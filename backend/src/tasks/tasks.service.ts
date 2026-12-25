@@ -1,8 +1,7 @@
-import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { CreateTaskDto } from './dto/create-task.dto';
-import type { CreateProjectDto } from './dto/create-project.dto';
 import type { UpdateTaskDto } from './dto/update-task.dto';
 import type { TaskStatus } from '@prisma/client';
 import { zonedInstant } from '../attendance/attendance-time';
@@ -10,6 +9,7 @@ import { addDays, todayIn } from '../leave/leave-dates';
 import { orgTimeZone } from '../meetings/org-time-zone';
 import { dueBefore, PENDING_TASK, rankWorkload, taskListScope, taskSummaryScope, WORKLOAD_SHOWN } from './task-summary.logic';
 import { manageableEmployees } from '../attendance/attendance-scope';
+import { assignableEmployees, assigneeProblem, LOCKED_TIMESHEET_STATUSES, mayReassignTasks, OPEN_PROJECT_STATUSES, taskWriteProblem, taskWriteScope } from './task-access.logic';
 
 @Injectable()
 export class TasksService {
@@ -18,6 +18,7 @@ export class TasksService {
   private serializeTask(t: {
     id: string; title: string; description: string | null;
     status: string; priority: string; dueDate: Date | null;
+    assigneeId: string | null; projectId: string | null;
     project: { name: string } | null;
     assignee: { firstName: string; lastName: string; avatarUrl: string | null } | null;
   }) {
@@ -26,6 +27,7 @@ export class TasksService {
       status: t.status, priority: t.priority,
       dueDate: t.dueDate?.toISOString() ?? null,
       project: t.project, assignee: t.assignee,
+      assigneeId: t.assigneeId, projectId: t.projectId,
     };
   }
 
@@ -59,28 +61,6 @@ export class TasksService {
     return rows.map((row) => this.serializeTask(row));
   }
 
-  async getProjects(user: JwtPayload) {
-    const rows = await this.prisma.project.findMany({
-      where: { orgId: user.orgId },
-      include: {
-        _count: { select: { tasks: true } },
-        tasks: { select: { status: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-    return rows.map((p) => {
-      const total = p._count.tasks;
-      const done = p.tasks.filter((t) => t.status === 'DONE').length;
-      return {
-        id: p.id, name: p.name, description: p.description, status: p.status,
-        startDate: p.startDate?.toISOString() ?? null,
-        dueDate: p.dueDate?.toISOString() ?? null,
-        totalTasks: total, doneTasks: done,
-        progress: total > 0 ? Math.round((done / total) * 100) : 0,
-      };
-    });
-  }
-
   async getTeamWorkload(user: JwtPayload) {
     const empty = { members: [], teamSize: 0, withTasks: 0 };
     const scope = manageableEmployees(user);
@@ -108,14 +88,40 @@ export class TasksService {
     return { members, teamSize, withTasks: ranked.length };
   }
 
+  /** Active people the caller may pick as an assignee in the task forms. */
+  async getAssignees(user: JwtPayload) {
+    const where = assignableEmployees(user);
+    if (!where) return [];
+    const rows = await this.prisma.employee.findMany({
+      where,
+      select: { id: true, firstName: true, lastName: true },
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { id: 'asc' }],
+    });
+    return rows.map((e) => ({ id: e.id, name: `${e.firstName} ${e.lastName}` }));
+  }
+
+  private async checkAssignee(user: JwtPayload, assigneeId: string) {
+    const person = await this.prisma.employee.findFirst({
+      where: { id: assigneeId, orgId: user.orgId },
+      select: { id: true, isActive: true, managerId: true },
+    });
+    if (!person) throw new NotFoundException('Assignee not found');
+    const problem = assigneeProblem(user, person);
+    if (problem) throw (person.isActive ? new ForbiddenException(problem) : new BadRequestException(problem));
+  }
+
+  private async checkProject(user: JwtPayload, projectId: string) {
+    const project = await this.prisma.project.findFirst({ where: { id: projectId, orgId: user.orgId }, select: { status: true } });
+    if (!project) throw new NotFoundException('Project not found');
+    if (!OPEN_PROJECT_STATUSES.includes(project.status)) throw new BadRequestException('This project is closed, so it cannot take tasks');
+  }
+
   async createTask(dto: CreateTaskDto, user: JwtPayload) {
     if (!user.employeeId) throw new BadRequestException('No employee profile');
-    const [assignee, project] = await Promise.all([
-      dto.assigneeId ? this.prisma.employee.findFirst({ where: { id: dto.assigneeId, orgId: user.orgId }, select: { id: true } }) : true,
-      dto.projectId ? this.prisma.project.findFirst({ where: { id: dto.projectId, orgId: user.orgId }, select: { id: true } }) : true,
+    await Promise.all([
+      dto.assigneeId ? this.checkAssignee(user, dto.assigneeId) : null,
+      dto.projectId ? this.checkProject(user, dto.projectId) : null,
     ]);
-    if (!assignee) throw new NotFoundException('Assignee not found');
-    if (!project) throw new NotFoundException('Project not found');
     return this.prisma.task.create({
       data: {
         orgId: user.orgId,
@@ -131,25 +137,23 @@ export class TasksService {
     });
   }
 
-  // Employees may only touch tasks they created or are assigned; deleting is creator-only.
-  private async findOwnedTask(taskId: string, user: JwtPayload, action: 'edit' | 'delete') {
-    const task = await this.prisma.task.findFirst({
-      where: { id: taskId, orgId: user.orgId },
-      select: { id: true, createdById: true, assigneeId: true },
+  // Never wider than the list: a task the caller can't see answers 404, like one from another company.
+  private async findWritableTask(taskId: string, user: JwtPayload, action: 'edit' | 'delete') {
+    const where = taskWriteScope(user, taskId);
+    const task = where && await this.prisma.task.findFirst({
+      where,
+      select: { id: true, title: true, status: true, updatedAt: true, createdById: true, assigneeId: true, projectId: true },
     });
     if (!task) throw new NotFoundException('Task not found');
-    if (user.role === 'EMPLOYEE') {
-      const isCreator = !!user.employeeId && task.createdById === user.employeeId;
-      const isAssignee = !!user.employeeId && task.assigneeId === user.employeeId;
-      if (action === 'delete' ? !isCreator : !(isCreator || isAssignee)) {
-        throw new ForbiddenException(`You cannot ${action} this task`);
-      }
-    }
+    const problem = taskWriteProblem(user, task, action);
+    if (problem) throw new ForbiddenException(problem);
     return task;
   }
 
   async updateTaskStatus(taskId: string, status: TaskStatus, user: JwtPayload) {
-    await this.findOwnedTask(taskId, user, 'edit');
+    const task = await this.findWritableTask(taskId, user, 'edit');
+    // No write when nothing changes, so updatedAt of a DONE task stays the moment it was finished.
+    if (task.status === status) return { success: true };
     await this.prisma.task.update({
       where: { id: taskId },
       data: { status, updatedAt: new Date() },
@@ -158,37 +162,42 @@ export class TasksService {
   }
 
   async updateTask(taskId: string, dto: UpdateTaskDto, user: JwtPayload) {
-    await this.findOwnedTask(taskId, user, 'edit');
+    const task = await this.findWritableTask(taskId, user, 'edit');
+    const reassigning = (dto.assigneeId !== undefined && dto.assigneeId !== task.assigneeId)
+      || (dto.projectId !== undefined && dto.projectId !== task.projectId);
+    if (reassigning && !mayReassignTasks(user)) throw new ForbiddenException('Only a manager or HR can change who a task is for or its project');
+    await Promise.all([
+      dto.assigneeId && dto.assigneeId !== task.assigneeId ? this.checkAssignee(user, dto.assigneeId) : null,
+      dto.projectId && dto.projectId !== task.projectId ? this.checkProject(user, dto.projectId) : null,
+    ]);
     await this.prisma.task.update({
       where: { id: taskId },
       data: {
         ...(dto.title !== undefined && { title: dto.title }),
+        ...(dto.description !== undefined && { description: dto.description }),
         ...(dto.priority !== undefined && { priority: dto.priority }),
         ...(dto.dueDate !== undefined && {
           dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
         }),
-        updatedAt: new Date(),
+        ...(dto.assigneeId !== undefined && { assigneeId: dto.assigneeId }),
+        ...(dto.projectId !== undefined && { projectId: dto.projectId }),
+        // There is no completedAt column: a DONE task keeps updatedAt as its completion time, so "completed today" stays true.
+        updatedAt: task.status === 'DONE' ? task.updatedAt : new Date(),
       },
     });
     return { success: true };
   }
 
   async deleteTask(taskId: string, user: JwtPayload) {
-    await this.findOwnedTask(taskId, user, 'delete');
+    const task = await this.findWritableTask(taskId, user, 'delete');
+    const locked = await this.prisma.timesheetEntry.count({
+      where: { taskId, timesheet: { orgId: user.orgId, status: { in: LOCKED_TIMESHEET_STATUSES } } },
+    });
+    if (locked > 0) {
+      throw new ConflictException(`"${task.title}" has hours on a submitted or approved timesheet, so it can't be deleted. Mark it done instead.`);
+    }
     await this.prisma.task.delete({ where: { id: taskId } });
     return { success: true };
-  }
-
-  async createProject(dto: CreateProjectDto, user: JwtPayload) {
-    return this.prisma.project.create({
-      data: {
-        orgId: user.orgId,
-        name: dto.name,
-        description: dto.description,
-        startDate: dto.startDate ? new Date(dto.startDate) : undefined,
-        dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
-      },
-    });
   }
 
   async getSummary(user: JwtPayload) {

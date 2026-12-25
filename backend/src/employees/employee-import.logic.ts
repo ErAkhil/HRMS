@@ -1,3 +1,5 @@
+import { startDateRefusal } from './employee-edit.logic';
+
 export const MAX_IMPORT_ROWS = 2000;
 
 export const IMPORT_ROLES = ['EMPLOYEE', 'MANAGER', 'HR_ADMIN'] as const;
@@ -94,7 +96,8 @@ function cleanRow(row: ImportRow, line: number, ctx: ImportContext, errors: stri
   else if (ctx.takenEmails.has(email)) errors.push('This email is already in use');
   if (role === 'SUPER_ADMIN') errors.push('Super admins cannot be imported');
   else if (role === null) errors.push('Role must be EMPLOYEE, MANAGER or HR_ADMIN');
-  if (!isDay(joinDate)) errors.push('Join date must be a real date written YYYY-MM-DD');
+  const dateRefusal = startDateRefusal(joinDate, ctx.today);
+  if (dateRefusal) errors.push(dateRefusal.replace('Start date', 'Join date'));
   if (salary === null) errors.push('Annual salary must be a number, like 85000');
   if (managerEmail && managerEmail === email) errors.push('Someone cannot be their own manager');
 

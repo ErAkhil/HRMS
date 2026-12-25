@@ -2,6 +2,7 @@
 
 import { useTransition } from "react";
 import { resendAdminInvitation } from "@/lib/actions/organizations";
+import { runAction } from "@/lib/run-action";
 
 interface Props {
   orgId: string;
@@ -15,9 +16,9 @@ export function AdminWaitingCard({ orgId, onReplace, onNotice }: Readonly<Props>
 
   function resend() {
     startTransition(async () => {
-      const result = await resendAdminInvitation(orgId);
-      if (!result.ok) { onNotice(result.error); return; }
-      onNotice(result.sent
+      const result = await runAction(() => resendAdminInvitation(orgId));
+      if (!result.ok) { onNotice(result.message); return; }
+      onNotice(result.data.sent
         ? "Invitation emailed again. The earlier link no longer works."
         : "The invitation could not be emailed. Please try again later.");
     });

@@ -7,6 +7,7 @@ import { Toast } from "@/components/ui/toast";
 type DeptData = { name: string; count: number };
 
 type ReportsData = {
+  scope: "company" | "team";
   totalEmployees: number;
   openJobs: number;
   deptData: DeptData[];
@@ -23,6 +24,7 @@ export function ReportsClient({ data }: Readonly<{ data: ReportsData }>) {
   const doneTasks = data.taskMap["DONE"] ?? 0;
   const totalTasks = Object.values(data.taskMap).reduce((a, b) => a + b, 0);
   const taskCompletionRate = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
+  const team = data.scope === "team";
 
   return (
     <div className="space-y-5">
@@ -30,14 +32,14 @@ export function ReportsClient({ data }: Readonly<{ data: ReportsData }>) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-dark dark:text-white">Reports & Analytics</h1>
-          <p className="mt-0.5 text-xs text-dark-5 dark:text-dark-6">Workforce intelligence · Live data</p>
+          <p className="mt-0.5 text-xs text-dark-5 dark:text-dark-6">{team ? "Your team: your direct reports and the tasks on your board" : "Workforce intelligence · Live data"}</p>
         </div>
         <div className="flex gap-2">
           <button
             onClick={() => {
               const lines = [
-                "Workforce Report",
-                `Total Employees,${data.totalEmployees}`,
+                team ? "Team Report" : "Workforce Report",
+                `${team ? "Team Members" : "Total Employees"},${data.totalEmployees}`,
                 `Open Positions,${data.openJobs}`,
                 `Task Completion Rate,${taskCompletionRate}%`,
                 `Approved Leaves,${approvedLeave}`,
@@ -68,7 +70,7 @@ export function ReportsClient({ data }: Readonly<{ data: ReportsData }>) {
       {/* KPI Cards */}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         {[
-          { label: "Total Headcount", value: data.totalEmployees.toString(), change: "Active employees", up: true, bg: "bg-primary-50 dark:bg-primary-900/20", color: "text-primary-600 dark:text-primary-300" },
+          { label: team ? "Your Team" : "Total Headcount", value: data.totalEmployees.toString(), change: team ? "Active direct reports" : "Active employees", up: true, bg: "bg-primary-50 dark:bg-primary-900/20", color: "text-primary-600 dark:text-primary-300" },
           { label: "Open Positions", value: data.openJobs.toString(), change: "Active job postings", up: data.openJobs === 0, bg: "bg-amber-light dark:bg-amber-dark/20", color: "text-amber-dark" },
           { label: "Task Completion", value: `${taskCompletionRate}%`, change: `${doneTasks} of ${totalTasks} tasks done`, up: taskCompletionRate > 50, bg: "bg-emerald-light dark:bg-emerald-dark/20", color: "text-emerald-dark dark:text-emerald" },
           { label: "Leaves (Approved)", value: approvedLeave.toString(), change: `${pendingLeave} pending review`, up: true, bg: "bg-violet-light dark:bg-violet-dark/20", color: "text-violet-dark dark:text-violet-300" },
@@ -88,7 +90,7 @@ export function ReportsClient({ data }: Readonly<{ data: ReportsData }>) {
       <div className="grid gap-4 md:grid-cols-12">
         <div className="md:col-span-7 rounded-xl bg-white p-5 shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold text-dark dark:text-white">Headcount by Department</h2>
+            <h2 className="font-semibold text-dark dark:text-white">{team ? "Your Team by Department" : "Headcount by Department"}</h2>
             <Link href="/employees" className="text-xs text-primary-600 hover:underline dark:text-primary-400">View All →</Link>
           </div>
           {data.deptData.length === 0 ? (
@@ -116,7 +118,7 @@ export function ReportsClient({ data }: Readonly<{ data: ReportsData }>) {
         <div className="md:col-span-5 flex flex-col gap-4">
           {/* Leave Summary */}
           <div className="rounded-xl bg-white p-5 shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
-            <h2 className="font-semibold text-dark dark:text-white mb-3">Leave Summary</h2>
+            <h2 className="font-semibold text-dark dark:text-white mb-3">{team ? "Your Team's Leave" : "Leave Summary"}</h2>
             <div className="space-y-2">
               {[
                 { label: "Approved", count: data.leaveMap["APPROVED"] ?? 0, color: "text-emerald-dark dark:text-emerald", bg: "bg-emerald-light dark:bg-emerald-dark/20" },
@@ -138,7 +140,7 @@ export function ReportsClient({ data }: Readonly<{ data: ReportsData }>) {
 
           {/* Task Summary */}
           <div className="rounded-xl bg-white p-5 shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
-            <h2 className="font-semibold text-dark dark:text-white mb-3">Task Summary</h2>
+            <h2 className="font-semibold text-dark dark:text-white mb-3">{team ? "Your Tasks and Your Team's" : "Task Summary"}</h2>
             <div className="space-y-2">
               {[
                 { label: "To Do", count: data.taskMap["TODO"] ?? 0 },

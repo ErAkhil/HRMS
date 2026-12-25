@@ -18,10 +18,12 @@ export default async function ApprovalsPage({ searchParams }: Readonly<{ searchP
     leaveType: leaveTypeParam(sp.type),
     search: (typeof sp.search === "string" ? sp.search.trim() : "").slice(0, 100) || undefined,
   };
-  const data = await getLeaveRequests({ scope: "approvals", status: "PENDING", ...filters }).catch(orElse(NO_REQUESTS));
+  const loaded = await getLeaveRequests({ scope: "approvals", status: "PENDING", ...filters }).catch(orElse(null));
+  // An empty queue reads as "all caught up", so a failed load is shown as such.
+  const data = loaded ?? NO_REQUESTS;
 
   const lastPage = lastPageOf(data);
-  if (data.page > lastPage) redirect(approvalsHref({ ...filters, page: lastPage }));
+  if (loaded && data.page > lastPage) redirect(approvalsHref({ ...filters, page: lastPage }));
 
   const requests = data.items.map((r) => ({
     id: r.id,
@@ -45,6 +47,7 @@ export default async function ApprovalsPage({ searchParams }: Readonly<{ searchP
       filters={filters}
       page={{ page: data.page, pageSize: data.pageSize, total: data.total }}
       pendingCount={data.pending}
+      loadFailed={!loaded}
     />
   );
 }

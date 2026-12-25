@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { resetPassword } from "@/lib/actions/password-reset";
 import { NewPasswordFields, isAcceptablePassword } from "@/components/auth/new-password-fields";
+import { runAction } from "@/lib/run-action";
 
 export function ResetPasswordForm({ token }: { token: string }) {
   const [next, setNext] = useState("");
@@ -17,10 +18,10 @@ export function ResetPasswordForm({ token }: { token: string }) {
     if (!isAcceptablePassword(next, confirm)) return;
     setSaving(true);
     setError(null);
-    const result = await resetPassword({ token, newPassword: next });
+    const result = await runAction(() => resetPassword({ token, newPassword: next }));
     setSaving(false);
     if (result.ok) setDone(true);
-    else setError(result.error);
+    else setError(result.message);
   }
 
   if (done) {

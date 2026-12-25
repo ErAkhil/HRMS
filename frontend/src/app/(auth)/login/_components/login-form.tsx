@@ -39,6 +39,9 @@ export function LoginForm({ callbackUrl }: { callbackUrl: string }) {
 
       router.push(callbackUrl);
       router.refresh();
+    } catch {
+      // signIn rejects when the request never reaches the app (offline, dropped connection).
+      setError("We couldn't reach Monja. Check your connection and try again.");
     } finally {
       setLoading(false);
     }

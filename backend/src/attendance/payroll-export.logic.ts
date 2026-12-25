@@ -21,6 +21,7 @@ export type PayrollLeave = { paid: number; unpaid: number; halfOff: HalfDayPerio
 export type PayrollInput = {
   /** Working days the employee was employed for, up to the last day being counted. */
   workingDays: DayKey[];
+  /** Attendance within the employment, any day of the month. */
   days: PayrollDay[];
   leave: Map<DayKey, PayrollLeave>;
   /** Expected minutes on a working day, given the half taken off (if any). */
@@ -51,12 +52,14 @@ export function summarize(m: PayrollInput) {
   }
   return {
     workingDays: m.workingDays.length,
-    presentDays: count((d) => WORKED.includes(d.status)) + count((d) => d.status === 'HALF_DAY') * 0.5,
+    // Present days sit beside working days; work on a weekend or holiday is reported on its own (and as overtime).
+    presentDays: count((d) => working.has(d.day) && WORKED.includes(d.status)) + count((d) => working.has(d.day) && d.status === 'HALF_DAY') * 0.5,
+    offDaysWorked: count((d) => !working.has(d.day) && WORKED.includes(d.status)) + count((d) => !working.has(d.day) && d.status === 'HALF_DAY') * 0.5,
     paidLeaveDays: paid,
     unpaidLeaveDays: unpaid,
     absentDays: count((d) => d.status === 'ABSENT' && working.has(d.day)),
     onDutyDays: count((d) => d.status === 'ON_DUTY'),
-    halfDays: count((d) => d.status === 'HALF_DAY'),
+    halfDays: count((d) => working.has(d.day) && d.status === 'HALF_DAY'),
     lateDays: count((d) => d.lateMinutes > 0),
     lateMinutes: sum((d) => d.lateMinutes),
     earlyDays: count((d) => d.earlyMinutes > 0),
@@ -79,6 +82,7 @@ export type PayrollSummary = ReturnType<typeof summarize>;
 export const PAYROLL_COLUMNS: [keyof PayrollSummary, string][] = [
   ['workingDays', 'Working days'],
   ['presentDays', 'Present days'],
+  ['offDaysWorked', 'Weekend/holiday days worked'],
   ['paidLeaveDays', 'Paid leave days'],
   ['unpaidLeaveDays', 'Unpaid leave days'],
   ['absentDays', 'Absent days'],

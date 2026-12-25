@@ -81,9 +81,9 @@ export class AttendanceContextService {
     return !holiday || holiday.optional;
   }
 
-  async approvedLeaveOn(employeeId: string, day: DayKey): Promise<ApprovedLeaveOnDay> {
+  async approvedLeaveOn(employeeId: string, day: DayKey, db: Prisma.TransactionClient = this.prisma): Promise<ApprovedLeaveOnDay> {
     const date = toDate(day);
-    const rows = await this.prisma.leaveRequest.findMany({
+    const rows = await db.leaveRequest.findMany({
       where: { employeeId, status: 'APPROVED', startDate: { lte: date }, endDate: { gte: date } },
       select: { leaveType: true, halfDay: true, halfDayPeriod: true },
     });

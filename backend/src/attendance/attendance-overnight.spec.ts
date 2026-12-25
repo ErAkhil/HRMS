@@ -33,7 +33,7 @@ type Change = Partial<Omit<Row, 'breakMinutes'>> & { breakMinutes?: number | { i
 
 function setup(schedule: typeof NIGHT, lastRun = '2026-12-15') {
   const rows: Row[] = [];
-  const employee = { firstName: 'A', lastName: 'B', avatarUrl: null, title: 'T', workSchedule: schedule };
+  const employee = { userId: 'u1', manager: null, firstName: 'A', lastName: 'B', avatarUrl: null, title: 'T', workSchedule: schedule };
   const settled = { day: toDate(lastRun) };
   let leaves: { leaveType: string; halfDay: boolean; halfDayPeriod: 'FIRST' | 'SECOND' | null; employeeId: string; status: string }[] = [];
   const add = (data: Partial<Row>) => {
@@ -55,7 +55,14 @@ function setup(schedule: typeof NIGHT, lastRun = '2026-12-15') {
   const breaks: { recordId: string; start: Date; end: Date; minutes: number }[] = [];
   const prisma = {
     $transaction: (run: (tx: unknown) => Promise<unknown>) => run(prisma),
+    $queryRaw: () => Promise.resolve([]),
+    $executeRaw: () => Promise.resolve(0),
+    user: { findMany: () => Promise.resolve([]) },
     breakPeriod: {
+      createMany: ({ data }: { data: (typeof breaks)[number][] }) => {
+        breaks.push(...data);
+        return Promise.resolve({ count: data.length });
+      },
       create: ({ data }: { data: (typeof breaks)[number] }) => {
         breaks.push(data);
         return Promise.resolve(data);
@@ -68,7 +75,7 @@ function setup(schedule: typeof NIGHT, lastRun = '2026-12-15') {
         timezone: TZ, workDays: [1, 2, 3, 4, 5], attendanceMinHours: 4, attendanceRequireLocation: false,
         compOffFullDayMinutes: 480, compOffHalfDayMinutes: 240, compOffValidDays: 0,
       }),
-      findUniqueOrThrow: () => Promise.resolve({ attendanceLastRun: settled.day }),
+      findUniqueOrThrow: () => Promise.resolve({ attendanceLastRun: settled.day, createdAt: new Date('2020-01-01T00:00:00Z') }),
       update: ({ data }: { data: { attendanceLastRun: Date } }) => {
         settled.day = data.attendanceLastRun;
         return Promise.resolve({});
@@ -77,8 +84,7 @@ function setup(schedule: typeof NIGHT, lastRun = '2026-12-15') {
     employee: {
       findFirst: () => Promise.resolve(employee),
       // The employee joined on D, so earlier days have nothing to settle.
-      findMany: ({ where }: { where: { startDate: { lt: Date } } }) =>
-        Promise.resolve(where.startDate.lt > toDate(D) ? [{ id: 'e1', workSchedule: schedule }] : []),
+      findMany: () => Promise.resolve([{ id: 'e1', startDate: toDate(D), endDate: null, createdAt: new Date('2020-01-01T00:00:00Z'), workSchedule: schedule }]),
     },
     workSchedule: { findFirst: () => Promise.resolve(null), findMany: () => Promise.resolve([schedule]) },
     holiday: { findUnique: () => Promise.resolve(null) },
@@ -117,8 +123,9 @@ function setup(schedule: typeof NIGHT, lastRun = '2026-12-15') {
   const context = new AttendanceContextService(prisma, { hasPlan: () => Promise.resolve(true) } as unknown as PlanService);
   const compOffs = { syncDay: () => Promise.resolve() } as unknown as CompOffService;
   const emitToOrg = jest.fn();
+  const emitToUser = jest.fn();
   const autoClockedOut = jest.fn();
-  const clock = new AttendanceClockService(prisma, { emitToOrg } as unknown as EventsGateway, {} as GeolocationService, context, compOffs);
+  const clock = new AttendanceClockService(prisma, { emitToOrg, emitToUser } as unknown as EventsGateway, {} as GeolocationService, context, compOffs);
   const days = new AttendanceDayService(prisma, context, compOffs, { autoClockedOut } as unknown as AttendanceNotifier);
   const user = { sub: 'u1', orgId: 'o1', employeeId: 'e1', role: 'EMPLOYEE' } as JwtPayload;
   const on = <T>(day: string, hhmm: string, work: () => Promise<T>) => {
@@ -126,7 +133,7 @@ function setup(schedule: typeof NIGHT, lastRun = '2026-12-15') {
     return work();
   };
   return {
-    rows, add, emitToOrg, autoClockedOut, breaks,
+    rows, add, emitToOrg, emitToUser, autoClockedOut, breaks,
     approveLeave: () => { leaves = [{ leaveType: 'ANNUAL', halfDay: false, halfDayPeriod: null, employeeId: 'e1', status: 'APPROVED' }]; },
     approveHalves: (...halves: ('FIRST' | 'SECOND')[]) => {
       leaves = halves.map((halfDayPeriod) => ({ leaveType: 'ANNUAL', halfDay: true, halfDayPeriod, employeeId: 'e1', status: 'APPROVED' }));
@@ -150,7 +157,9 @@ describe('checking in over an existing record', () => {
     await s.checkIn(D, '09:30');
     expect(s.rows).toHaveLength(1);
     expect(s.rows[0]).toMatchObject({ status: 'LATE', lateMinutes: 30, checkIn: at(D, '09:30'), notes: null });
-    expect(s.emitToOrg).toHaveBeenCalledWith('o1', 'attendance:status-changed', { employeeId: 'e1', previousStatus: 'ABSENT', status: 'LATE' });
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(s.emitToOrg).not.toHaveBeenCalled();
+    expect(s.emitToUser).toHaveBeenCalledWith('u1', 'attendance:status-changed', { employeeId: 'e1', previousStatus: 'ABSENT', status: 'LATE' });
     await s.checkOut(D, '18:00');
     expect(s.rows[0]).toMatchObject({ status: 'LATE', hoursWorked: 8.5, earlyMinutes: null });
   });

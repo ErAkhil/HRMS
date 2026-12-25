@@ -1,6 +1,7 @@
 "use client";
 
 import type { SerializedMeeting } from "@/lib/actions/meetings";
+import { webLink } from "./web-link";
 
 interface Props {
   meeting: SerializedMeeting;
@@ -49,10 +50,12 @@ export function MeetingDetailsModal({ meeting, onClose }: Readonly<Props>) {
           </Row>
           <Row label="Platform">{meeting.platform}</Row>
           <Row label="Link">
-            {meeting.meetingUrl ? (
-              <a href={meeting.meetingUrl} target="_blank" rel="noopener noreferrer" className="break-all text-primary-600 hover:text-primary-700">
+            {webLink(meeting.meetingUrl) ? (
+              <a href={webLink(meeting.meetingUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className="break-all text-primary-600 hover:text-primary-700">
                 {meeting.meetingUrl}
               </a>
+            ) : meeting.meetingUrl ? (
+              <span className="break-all text-dark-5 dark:text-dark-6">{meeting.meetingUrl} (not a web address)</span>
             ) : (
               <span className="text-dark-5 dark:text-dark-6">No link added</span>
             )}

@@ -14,6 +14,7 @@ import { userListHref } from "../users/_components/user-list-href";
 import { InviteCell } from "../users/_components/invite-cell";
 import type { UserInvitation } from "@/lib/actions/invitations";
 import { ReassignReportsDialog } from "./reassign-reports-dialog";
+import { runAction } from "@/lib/run-action";
 
 function getInitials(name: string) {
   return name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2);
@@ -37,19 +38,20 @@ export function UserRolesTable({ data, filters, invitations }: Readonly<{ data: 
   const isLocked = (u: OrgUser) => u.role === "SUPER_ADMIN" && !canManageSuperAdmin;
 
   async function handleRoleChange(userId: string, newRole: UserRole) {
-    const result = await updateUserRole({ userId, role: newRole });
-    setToast(result.ok ? "Role updated successfully." : result.error);
+    const result = await runAction(() => updateUserRole({ userId, role: newRole }));
+    setToast(result.ok ? "Role updated successfully." : result.message);
     if (result.ok) router.refresh();
   }
 
   function toggle(u: OrgUser, reassignTo?: string | null) {
     startTransition(async () => {
-      const result = await setUserActive(u.id, !u.isActive, reassignTo);
-      if (!result.ok) {
-        if (leaving) setDialogError(result.error);
-        else setToast(result.error);
+      const outcome = await runAction(() => setUserActive(u.id, !u.isActive, reassignTo));
+      if (!outcome.ok) {
+        if (leaving) setDialogError(outcome.message);
+        else setToast(outcome.message);
         return;
       }
+      const result = outcome.data;
       setLeaving(null);
       const moved = result.reassigned ? ` ${result.reassigned} ${result.reassigned === 1 ? "report was" : "reports were"} moved.` : "";
       const seats = result.seatWarning?.limit

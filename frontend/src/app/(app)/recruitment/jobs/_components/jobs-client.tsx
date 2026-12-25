@@ -8,6 +8,7 @@ import { Toast } from "@/components/ui/toast";
 import { saveJob, setJobOpen, type JobInput } from "@/lib/actions/recruitment";
 import { JobCard, type JobRow } from "./job-card";
 import { JobFormModal } from "./job-form-modal";
+import { runAction } from "@/lib/run-action";
 
 interface Props {
   jobs: JobRow[];
@@ -32,8 +33,8 @@ export function JobsClient({ jobs, departments }: Readonly<Props>) {
   function handleSave(data: JobInput) {
     const id = editing && editing !== "new" ? editing.id : undefined;
     startTransition(async () => {
-      const result = await saveJob(data, id);
-      if (!result.ok) { setError(result.error); return; }
+      const result = await runAction(() => saveJob(data, id));
+      if (!result.ok) { setError(result.message); return; }
       setEditing(null);
       setToast(id ? "Job updated" : "Job posted");
       router.refresh();
@@ -42,8 +43,8 @@ export function JobsClient({ jobs, departments }: Readonly<Props>) {
 
   function handleSetOpen(job: JobRow, isActive: boolean) {
     startTransition(async () => {
-      const result = await setJobOpen(job.id, isActive);
-      setToast(result.ok ? `${job.title} ${isActive ? "reopened" : "closed"}` : result.error);
+      const result = await runAction(() => setJobOpen(job.id, isActive));
+      setToast(result.ok ? `${job.title} ${isActive ? "reopened" : "closed"}` : result.message);
       router.refresh();
     });
   }

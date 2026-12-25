@@ -24,6 +24,7 @@ function matches(row: Row, where: Row): boolean {
   return Object.entries(where).every(([key, want]) => {
     if (want === undefined) return true;
     if (key === 'OR') return (want as Row[]).some((w) => matches(row, w));
+    if (key === 'NOT') return !matches(row, want as Row);
     if (key === 'AND') return (want as Row[]).every((w) => matches(row, w));
     if (!(key in row)) throw new Error(`Unknown field ${key}`);
     const value = row[key];
@@ -84,7 +85,8 @@ const request = (employeeId: string, managerId: string | null, status: string, a
     id: `r${String(++n).padStart(4, '0')}`, employeeId, status, approvals, createdAt, updatedAt: createdAt,
     leaveType: n % 2 ? 'ANNUAL' : 'SICK', reason: `Trip ${n}`, days: 1, approvedAt: null, cancelledAt: null,
     startDate: toDate('2026-06-01'), endDate: toDate(n % 4 < 2 ? '2026-06-01' : '2099-06-01'),
-    employee: { orgId, managerId, firstName: employeeId, lastName: 'X', avatarUrl: null, department: null },
+    // e-gone has left: their open requests leave every queue and can't be decided.
+    employee: { orgId, managerId, isActive: employeeId !== 'e-gone', firstName: employeeId, lastName: 'X', avatarUrl: null, department: null },
   };
 };
 const REQUESTS = [
@@ -134,6 +136,7 @@ function everyone(handovers: Handover[]): OrgPeople {
     userOfEmployee: new Map(people.flatMap((p) => (p.employeeId ? [[p.employeeId, p.id] as const] : []))),
     admins: people.filter((p) => p.isActive && (p.role === 'HR_ADMIN' || p.role === 'SUPER_ADMIN')).map((p) => p.id),
     handovers,
+    complete: true,
   };
 }
 
@@ -154,7 +157,7 @@ describe('leave approvals, page by page', () => {
       const { service, approvals } = setup(handovers);
       const people = everyone(handovers);
       const admin = user.role === 'HR_ADMIN' || user.role === 'SUPER_ADMIN';
-      const expected = newestFirst.filter((r) => r.employee.orgId === 'o1' && r.employeeId !== user.employeeId && (
+      const expected = newestFirst.filter((r) => r.employee.orgId === 'o1' && r.employeeId !== user.employeeId && !(r.status === 'PENDING' && !r.employee.isActive) && (
         approvals.access(r as unknown as RoutedRequest, user, people).canDecide
         || r.approvals.some((a) => a.decidedBy === id)
         || admin || (user.role === 'MANAGER' && r.employee.managerId === user.employeeId)

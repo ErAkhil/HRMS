@@ -13,6 +13,8 @@ export type ChannelItem = {
   lastMessage: string | null;
   lastMessageAt: string | null;
   unread: number;
+  /** Member of the channel; reading a public channel doesn't make anyone one. */
+  joined: boolean;
 };
 
 export type ChannelMessage = {
@@ -83,6 +85,42 @@ export async function sendMessage(
   }
   revalidatePath("/collaboration/messages");
   return { ok: true, message };
+}
+
+type Done = { ok: true } | { ok: false; error: string };
+
+export async function joinChannel(channelId: string): Promise<Done> {
+  await requireAuth();
+  try {
+    await api.post<unknown>(`/collaboration/channels/${encodeURIComponent(channelId)}/join`);
+  } catch (err) {
+    return actionFailure(err, "Could not join the channel");
+  }
+  revalidatePath("/collaboration/messages");
+  return { ok: true };
+}
+
+export async function leaveChannel(channelId: string): Promise<Done> {
+  await requireAuth();
+  try {
+    await api.delete<unknown>(`/collaboration/channels/${encodeURIComponent(channelId)}/participants/me`);
+  } catch (err) {
+    return actionFailure(err, "Could not leave the channel");
+  }
+  revalidatePath("/collaboration");
+  revalidatePath("/collaboration/messages");
+  return { ok: true };
+}
+
+/** Only your own messages; they are removed for everyone. */
+export async function deleteChannelMessage(messageId: string): Promise<Done> {
+  await requireAuth();
+  try {
+    await api.delete<unknown>(`/collaboration/messages/${encodeURIComponent(messageId)}`);
+  } catch (err) {
+    return actionFailure(err, "Could not delete the message");
+  }
+  return { ok: true };
 }
 
 export async function markChannelRead(channelId: string) {

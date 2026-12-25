@@ -3,17 +3,23 @@ import { Prisma, type AttendanceRecord } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../events/events.gateway';
 import { GeolocationService } from '../common/services/geolocation.service';
-import { toDate } from '../leave/leave-dates';
+import { toDate, type DayKey } from '../leave/leave-dates';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
-import { AttendanceContextService, type AttendanceOrgContext } from './attendance-context.service';
+import { AttendanceContextService, type ApprovedLeaveOnDay, type AttendanceOrgContext } from './attendance-context.service';
 import { CompOffService } from './comp-off.service';
 import {
-  checkInProblem, checkOutStatus, earlyBy, expectedDay, hasPunctuality, lateBy, overBreakBy, statusAfterCheckIn, workedMinutes,
+  type ScheduleRule, checkInProblem, checkOutStatus, earlyBy, expectedDay, hasPunctuality, lateBy, overBreakBy, statusAfterCheckIn, workedMinutes,
 } from './attendance-status.logic';
 import { formatHHMM, minutesFrom, zonedInstant } from './attendance-time';
 import { breakMinutesBetween, closedBreak } from './break-periods.logic';
+import { emitToWatchers } from './attendance-audience';
+import { lockLeaveOf } from '../leave/leave-attendance.service';
 
 type Location = { latitude?: number; longitude?: number };
+type CheckInFacts = {
+  employeeId: string; day: DayKey; existing: AttendanceRecord | null; leave: ApprovedLeaveOnDay; working: boolean;
+  where: Awaited<ReturnType<AttendanceClockService['place']>>; schedule: ScheduleRule; ctx: AttendanceOrgContext; now: Date;
+};
 const EMPLOYEE_CARD = { select: { firstName: true, lastName: true, avatarUrl: true, title: true } } as const;
 
 @Injectable()
@@ -84,13 +90,35 @@ export class AttendanceClockService {
     const problem = checkInProblem(existing);
     if (problem) throw new BadRequestException(problem);
 
-    const leave = await this.context.approvedLeaveOn(employeeId, day);
-    if (leave.fullDayOff) throw new BadRequestException('You are on approved leave today');
-
     const [working, where] = await Promise.all([
       this.context.isWorkingDay(ctx, day),
       this.place(user.orgId, loc, ctx),
     ]);
+    // Under the employee's leave lock, like approving leave: an approval running now finishes first and is seen here,
+    // and one starting now sees this clock-in, so a full day off is never approved for a day that was worked.
+    const { record, previousStatus } = await this.prisma.$transaction(async (tx) => {
+      await lockLeaveOf(tx, employeeId);
+      const leave = await this.context.approvedLeaveOn(employeeId, day, tx);
+      if (leave.fullDayOff) throw new BadRequestException('You are on approved leave today');
+      return this.saveCheckIn(tx, { employeeId, day, existing, leave, working, where, schedule, ctx, now });
+    }, { maxWait: 10_000, timeout: 20_000 });
+
+    emitToWatchers(this.prisma, this.events, user.orgId, employeeId, [
+      ['attendance:checkin', {
+        employeeId,
+        name: `${record.employee.firstName} ${record.employee.lastName}`,
+        avatarUrl: record.employee.avatarUrl,
+        title: record.employee.title,
+        checkIn: record.checkIn?.toISOString(),
+        status: record.status,
+      }],
+      ['attendance:status-changed', { employeeId, previousStatus, status: record.status }],
+    ]);
+    return record;
+  }
+
+  private async saveCheckIn(tx: Prisma.TransactionClient, c: CheckInFacts) {
+    const { employeeId, day, existing, leave, working, where, schedule, ctx, now } = c;
     // Nobody is late on a day they weren't scheduled to work.
     const late = working && hasPunctuality(existing?.status, leave.halfOff)
       ? lateBy(minutesFrom(day, now, ctx.timezone), expectedDay(schedule, leave.halfOff), schedule.lateGraceMinutes)
@@ -107,30 +135,20 @@ export class AttendanceClockService {
       ...(existing?.status === 'ABSENT' && { notes: null }),
     };
     const record = existing
-      ? await this.fillCheckIn(existing, data)
-      : await this.prisma.attendanceRecord.create({ data: { employeeId, date: toDate(day), ...data }, include: { employee: EMPLOYEE_CARD } })
+      ? await this.fillCheckIn(tx, existing, data)
+      : await tx.attendanceRecord.create({ data: { employeeId, date: toDate(day), ...data }, include: { employee: EMPLOYEE_CARD } })
         .catch((err: unknown) => {
           if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new BadRequestException('Already checked in today');
           throw err;
         });
-
-    this.events.emitToOrg(user.orgId, 'attendance:checkin', {
-      employeeId,
-      name: `${record.employee.firstName} ${record.employee.lastName}`,
-      avatarUrl: record.employee.avatarUrl,
-      title: record.employee.title,
-      checkIn: record.checkIn?.toISOString(),
-      status: record.status,
-    });
-    this.events.emitToOrg(user.orgId, 'attendance:status-changed', { employeeId, previousStatus: existing?.status ?? null, status: record.status });
-    return record;
+    return { record, previousStatus: existing?.status ?? null };
   }
 
   /** Guarded on the status it was decided from, so leave approved a moment ago isn't overwritten. */
-  private async fillCheckIn(existing: Pick<AttendanceRecord, 'id' | 'status'>, data: Prisma.AttendanceRecordUpdateManyMutationInput) {
-    const { count } = await this.prisma.attendanceRecord.updateMany({ where: { id: existing.id, status: existing.status, checkIn: null }, data });
+  private async fillCheckIn(tx: Prisma.TransactionClient, existing: Pick<AttendanceRecord, 'id' | 'status'>, data: Prisma.AttendanceRecordUpdateManyMutationInput) {
+    const { count } = await tx.attendanceRecord.updateMany({ where: { id: existing.id, status: existing.status, checkIn: null }, data });
     if (!count) throw new ConflictException('Your attendance was just updated. Refresh and try again.');
-    return this.prisma.attendanceRecord.findUniqueOrThrow({ where: { id: existing.id }, include: { employee: EMPLOYEE_CARD } });
+    return tx.attendanceRecord.findUniqueOrThrow({ where: { id: existing.id }, include: { employee: EMPLOYEE_CARD } });
   }
 
   async checkOut(user: JwtPayload, loc: Location) {
@@ -140,23 +158,31 @@ export class AttendanceClockService {
     const { day, record, schedule } = await this.context.currentDay(employeeId, ctx, now);
     if (!record?.checkIn || record.checkOut) throw new BadRequestException('Cannot check out');
 
-    const breakMinutes = record.breakMinutes + (record.breakStartedAt ? Math.round((now.getTime() - record.breakStartedAt.getTime()) / 60_000) : 0);
     const [leave, working, where] = await Promise.all([
       this.context.approvedLeaveOn(employeeId, day),
       this.context.isWorkingDay(ctx, day),
       this.place(user.orgId, loc, ctx),
     ]);
     const expected = expectedDay(schedule, leave.halfOff);
-    const worked = workedMinutes(record.checkIn, now, breakMinutes + record.idleMinutes);
-    const status = checkOutStatus({ current: record.status, worked, minHours: ctx.minHours, halfDayLeave: leave.halfOff !== null });
+    const checkIn = record.checkIn;
     const early = working && hasPunctuality(record.status, leave.halfOff)
       ? earlyBy(minutesFrom(day, now, ctx.timezone), expected, schedule.earlyGraceMinutes, false)
       : 0;
-    const overBreak = working ? overBreakBy(breakMinutes, expected) : 0;
 
-    const openBreak = record.breakStartedAt ? closedBreak(record.id, record.breakStartedAt, now) : null;
     // Guarded on checkOut: null so two simultaneous check-outs can't both apply.
-    const count = await this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
+      // An end-break sent at the same moment may have just closed the break: wait for it and use what it saved,
+      // or the same break is counted twice and its break_periods row clashes.
+      await tx.$queryRaw`SELECT id FROM attendance_records WHERE id = ${record.id} FOR UPDATE`;
+      const fresh = await tx.attendanceRecord.findUniqueOrThrow({
+        where: { id: record.id },
+        select: { breakMinutes: true, breakStartedAt: true, idleMinutes: true, status: true },
+      });
+      const breakMinutes = fresh.breakMinutes + (fresh.breakStartedAt ? Math.round((now.getTime() - fresh.breakStartedAt.getTime()) / 60_000) : 0);
+      const worked = workedMinutes(checkIn, now, breakMinutes + fresh.idleMinutes);
+      const status = checkOutStatus({ current: fresh.status, worked, minHours: ctx.minHours, halfDayLeave: leave.halfOff !== null });
+      const overBreak = working ? overBreakBy(breakMinutes, expected) : 0;
+      const openBreak = fresh.breakStartedAt ? closedBreak(record.id, fresh.breakStartedAt, now) : null;
       const closed = await tx.attendanceRecord.updateMany({
         where: { id: record.id, checkOut: null },
         data: {
@@ -173,24 +199,25 @@ export class AttendanceClockService {
           overBreakMinutes: overBreak || null,
         },
       });
-      if (closed.count && openBreak) await tx.breakPeriod.create({ data: openBreak });
-      return closed.count;
+      if (closed.count && openBreak) await tx.breakPeriod.createMany({ data: [openBreak], skipDuplicates: true });
+      return { count: closed.count, status };
     });
-    if (!count) throw new BadRequestException('Cannot check out');
+    if (!result.count) throw new BadRequestException('Cannot check out');
+    const { status } = result;
     const updated = await this.prisma.attendanceRecord.findUniqueOrThrow({ where: { id: record.id }, include: { employee: EMPLOYEE_CARD } });
     await this.compOffs.syncDay(ctx, employeeId, day);
 
-    if (status !== record.status) {
-      this.events.emitToOrg(user.orgId, 'attendance:status-changed', { employeeId, previousStatus: record.status, status });
-    }
-    this.events.emitToOrg(user.orgId, 'attendance:checkout', {
-      employeeId,
-      name: `${updated.employee.firstName} ${updated.employee.lastName}`,
-      avatarUrl: updated.employee.avatarUrl,
-      title: updated.employee.title,
-      checkOut: updated.checkOut?.toISOString(),
-      hoursWorked: updated.hoursWorked ? Number(updated.hoursWorked) : null,
-    });
+    emitToWatchers(this.prisma, this.events, user.orgId, employeeId, [
+      ...(status !== record.status ? [['attendance:status-changed', { employeeId, previousStatus: record.status, status }] as [string, unknown]] : []),
+      ['attendance:checkout', {
+        employeeId,
+        name: `${updated.employee.firstName} ${updated.employee.lastName}`,
+        avatarUrl: updated.employee.avatarUrl,
+        title: updated.employee.title,
+        checkOut: updated.checkOut?.toISOString(),
+        hoursWorked: updated.hoursWorked ? Number(updated.hoursWorked) : null,
+      }],
+    ]);
     return updated;
   }
 
@@ -220,7 +247,7 @@ export class AttendanceClockService {
         // The portal sends no heartbeats during a break; restarting the beat clock keeps the break from reading as idle.
         data: { breakStartedAt: null, breakMinutes: { increment: minutes }, lastBeatAt: now },
       });
-      if (ended.count && period) await tx.breakPeriod.create({ data: period });
+      if (ended.count && period) await tx.breakPeriod.createMany({ data: [period], skipDuplicates: true });
       return ended.count;
     });
     if (!count) throw new ConflictException('You are not on a break');

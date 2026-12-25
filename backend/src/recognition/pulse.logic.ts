@@ -53,3 +53,29 @@ export const participationRate = (participants: number, activeEmployees: number)
   activeEmployees ? Math.round(percent(Math.min(participants, activeEmployees), activeEmployees)) : 0;
 
 export const roundAverage = (value: number | null) => (value === null ? null : Math.round(value * 10) / 10);
+
+/** While a survey is open, results move only in steps of this many answers. */
+export const RESULTS_STEP = 5;
+
+/**
+ * How many answers the results may include, oldest first. Comparing results before and after must never isolate
+ * fewer than ANONYMITY_THRESHOLD answers: while open they grow in steps of RESULTS_STEP; once closed, the rest is
+ * added only if it is itself at least the threshold, otherwise it stays out for good.
+ */
+export function shownAnswers(count: number, open: boolean) {
+  const stepped = Math.floor(count / RESULTS_STEP) * RESULTS_STEP;
+  if (open) return stepped;
+  const rest = count - stepped;
+  return rest === 0 || rest >= ANONYMITY_THRESHOLD ? count : stepped;
+}
+
+/** Average, chart and comments from the answers that may be shown. */
+export function summarize(kind: SurveyKind, answers: readonly { score: number; comment: string | null }[]) {
+  const counts = new Map<number, number>();
+  for (const a of answers) counts.set(a.score, (counts.get(a.score) ?? 0) + 1);
+  const distribution = fullDistribution(kind, [...counts].map(([score, count]) => ({ score, count })));
+  const average = answers.length ? answers.reduce((sum, a) => sum + a.score, 0) / answers.length : null;
+  // Sorted by text, never by time, so the order can't hint at who wrote what.
+  const comments = answers.map((a) => a.comment).filter((c): c is string => !!c).sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
+  return { distribution, average: roundAverage(average), comments };
+}

@@ -65,6 +65,33 @@ export async function reassignReports(
   return { departing, reports, manager, automatic };
 }
 
+/**
+ * Someone switched back on may still report to a manager who left while they were away (reassignReports() moves
+ * only active reports). The same default rule applies: the nearest active manager up that chain, else nobody.
+ * Returns null when their manager is still active or they had none; otherwise the change, already saved.
+ */
+export async function managerOnReturn(tx: Db, orgId: string, returning: Departing): Promise<{ from: string; manager: ManagerName | null } | null> {
+  if (!returning.managerId) return null;
+  let target: string | null = returning.managerId;
+  for (let step = 0; target && step < MAX_CHAIN; step++) {
+    const row: { isActive: boolean; managerId: string | null } | null =
+      await tx.employee.findFirst({ where: { id: target, orgId }, select: { isActive: true, managerId: true } });
+    if (row?.isActive) break;
+    target = row?.managerId ?? null;
+  }
+  if (target === returning.managerId) return null;
+  let manager: ManagerName | null = null;
+  if (target && target !== returning.id) {
+    try {
+      manager = await checkManager(tx, orgId, [returning.id], target);
+    } catch (err) {
+      if (!(err instanceof BadRequestException)) throw err;
+    }
+  }
+  await tx.employee.updateMany({ where: { id: returning.id, orgId }, data: { managerId: manager?.id ?? null } });
+  return { from: returning.managerId, manager };
+}
+
 /** The audit entry for a reassignment, for AuditService.log. */
 export function reassignmentAudit(r: Reassignment, ipAddress?: string) {
   const why = r.automatic ? `Automatically, because ${fullName(r.departing)} left` : `${fullName(r.departing)} was deactivated`;

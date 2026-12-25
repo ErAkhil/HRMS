@@ -13,6 +13,8 @@ export type DmConversation = {
   lastMessage: string | null;
   lastMessageAt: string | null;
   unreadCount: number;
+  /** False once they left: the chat stays readable but takes no new messages. */
+  otherUserActive: boolean;
 };
 
 export type DmMessage = {

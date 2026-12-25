@@ -35,6 +35,20 @@ describe('payroll summarize', () => {
   });
 });
 
+describe('payroll present days', () => {
+  it('counts present days only on working days and reports weekend work apart, a half day as half', () => {
+    const s = summarize({
+      workingDays: ['2026-12-18'],
+      days: [day('2026-12-18'), day('2026-12-19'), day('2026-12-20', { status: 'HALF_DAY', worked: 200 })],
+      leave: new Map(),
+      target,
+      compOffDays: 0,
+    });
+    expect(s).toMatchObject({ workingDays: 1, presentDays: 1, offDaysWorked: 1.5, halfDays: 0 });
+    expect(s.presentDays).toBeLessThanOrEqual(s.workingDays);
+  });
+});
+
 describe('payroll for overnight shifts', () => {
   it('counts expected, worked and overtime hours on the day the shift started', () => {
     const night = { ...DEFAULT_SCHEDULE, startTime: '22:00', endTime: '06:00' };

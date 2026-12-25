@@ -7,6 +7,10 @@ import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import { paging } from '../common/utils/paging';
 import type { ClaimsQueryDto } from './dto/claims-query.dto';
 import type { SubmitClaimDto } from './dto/submit-claim.dto';
+import type { UpdateClaimDto } from './dto/update-claim.dto';
+import { claimDateProblem, DUPLICATE_WINDOW_MS, LEAVER_PENDING } from './claims.logic';
+import { orgTimeZone } from '../meetings/org-time-zone';
+import { toDate, todayIn, toKey } from '../leave/leave-dates';
 
 type StatusTotal = { status: ClaimStatus; count: number; amount: number };
 
@@ -65,19 +69,75 @@ export class ReimbursementsService {
     ];
   }
 
+  private async checkDate(user: JwtPayload, employeeId: string, date: string) {
+    const [timeZone, employee] = await Promise.all([
+      orgTimeZone(this.prisma, user.orgId),
+      this.prisma.employee.findFirst({ where: { id: employeeId, orgId: user.orgId }, select: { startDate: true } }),
+    ]);
+    const problem = claimDateProblem(date.slice(0, 10), todayIn(timeZone), employee ? toKey(employee.startDate) : null);
+    if (problem) throw new BadRequestException(problem);
+  }
+
   async submitClaim(dto: SubmitClaimDto, user: JwtPayload) {
     if (!user.employeeId) throw new BadRequestException('No employee profile');
-    if (new Date(dto.date) > new Date()) throw new BadRequestException('Expense date cannot be in the future');
+    const employeeId = user.employeeId;
+    const date = toDate(dto.date.slice(0, 10));
+    await this.checkDate(user, employeeId, dto.date);
 
-    return this.prisma.claim.create({
+    return this.prisma.$transaction(async (tx) => {
+      // Serialise one person's submissions, so a double click or a retry can't file the same expense twice.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'claim:' + employeeId}))`;
+      const twin = await tx.claim.findFirst({
+        where: { employeeId, category: dto.category, amount: dto.amount, date, createdAt: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) } },
+        select: { id: true },
+      });
+      if (twin) throw new ConflictException('You just submitted this claim. Check your claims list before sending it again.');
+      return tx.claim.create({
+        data: { employeeId, category: dto.category, amount: dto.amount, date, description: dto.description },
+      });
+    });
+  }
+
+  /** The owner may fix a claim only while nobody has decided it. */
+  async updateClaim(claimId: string, dto: UpdateClaimDto, user: JwtPayload) {
+    const claim = await this.ownPending(claimId, user);
+    if (dto.date) await this.checkDate(user, claim.employeeId, dto.date);
+    const { count } = await this.prisma.claim.updateMany({
+      where: { id: claimId, employeeId: claim.employeeId, status: 'PENDING' },
       data: {
-        employeeId: user.employeeId,
-        category: dto.category,
-        amount: dto.amount,
-        date: new Date(dto.date),
-        description: dto.description,
+        ...(dto.category !== undefined && { category: dto.category }),
+        ...(dto.amount !== undefined && { amount: dto.amount }),
+        ...(dto.date !== undefined && { date: toDate(dto.date.slice(0, 10)) }),
+        ...(dto.description !== undefined && { description: dto.description }),
       },
     });
+    if (count === 0) throw new ConflictException('This claim has already been decided, so it can no longer be changed');
+    const saved = await this.prisma.claim.findUniqueOrThrow({ where: { id: claimId } });
+    return { ...saved, amount: Number(saved.amount) };
+  }
+
+  /** Withdrawing a pending claim removes it; a decided one stays as a record. */
+  async cancelClaim(claimId: string, user: JwtPayload, ipAddress: string) {
+    const claim = await this.ownPending(claimId, user);
+    const { count } = await this.prisma.claim.deleteMany({ where: { id: claimId, employeeId: claim.employeeId, status: 'PENDING' } });
+    if (count === 0) throw new ConflictException('This claim has already been decided, so it can no longer be withdrawn');
+    await this.audit.log(user, {
+      action: 'claim.withdrawn',
+      resource: `Claim ${claimId}`,
+      details: `Withdrew claim amount ${Number(claim.amount).toFixed(2)}`,
+      ipAddress,
+    });
+    return { success: true };
+  }
+
+  private async ownPending(claimId: string, user: JwtPayload) {
+    const claim = user.employeeId && await this.prisma.claim.findFirst({
+      where: { id: claimId, employeeId: user.employeeId, employee: { orgId: user.orgId } },
+      select: { employeeId: true, status: true, amount: true },
+    });
+    if (!claim) throw new NotFoundException('Claim not found');
+    if (claim.status !== 'PENDING') throw new ConflictException(`This claim is already ${claim.status.toLowerCase()}`);
+    return claim;
   }
 
   approveClaim(claimId: string, user: JwtPayload, ipAddress: string) {
@@ -93,7 +153,7 @@ export class ReimbursementsService {
     const scope = manageableEmployees(user);
     const either: Prisma.ClaimWhereInput[] = [
       ...(user.employeeId ? [{ employeeId: user.employeeId }] : []),
-      ...(scope ? [{ employee: scope }] : []),
+      ...(scope ? [{ employee: scope, NOT: LEAVER_PENDING }] : []),
     ];
     return either.length ? { employee: { orgId: user.orgId }, OR: either } : null;
   }
@@ -103,9 +163,10 @@ export class ReimbursementsService {
     const reachable = this.reachable(user);
     const existing = reachable && await this.prisma.claim.findFirst({
       where: { AND: [reachable, { id: claimId }] },
-      select: { employeeId: true },
+      select: { employeeId: true, employee: { select: { isActive: true } } },
     });
     if (!existing) throw new NotFoundException('Claim not found, or not from your team');
+    if (!existing.employee.isActive) throw new BadRequestException('This person has left, so their claim can no longer be decided');
     if (existing.employeeId === user.employeeId) throw new ForbiddenException('You cannot review your own claim');
 
     const { count } = await this.prisma.claim.updateMany({

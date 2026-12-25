@@ -62,7 +62,7 @@ export const NAV_DATA: { label: string; items: NavEntry[] }[] = [
         minPlan: "PRO",
         items: [
           { title: "Overview",          url: "/payroll",                roles: ["SUPER_ADMIN","HR_ADMIN"],            minPlan: "PRO" },
-          { title: "Payslips",          url: "/payroll/payslips",       roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"], minPlan: "PRO" },
+          { title: "Payslips",          url: "/payroll/payslips",       roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"], minPlan: "BASIC" },
           { title: "Reimbursements",    url: "/payroll/reimbursements", roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"], minPlan: "PRO" },
         ],
       },

@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import { addDays, toDate, toKey, todayIn, type DayKey } from '../leave/leave-dates';
@@ -7,6 +8,7 @@ import type { ClearShiftAssignmentDto } from './dto/clear-shift-assignment.dto';
 import type { BulkAssignShiftsDto } from './dto/bulk-assign-shifts.dto';
 import type { CopyPreviousWeekDto } from './dto/copy-previous-week.dto';
 import type { ShiftType } from './shift-types';
+import { manageableEmployees } from './attendance-scope';
 import { dayOf, restConflict, shiftKey, weekOf, withoutConflicts, type PlannedShift } from './shift-week.logic';
 
 const EMPLOYEE_SELECT = {
@@ -26,6 +28,13 @@ type SavedShift = { employeeId: string; date: Date; shiftType: ShiftType };
 @Injectable()
 export class ShiftSchedulingService {
   constructor(private readonly prisma: PrismaService) {}
+
+  /** Active people this user may roster: HR the whole company, a manager only their direct reports (never themselves). */
+  private team(user: JwtPayload): Prisma.EmployeeWhereInput {
+    const scope = manageableEmployees(user);
+    if (!scope) throw new ForbiddenException('You do not manage shifts');
+    return { ...scope, isActive: true };
+  }
 
   private day(value: string, message = 'Invalid date'): DayKey {
     const day = dayOf(value);
@@ -81,12 +90,12 @@ export class ShiftSchedulingService {
     const week = await this.week(user.orgId, startDate);
     const [employees, shifts] = await Promise.all([
       this.prisma.employee.findMany({
-        where: { orgId: user.orgId, isActive: true },
+        where: this.team(user),
         select: EMPLOYEE_SELECT,
         orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
       }),
       this.prisma.shiftAssignment.findMany({
-        where: { orgId: user.orgId, date: { gte: toDate(week[0]), lte: toDate(week[6]) } },
+        where: { orgId: user.orgId, employee: this.team(user), date: { gte: toDate(week[0]), lte: toDate(week[6]) } },
         select: { employeeId: true, date: true, shiftType: true },
       }),
     ]);
@@ -113,10 +122,10 @@ export class ShiftSchedulingService {
   async upsertShiftAssignment(user: JwtPayload, dto: UpsertShiftAssignmentDto) {
     const day = this.day(dto.date);
     const employee = await this.prisma.employee.findFirst({
-      where: { id: dto.employeeId, orgId: user.orgId, isActive: true },
+      where: { AND: [this.team(user), { id: dto.employeeId }] },
       select: { id: true },
     });
-    if (!employee) throw new NotFoundException('Employee not found');
+    if (!employee) throw new NotFoundException('Employee not found, or not in your team');
 
     const conflict = restConflict(dto.employeeId, day, dto.shiftType, await this.savedShifts(user.orgId, [dto.employeeId], day, day));
     if (conflict) throw new BadRequestException(conflict);
@@ -135,6 +144,8 @@ export class ShiftSchedulingService {
   }
 
   async clearShiftAssignment(user: JwtPayload, dto: ClearShiftAssignmentDto) {
+    const employee = await this.prisma.employee.findFirst({ where: { AND: [this.team(user), { id: dto.employeeId }] }, select: { id: true } });
+    if (!employee) throw new NotFoundException('Employee not found, or not in your team');
     const deleted = await this.prisma.shiftAssignment.deleteMany({
       where: { orgId: user.orgId, employeeId: dto.employeeId, date: toDate(this.day(dto.date)) },
     });
@@ -147,8 +158,8 @@ export class ShiftSchedulingService {
     const days = [...new Set(dto.dates.map((date) => this.day(date)))].sort();
     if (days.length === 0) throw new BadRequestException('No dates provided');
 
-    const found = await this.prisma.employee.count({ where: { orgId: user.orgId, isActive: true, id: { in: employeeIds } } });
-    if (found !== employeeIds.length) throw new BadRequestException('One or more employees are invalid for this organization');
+    const found = await this.prisma.employee.count({ where: { AND: [this.team(user), { id: { in: employeeIds } }] } });
+    if (found !== employeeIds.length) throw new BadRequestException('One or more employees are not in your team');
 
     const planned = employeeIds.flatMap((employeeId) =>
       days.map((day) => ({ employeeId, day, shiftType: dto.shiftType, notes: dto.notes ?? null })));
@@ -159,7 +170,8 @@ export class ShiftSchedulingService {
   async copyPreviousWeekSchedule(user: JwtPayload, dto: CopyPreviousWeekDto) {
     const week = await this.week(user.orgId, dto.startDate);
     const source = await this.prisma.shiftAssignment.findMany({
-      where: { orgId: user.orgId, date: { gte: toDate(addDays(week[0], -7)), lte: toDate(addDays(week[6], -7)) } },
+      // Only people still here and in the caller's reach.
+      where: { orgId: user.orgId, employee: this.team(user), date: { gte: toDate(addDays(week[0], -7)), lte: toDate(addDays(week[6], -7)) } },
       select: { employeeId: true, date: true, shiftType: true, notes: true },
       orderBy: [{ employeeId: 'asc' }, { date: 'asc' }],
     });

@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { requestPasswordReset } from "@/lib/actions/password-reset";
 import { PASSWORD_INPUT } from "@/components/auth/new-password-fields";
+import { runAction } from "@/lib/run-action";
 
 export function ForgotPasswordForm() {
   const [email, setEmail] = useState("");
@@ -15,10 +16,10 @@ export function ForgotPasswordForm() {
     e.preventDefault();
     setSending(true);
     setError(null);
-    const result = await requestPasswordReset(email);
+    const result = await runAction(() => requestPasswordReset(email), "Couldn't send the link. Check your connection and try again.");
     setSending(false);
     if (result.ok) setSent(true);
-    else setError(result.error);
+    else setError(result.message);
   }
 
   if (sent) {

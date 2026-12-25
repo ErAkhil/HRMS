@@ -8,6 +8,7 @@ import type { ScheduleEmployee } from "@/lib/actions/attendance-setup";
 import { formatLeaveDate } from "@/lib/leave-format";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
+import { runAction } from "@/lib/run-action";
 import { CompOffAdmin } from "./comp-off-admin";
 
 type Props = { rows: AbsenceRow[]; manager: boolean; advanced: boolean; employees: ScheduleEmployee[]; selfId: string | null };
@@ -22,7 +23,8 @@ export function AbsencesClient({ rows, manager, advanced, employees, selfId }: R
 
   async function submit(r: AbsenceRow) {
     setBusy(true);
-    const result = await markOnDuty({ employeeId: r.employee.id, date: r.date, note });
+    const outcome = await runAction(() => markOnDuty({ employeeId: r.employee.id, date: r.date, note }));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setBusy(false);
     setToast(result.ok ? "Marked On Duty" : result.error);
     if (result.ok) {

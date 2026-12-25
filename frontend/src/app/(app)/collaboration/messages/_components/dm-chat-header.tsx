@@ -2,6 +2,7 @@ import Image from "next/image";
 import type { ChannelItem } from "@/lib/actions/messages";
 import type { DmConversation } from "@/lib/actions/dm";
 import { ChannelIcon } from "../../_components/channel-icon";
+import { useChatActions } from "./chat-actions";
 
 interface ChatHeaderProps {
   mode: "channel" | "dm";
@@ -19,6 +20,8 @@ export function ChatHeader({ mode, channel, conversation, onShowMembers, onCall 
   const headerName = mode === "dm" ? conversation?.otherUserName : channel?.name;
   const headerAvatar = mode === "dm" ? conversation?.otherUserAvatar : null;
   const channelKind = channel?.isPrivate ? "Private channel" : "Public channel";
+  const actions = useChatActions();
+  const pill = "mr-1 rounded-lg px-2.5 py-1.5 text-xs font-medium disabled:opacity-50";
 
   return (
     <div className="flex items-center justify-between border-b border-gray-3 bg-white px-5 py-3 dark:border-dark-3 dark:bg-dark-2">
@@ -36,6 +39,18 @@ export function ChatHeader({ mode, channel, conversation, onShowMembers, onCall 
         </div>
       </div>
       <div className="flex items-center gap-1">
+        {mode === "channel" && !actions.joined && (
+          <button onClick={actions.join} disabled={actions.busy} className={`${pill} bg-primary-600 text-white hover:bg-primary-700`}>Join channel</button>
+        )}
+        {mode === "channel" && actions.joined && (
+          <button
+            onClick={() => { if (window.confirm(channel?.isPrivate ? "Leave this private channel? You will need to be added again to see it." : "Leave this channel?")) actions.leave(); }}
+            disabled={actions.busy}
+            className={`${pill} text-dark-5 hover:bg-gray-2 hover:text-rose-600 dark:text-dark-6 dark:hover:bg-dark-3`}
+          >
+            Leave
+          </button>
+        )}
         {mode === "channel" && (
           <button onClick={onShowMembers} className="mr-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-dark-5 hover:bg-gray-2 dark:text-dark-6 dark:hover:bg-dark-3">
             Members

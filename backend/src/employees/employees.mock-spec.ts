@@ -23,6 +23,7 @@ export type Person = {
   userId: string;
   startDate: Date;
   endDate: Date | null;
+  salary: number;
   user: { role: UserRole; email: string };
   manager?: Person;
 };
@@ -30,7 +31,7 @@ export type Person = {
 /** A small company o1 (m1 reports to top, gone is inactive) and x1 in another company o2. */
 function people(): Record<string, Person> {
   const person = (id: string, orgId: string, managerId: string | null, isActive = true): Person => ({
-    id, orgId, isActive, managerId, firstName: id, lastName: 'L', email: `${id}@x.com`, userId: `u-${id}`, startDate: new Date('2026-01-01'), endDate: null,
+    id, orgId, isActive, managerId, firstName: id, lastName: 'L', email: `${id}@x.com`, userId: `u-${id}`, startDate: new Date('2026-01-01'), endDate: null, salary: 1,
     user: { role: 'EMPLOYEE', email: `${id}@x.com` },
   });
   return {
@@ -78,6 +79,8 @@ export function setup(leaveBalances: object = {}) {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       create: jest.fn(({ data }: { data: { name: string } }) => Promise.resolve({ id: `dep-${data.name}` })),
     },
+    leaveRequest: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    claim: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     organization: {
       findUnique: jest.fn().mockResolvedValue({ id: 'o2' }),
       findUniqueOrThrow: jest.fn().mockResolvedValue({ timezone: 'Asia/Kolkata' }),
@@ -104,7 +107,9 @@ export function setup(leaveBalances: object = {}) {
         Promise.resolve(where.id === 'd1' && where.orgId === 'o1' ? { id: 'd1' } : null)),
     },
     organization: tx.organization,
-    $transaction: jest.fn((work: (client: typeof tx) => Promise<unknown>) => work(tx)),
+    passwordResetToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    invitation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    $transaction: jest.fn((work: ((client: typeof tx) => Promise<unknown>) | Promise<unknown>[]) => (Array.isArray(work) ? Promise.all(work) : work(tx))),
   };
   const db = prisma as unknown as PrismaService;
   const service = new EmployeesService(db, leaveBalances as LeaveBalanceService);

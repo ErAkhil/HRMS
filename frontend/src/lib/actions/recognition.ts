@@ -61,7 +61,8 @@ export type Survey = { id: string; title: string; question: string; kind: Survey
 export type OpenSurvey = Survey & { min: number; max: number };
 export type HrSurvey = Survey & { open: boolean; responseCount: number };
 
-type ResultsBase = { survey: Survey & { open: boolean }; responseCount: number; participationRate: number };
+/** `shownCount` answers are in the results: they move in steps of `resultsStep` while open, so no single answer stands out. */
+type ResultsBase = { survey: Survey & { open: boolean }; responseCount: number; shownCount: number; resultsStep: number; participationRate: number };
 export type SurveyResults =
   | (ResultsBase & { enough: false; message: string })
   | (ResultsBase & {

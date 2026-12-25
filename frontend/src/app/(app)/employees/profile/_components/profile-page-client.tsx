@@ -12,6 +12,7 @@ import { OverviewTab } from "./tabs/overview-tab";
 import { PerformanceTab } from "./tabs/performance-tab";
 import { LeaveTab } from "./tabs/leave-tab";
 import { DocumentsTab } from "./tabs/documents-tab";
+import { runAction } from "@/lib/run-action";
 
 type Tab = "overview" | "performance" | "leave" | "documents";
 
@@ -46,9 +47,9 @@ export function ProfilePageClient({ employee, departments, reviews, canManage, c
     if (!confirm(`Reset the password for ${employee.firstName} ${employee.lastName}? Their current password will stop working.`)) return;
     setActionError(null);
     startTransition(async () => {
-      const result = await resetEmployeePassword(employee.id);
-      if (result.ok) setCredentials({ email: result.email, password: result.tempPassword });
-      else setActionError(result.error);
+      const result = await runAction(() => resetEmployeePassword(employee.id));
+      if (result.ok) setCredentials({ email: result.data.email, password: result.data.tempPassword });
+      else setActionError(result.message);
     });
   }
 
@@ -143,7 +144,7 @@ export function ProfilePageClient({ employee, departments, reviews, canManage, c
 
       {showEdit && (
         <EditProfileModal
-          employee={employee}
+          employee={employee} isSelf={isSelf}
           departments={departments}
           onClose={() => setShowEdit(false)}
         />

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
+import { useSocket } from "@/hooks/use-socket";
 import { Toast } from "@/components/ui/toast";
 import { Pagination } from "@/components/ui/pagination";
 import { acknowledgeAnnouncement, deleteAnnouncement, type Announcement } from "@/lib/actions/announcements";
@@ -34,6 +35,8 @@ export function AnnouncementsClient({ announcements, paging, departments, canMan
   const [editing, setEditing] = useState<Announcement | "new" | null>(null);
   const [viewingAcks, setViewingAcks] = useState<Announcement | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  useSocket({ "announcement:new": () => router.refresh() });
 
   async function run(id: string, action: () => Promise<{ ok: true } | { ok: false; error: string }>, done: string) {
     setBusyId(id);

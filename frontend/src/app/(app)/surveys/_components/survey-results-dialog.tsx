@@ -63,6 +63,14 @@ export function SurveyResultsDialog({ survey, onClose }: Readonly<Props>) {
             {data.enough && data.enps === null && <Stat label="Average" value={data.average === null ? "–" : String(data.average)} hint="out of 5" />}
           </div>
 
+          {data.shownCount < data.responseCount && (
+            <p className="text-xs text-muted">
+              {data.survey.open
+                ? `Results include the first ${data.shownCount} answers and update every ${data.resultsStep}, so no single answer can be picked out.`
+                : `Results include ${data.shownCount} of ${data.responseCount} answers: the last ${data.responseCount - data.shownCount} were too few to add without being picked out.`}
+            </p>
+          )}
+
           {!data.enough ? (
             <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">{data.message}</p>
           ) : (

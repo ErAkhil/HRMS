@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { SerializedLeaveRequest } from "@/lib/actions/leave";
 import { cancelLeave } from "@/lib/actions/leave";
 import { formatDays, formatLeaveDate, halfDayText, leaveTypeLabel } from "@/lib/leave-format";
+import { runAction } from "@/lib/run-action";
 import { ApprovalTrail } from "./ApprovalTrail";
 
 interface Props {
@@ -43,7 +44,8 @@ export function LeaveViewModal({ request, today, onClose }: Readonly<Props>) {
 
   function handleCancel() {
     startTransition(async () => {
-      const result = await cancelLeave(request.id);
+      const outcome = await runAction(() => cancelLeave(request.id));
+      const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
       if (!result.ok) {
         setError(result.error);
         return;

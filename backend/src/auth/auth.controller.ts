@@ -41,6 +41,14 @@ export class AuthController {
     return this.auth.refresh(dto.refreshToken);
   }
 
+  /** Signing out: the refresh token itself proves which sign-in to end, so no access token is needed. */
+  @Post('logout')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Throttle({ default: { ttl: 60_000, limit: 20 }, ip: { ttl: 60_000, limit: 1000 } })
+  logout(@Body() dto: RefreshDto) {
+    return this.auth.logout(dto.refreshToken);
+  }
+
   @Post('google-signin')
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { ttl: 60_000, limit: 10 }, ip: { ttl: 60_000, limit: 200 } })

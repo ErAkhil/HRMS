@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { exportPayrollCsv } from "@/lib/actions/payroll-export";
+import { runAction } from "@/lib/run-action";
 import { FIELD, LABEL } from "@/app/(app)/attendance/schedules/_components/field";
 
 const thisMonth = () => {
@@ -18,7 +19,8 @@ export function PayrollExport() {
     const [year, m] = month.split("-").map(Number);
     setBusy(true);
     setError(null);
-    const result = await exportPayrollCsv(m, year);
+    const outcome = await runAction(() => exportPayrollCsv(m, year));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setBusy(false);
     if (!result.ok) {
       setError(result.error);

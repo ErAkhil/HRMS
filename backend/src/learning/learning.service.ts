@@ -1,6 +1,10 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
+import { progressChange } from './learning.logic';
+
+const isDuplicate = (err: unknown) => err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
 
 @Injectable()
 export class LearningService {
@@ -38,11 +42,16 @@ export class LearningService {
     });
     if (!course) throw new NotFoundException('Course not found');
 
-    await this.prisma.courseEnrollment.upsert({
-      where: { courseId_employeeId: { courseId, employeeId: user.employeeId } },
-      create: { courseId, employeeId: user.employeeId, progress: 0 },
-      update: {},
-    });
+    try {
+      await this.prisma.courseEnrollment.upsert({
+        where: { courseId_employeeId: { courseId, employeeId: user.employeeId } },
+        create: { courseId, employeeId: user.employeeId, progress: 0 },
+        update: {},
+      });
+    } catch (err) {
+      // Two enrol clicks at once: the other request created the row, which is all this one wanted.
+      if (!isDuplicate(err)) throw err;
+    }
     return { success: true };
   }
 
@@ -50,16 +59,22 @@ export class LearningService {
     if (!user.employeeId) throw new BadRequestException('No employee profile');
 
     const enrollment = await this.prisma.courseEnrollment.findFirst({
-      where: { id: enrollmentId, employeeId: user.employeeId },
-      select: { id: true },
+      where: { id: enrollmentId, employeeId: user.employeeId, course: { orgId: user.orgId } },
+      select: { id: true, progress: true, completedAt: true, course: { select: { isActive: true } } },
     });
 
     if (!enrollment) throw new NotFoundException('Enrollment not found');
+    const change = progressChange(enrollment, progress);
+    if ('error' in change) throw new BadRequestException(change.error);
+    if ('unchanged' in change) return { success: true };
+    if (!enrollment.course.isActive) throw new BadRequestException('This course is no longer offered');
 
-    await this.prisma.courseEnrollment.update({
-      where: { id: enrollmentId },
-      data: { progress, completedAt: progress >= 100 ? new Date() : null },
+    // Only while not completed, so a parallel save of 100 can't move the completion date.
+    const { count } = await this.prisma.courseEnrollment.updateMany({
+      where: { id: enrollmentId, completedAt: null },
+      data: change.data,
     });
+    if (count === 0 && progress < 100) throw new BadRequestException('This course is already completed, so its progress can no longer go down');
     return { success: true };
   }
 

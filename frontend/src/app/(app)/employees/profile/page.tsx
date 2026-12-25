@@ -28,13 +28,15 @@ export default async function EmployeeProfilePage({ searchParams }: Props) {
 
   if (!employee) notFound();
   const canManageLogin = canManage && !isSelf && (user.role === "SUPER_ADMIN" || employee.role !== "SUPER_ADMIN");
+  // Only a super admin edits a super admin, the same rule the API applies.
+  const canEdit = canManage && (user.role === "SUPER_ADMIN" || employee.role !== "SUPER_ADMIN");
 
   return (
     <ProfilePageClient
       employee={employee}
       departments={departments}
       reviews={reviews}
-      canManage={canManage}
+      canManage={canEdit}
       canManageLogin={canManageLogin}
       isSelf={isSelf}
       canSeeReviews={canSeeReviews}

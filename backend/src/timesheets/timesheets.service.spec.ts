@@ -13,7 +13,7 @@ const me = { sub: 'u1', orgId: 'o1', employeeId: 'me', role: 'EMPLOYEE' } as Jwt
 const week = '2026-12-21';
 const row = (extra: object = {}) => ({ billable: true, minutes: [60, 0, 0, 0, 0, 0, 0], ...extra });
 
-function setup({ locked = false, projects = [{ id: 'p1' }], tasks = [{ id: 't1', projectId: 'p1' }] } = {}) {
+function setup({ locked = false, projects = [{ id: 'p1', status: 'ACTIVE' }], tasks = [{ id: 't1', projectId: 'p1' }], kept = [] as { projectId: string }[], start = '2024-01-01' } = {}) {
   const db = {
     organization: { findUnique: jest.fn().mockResolvedValue({ timezone: 'Asia/Kolkata' }) },
     timesheet: {
@@ -28,6 +28,7 @@ function setup({ locked = false, projects = [{ id: 'p1' }], tasks = [{ id: 't1',
       update: jest.fn(),
       delete: jest.fn(),
       aggregate: jest.fn().mockResolvedValue({ _sum: { minutes: 0 } }),
+      findMany: jest.fn().mockResolvedValue(kept),
       findFirst: jest.fn().mockResolvedValue({
         id: 'e1', timesheetId: 'ts1', date: new Date('2026-12-21T00:00:00Z'), projectId: null, taskId: null, minutes: 60, billable: true, note: null,
         timesheet: { weekStart: new Date('2026-12-21T00:00:00Z') },
@@ -36,13 +37,36 @@ function setup({ locked = false, projects = [{ id: 'p1' }], tasks = [{ id: 't1',
     project: { findMany: jest.fn().mockResolvedValue(projects) },
     task: { findMany: jest.fn().mockResolvedValue(tasks) },
     attendanceRecord: { findMany: jest.fn().mockResolvedValue([]) },
-    employee: { findUnique: jest.fn().mockResolvedValue({ firstName: 'Ann', lastName: 'Lee' }) },
+    employee: {
+      findUnique: jest.fn().mockResolvedValue({ firstName: 'Ann', lastName: 'Lee' }),
+      findFirst: jest.fn().mockResolvedValue({ startDate: new Date(`${start}T00:00:00Z`), endDate: null }),
+    },
     $transaction: jest.fn(),
   };
   db.$transaction.mockImplementation((fn: (tx: typeof db) => unknown) => fn(db));
   const prisma = db as unknown as PrismaService;
   return { service: new TimesheetsService(prisma, new TimesheetWeekService(prisma)), db };
 }
+
+describe('TimesheetsService employment and project rules', () => {
+  it('refuses hours before the person started', async () => {
+    const { service, db } = setup({ start: '2026-12-22' });
+    await expect(service.saveWeek(me, { week, rows: [row()] })).rejects.toThrow('You started on 2026-12-22');
+    expect(db.employee.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'me', orgId: 'o1' } }));
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('refuses new hours on a completed project, but keeps ones already in the week', async () => {
+    const closed = setup({ projects: [{ id: 'p1', status: 'COMPLETED' }] });
+    await expect(closed.service.addEntry(me, { date: week, projectId: 'p1', minutes: 60 })).rejects.toThrow('completed or cancelled');
+    expect(closed.db.timesheetEntry.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { projectId: { in: ['p1'] }, timesheet: { employeeId: 'me', weekStart: new Date('2026-12-21T00:00:00Z') } },
+    }));
+    const kept = setup({ projects: [{ id: 'p1', status: 'COMPLETED' }], kept: [{ projectId: 'p1' }] });
+    await kept.service.saveWeek(me, { week, rows: [row({ projectId: 'p1' })] });
+    expect(kept.db.timesheetEntry.createMany).toHaveBeenCalled();
+  });
+});
 
 describe('TimesheetsService', () => {
   it('reads a week without creating anything', async () => {
@@ -108,7 +132,7 @@ describe('TimesheetsService', () => {
   });
 
   it("refuses a task from a different project", async () => {
-    const { service } = setup({ projects: [{ id: 'p2' }] });
+    const { service } = setup({ projects: [{ id: 'p2', status: 'ACTIVE' }] });
     await expect(service.saveWeek(me, { week, rows: [row({ projectId: 'p2', taskId: 't1' })] })).rejects.toThrow('different project');
   });
 

@@ -30,3 +30,20 @@ export function audienceOf(target: Pick<Target, 'orgId' | 'departmentId'>): Pris
 
 /** Pinned first, then newest; id last so pages never repeat or skip rows. */
 export const FEED_ORDER: Prisma.AnnouncementOrderByWithRelationInput[] = [{ pinned: 'desc' }, { publishedAt: 'desc' }, { id: 'desc' }];
+
+type Version = { title: string; body: string; requiresAck: boolean };
+
+/**
+ * Earlier confirmations stop counting when people would now be confirming something else: the title or text changed,
+ * or confirmation was switched back on (it may have been edited while off). Pinning or expiry changes keep them.
+ */
+export function resetsAcks(before: Version, after: Version) {
+  if (!after.requiresAck) return false;
+  return !before.requiresAck || before.title !== after.title || before.body !== after.body;
+}
+
+/** A new expiry must lie ahead; keeping the stored one, even a past one, lets HR fix a typo in an expired post. */
+export function expiryRefusal(stored: Date | null, wanted: Date | null, now: Date) {
+  if (!wanted || (stored && stored.getTime() === wanted.getTime())) return null;
+  return wanted <= now ? 'The expiry date must be in the future' : null;
+}

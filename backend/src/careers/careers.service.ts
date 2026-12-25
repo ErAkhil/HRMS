@@ -28,27 +28,31 @@ export class CareersService {
     if (isHoneypotFilled(dto.website)) return ACCEPTED;
 
     const email = normalizeEmail(dto.email);
-    const recent = await this.prisma.talentIntroduction.findFirst({
-      where: { email, createdAt: { gte: duplicateSince(now) } },
-      select: { id: true },
+    const row = await this.prisma.$transaction(async (tx) => {
+      // Parallel submits of the same email wait here, so only the first finds nothing and stores a row.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'careers:' + email}))`;
+      const recent = await tx.talentIntroduction.findFirst({
+        where: { email, createdAt: { gte: duplicateSince(now) } },
+        select: { id: true },
+      });
+      if (recent) return null;
+      return tx.talentIntroduction.create({
+        data: {
+          name: dto.name.trim(),
+          email,
+          phone: cleanOptional(dto.phone),
+          area: dto.area,
+          roleTitle: cleanOptional(dto.roleTitle),
+          experienceYears: dto.experienceYears ?? null,
+          location: cleanOptional(dto.location),
+          linkedinUrl: cleanOptional(dto.linkedinUrl),
+          portfolioUrl: cleanOptional(dto.portfolioUrl),
+          intro: dto.intro.trim(),
+          ip,
+        },
+      });
     });
-    if (recent) return ACCEPTED;
-
-    const row = await this.prisma.talentIntroduction.create({
-      data: {
-        name: dto.name.trim(),
-        email,
-        phone: cleanOptional(dto.phone),
-        area: dto.area,
-        roleTitle: cleanOptional(dto.roleTitle),
-        experienceYears: dto.experienceYears ?? null,
-        location: cleanOptional(dto.location),
-        linkedinUrl: cleanOptional(dto.linkedinUrl),
-        portfolioUrl: cleanOptional(dto.portfolioUrl),
-        intro: dto.intro.trim(),
-        ip,
-      },
-    });
+    if (!row) return ACCEPTED;
 
     await this.sendMails(row);
     return ACCEPTED;

@@ -4,7 +4,7 @@ import { validate } from 'class-validator';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { PrismaService } from '../prisma/prisma.service';
 import { CompleteReviewDto } from './dto/complete-review.dto';
-import { canScoreReview, mergeComments } from './reviews.logic';
+import { canScoreReview, mergeComments, reviewsHeldBy, reviewsToScoreBy } from './reviews.logic';
 import { ReviewsService } from './reviews.service';
 
 const as = (role: JwtPayload['role'], employeeId: string | null) => ({ sub: 'u', orgId: 'o1', employeeId, role }) as JwtPayload;
@@ -160,20 +160,6 @@ describe('ReviewsService.createReviewCycle', () => {
   });
 });
 
-describe('ReviewsService.scheduleSelfReview', () => {
-  it.each([
-    ['the manager', 'boss', { id: 'hr' }, 'boss'],
-    ['another admin without a manager', null, { id: 'hr' }, 'hr'],
-    ['themselves when there is nobody else', null, null, 'worker'],
-  ])('is reviewed by %s', async (_name, managerId, otherAdmin, reviewerId) => {
-    const create = jest.fn();
-    const employee = { findUnique: jest.fn().mockResolvedValue({ managerId }), findFirst: jest.fn().mockResolvedValue(otherAdmin) };
-    const service = new ReviewsService({ employee, performanceReview: { create } } as unknown as PrismaService);
-    await service.scheduleSelfReview({ period: 'Q4 2026', type: 'Self' }, as('EMPLOYEE', 'worker'));
-    expect(create).toHaveBeenCalledWith({ data: expect.objectContaining({ revieweeId: 'worker', reviewerId }) as object });
-  });
-});
-
 describe('CompleteReviewDto', () => {
   const valid = async (body: object) => (await validate(plainToInstance(CompleteReviewDto, body))).length === 0;
 
@@ -209,14 +195,14 @@ describe('ReviewsService review lists', () => {
       await service.getOrgReviews(as('MANAGER', 'boss'));
       expect(where()).toEqual({
         reviewee: { orgId: 'o1' },
-        OR: [{ revieweeId: 'boss' }, { reviewerId: 'boss' }, { reviewee: { orgId: 'o1', managerId: 'boss' } }],
+        OR: [{ revieweeId: 'boss' }, reviewsHeldBy('boss'), { reviewee: { orgId: 'o1', managerId: 'boss' } }],
       });
     });
 
     it('gives an employee only their own reviews and the ones assigned to them', async () => {
       const { service, where } = setup();
       await service.getOrgReviews(as('EMPLOYEE', 'worker'));
-      expect(where()).toEqual({ reviewee: { orgId: 'o1' }, OR: [{ revieweeId: 'worker' }, { reviewerId: 'worker' }] });
+      expect(where()).toEqual({ reviewee: { orgId: 'o1' }, OR: [{ revieweeId: 'worker' }, reviewsHeldBy('worker')] });
     });
 
     it('returns nothing to a manager without an employee profile', async () => {
@@ -232,6 +218,25 @@ describe('ReviewsService review lists', () => {
       expect((await service.getOrgReviews(as('MANAGER', 'other')))[0].employeeNotes).toBeNull();
       findMany.mockResolvedValue([row]);
       expect((await service.getOrgReviews(as('HR_ADMIN', 'hr')))[0].employeeNotes).toBeNull();
+    });
+  });
+
+  describe('getReviewsToScore', () => {
+    it('leaves out people who have left and reviews that moved to another manager', async () => {
+      const { service, where } = setup();
+      await service.getReviewsToScore(as('MANAGER', 'boss'));
+      expect(where()).toEqual({
+        AND: [reviewsToScoreBy('boss'), { revieweeId: { not: 'boss' }, status: { not: 'COMPLETED' }, reviewee: { orgId: 'o1', isActive: true } }],
+      });
+    });
+
+    it('shows the new manager as reviewer of an open review that moved', async () => {
+      const { service, findMany } = setup();
+      findMany.mockResolvedValue([{ ...row, status: 'PENDING', reviewee: { ...row.reviewee, managerId: 'nb', manager: { isActive: true, firstName: 'N', lastName: 'B' } } }]);
+      const [shown] = await service.getReviewsToScore(as('MANAGER', 'nb'));
+      expect(shown.reviewer).toEqual({ firstName: 'N', lastName: 'B' });
+      expect(shown.reviewee).toEqual({ firstName: 'W', lastName: 'K', title: null, department: null });
+      expect(shown.canScore).toBe(true);
     });
   });
 
@@ -255,14 +260,14 @@ describe('ReviewsService review lists', () => {
       expect(where()).toEqual({
         revieweeId: 'worker',
         reviewee: { orgId: 'o1' },
-        OR: [{ reviewee: { orgId: 'o1', managerId: 'boss' } }, { reviewerId: 'boss' }],
+        OR: [{ reviewee: { orgId: 'o1', managerId: 'boss' } }, reviewsHeldBy('boss')],
       });
     });
 
     it('gives HR anyone in their own company only', async () => {
       const { service, where } = setup();
       await service.getEmployeeReviews('worker', as('HR_ADMIN', 'hr'));
-      expect(where()).toEqual({ revieweeId: 'worker', reviewee: { orgId: 'o1' }, OR: [{ reviewee: { orgId: 'o1' } }, { reviewerId: 'hr' }] });
+      expect(where()).toEqual({ revieweeId: 'worker', reviewee: { orgId: 'o1' }, OR: [{ reviewee: { orgId: 'o1' } }, reviewsHeldBy('hr')] });
     });
   });
 });

@@ -20,7 +20,7 @@ function Tags({ a }: Readonly<{ a: Announcement }>) {
         <span className="badge badge-info">{a.inAudience ? "Please confirm" : "Confirmation requested"}</span>
       )}
       {a.requiresAck && a.acknowledged && <span className="badge badge-success">Confirmed</span>}
-      <span className="badge badge-gray">{a.departmentName ?? (a.departmentId ? "Department" : "Whole company")}</span>
+      <span className="badge badge-gray">{a.departmentName ?? (a.departmentId ? "Deleted department" : "Whole company")}</span>
       {a.expired && <span className="badge badge-error">Expired</span>}
     </div>
   );

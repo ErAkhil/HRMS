@@ -1,4 +1,8 @@
+import { getToken } from "next-auth/jwt";
 import { signOut } from "@/auth";
+import { clientAddressHeaders } from "@/lib/client-address";
+
+const API = process.env.API_URL ?? "http://localhost:3001/api/v1";
 
 // Every app response (pages and server actions) re-issues the rolling session cookie. If one of those
 // responses lands after sign-out cleared the cookie, the session silently comes back. So logout first
@@ -22,6 +26,32 @@ export function GET() {
 }
 
 // SameSite=Lax session cookies are not sent on cross-site POSTs, so another site cannot log a user out.
-export async function POST() {
+export async function POST(req: Request) {
+  await revokeOnApi(req);
   await signOut({ redirectTo: "/login" });
+}
+
+/**
+ * Ends this sign-in on the API too, so a copied refresh token stops working. The cookie's name depends on whether
+ * it was set over HTTPS, so both are tried. Sign-out goes ahead whatever the API says.
+ */
+async function revokeOnApi(req: Request) {
+  const secret = process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET;
+  if (!secret) return;
+  try {
+    let refreshToken: unknown;
+    for (const secureCookie of [true, false]) {
+      refreshToken = (await getToken({ req, secret, secureCookie }))?.refreshToken;
+      if (refreshToken) break;
+    }
+    if (typeof refreshToken !== "string" || !refreshToken) return;
+    await fetch(`${API}/auth/logout`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(await clientAddressHeaders()) },
+      body: JSON.stringify({ refreshToken }),
+      signal: AbortSignal.timeout(3000),
+    });
+  } catch {
+    // An API that is down can't refresh the token either; the browser session is cleared below regardless.
+  }
 }

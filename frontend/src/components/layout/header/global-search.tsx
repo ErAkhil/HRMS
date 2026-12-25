@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useTransition, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import { runAction, LOAD_FAILED } from "@/lib/run-action";
 import { globalSearch, type SearchResultItem, type SearchResults } from "@/lib/actions/search";
 
 const EMPTY: SearchResults = {
@@ -84,9 +85,11 @@ export function GlobalSearch() {
 
     const requestSeq = ++sequenceRef.current;
     startTransition(async () => {
-      try {
-        const res = await globalSearch(normalized);
-        if (requestSeq !== sequenceRef.current) return;
+      // runAction never throws, so a dropped connection can't reach the error boundary; redirects still pass.
+      const outcome = await runAction(() => globalSearch(normalized), LOAD_FAILED);
+      if (requestSeq !== sequenceRef.current) return;
+      if (outcome.ok) {
+        const res = outcome.data;
 
         localCacheRef.current.set(normalized, {
           expiresAt: Date.now() + 20_000,
@@ -99,8 +102,7 @@ export function GlobalSearch() {
 
         setResults(res);
         setOpen(true);
-      } catch {
-        if (requestSeq !== sequenceRef.current) return;
+      } else {
         setResults(EMPTY);
         setOpen(false);
       }

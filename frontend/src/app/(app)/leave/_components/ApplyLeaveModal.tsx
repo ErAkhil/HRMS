@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { applyLeave, previewLeave, type LeavePreview } from "@/lib/actions/leave";
 import type { Holiday, LeavePolicy } from "@/lib/actions/leave-settings";
+import { runAction } from "@/lib/run-action";
 import { formatDays, formatLeaveDate, type LeaveTypeKey } from "@/lib/leave-format";
 
 interface ApplyLeaveModalProps {
@@ -42,11 +43,11 @@ export function ApplyLeaveModal({ onClose, policies, holidays, today }: Readonly
     if (!startDate || !effectiveEnd) return;
     let stale = false;
     const timer = setTimeout(async () => {
-      const result = await previewLeave({
+      const outcome = await runAction(() => previewLeave({
         leaveType, startDate, endDate: effectiveEnd,
         ...(halfDay && canHalf ? { halfDay: true, halfDayPeriod } : {}),
-      });
-      if (!stale) setPreview(result);
+      }), "Couldn't check these dates. Check your connection.");
+      if (!stale) setPreview(outcome.ok ? outcome.data : { ok: false, error: outcome.message });
     }, 350);
     return () => { stale = true; clearTimeout(timer); };
   }, [leaveType, startDate, effectiveEnd, halfDay, halfDayPeriod, canHalf]);
@@ -64,17 +65,17 @@ export function ApplyLeaveModal({ onClose, policies, holidays, today }: Readonly
     e.preventDefault();
     setError(null);
     setSubmitting(true);
-    const result = await applyLeave({
+    const outcome = await runAction(() => applyLeave({
       leaveType, startDate, endDate: effectiveEnd, reason,
       ...(halfDay && canHalf ? { halfDay: true, halfDayPeriod } : {}),
-    });
+    }), "Couldn't send the request. Check your connection and try again.");
     setSubmitting(false);
-    if (!result.ok) {
-      setError(result.error);
+    if (!outcome.ok) {
+      setError(outcome.message);
       return;
     }
     router.refresh();
-    onClose(result.message);
+    onClose(outcome.data.message);
   }
 
   return (

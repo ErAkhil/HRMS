@@ -83,6 +83,13 @@ describe('week entries', () => {
     expect(weekEntriesProblem(entries, monday, '2026-12-23')).toContain(message);
   });
 
+  it('refuses days before the start date or after the last day', () => {
+    const one = [{ date: '2026-12-21', minutes: 60 }];
+    expect(weekEntriesProblem(one, monday, '2026-12-23', { start: '2026-12-22', end: null })).toContain('You started on 2026-12-22');
+    expect(weekEntriesProblem(one, monday, '2026-12-23', { start: '2020-01-01', end: '2026-12-20' })).toContain('Your last day was 2026-12-20');
+    expect(weekEntriesProblem(one, monday, '2026-12-23', { start: '2026-12-21', end: '2026-12-21' })).toBeNull();
+  });
+
   it('splits billable minutes', () => {
     expect(splitBillable([{ billable: true, _sum: { minutes: 90 } }, { billable: false, _sum: { minutes: 30 } }, { billable: true, _sum: { minutes: null } }]))
       .toEqual({ minutes: 120, billableMinutes: 90 });

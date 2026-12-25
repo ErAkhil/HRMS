@@ -1,29 +1,15 @@
-import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { SessionStateService } from '../auth/session-state.service';
-import { AuditService } from '../audit/audit.service';
-import { reassignReports, reassignmentAudit, systemActor, type Reassignment } from '../employees/reassign-reports';
-import { clearDepartmentHeads } from '../employees/department-heads';
-import { OWNER_ACCOUNT } from '../auth/owner-account';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import { manageableEmployees } from '../attendance/attendance-scope';
-import { offboardableEmployees } from './offboarding-scope';
 import type { CreateOnboardingDto } from './dto/create-onboarding.dto';
-import type { InitiateOffboardingDto } from './dto/initiate-offboarding.dto';
 import {
   computeOnboardingSummary,
   daysUntil,
-  endsBeforeJoining,
   parseOnboardingTasks,
   toggleOnboardingTask,
 } from './onboarding.logic';
-
-function startOfToday() {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
 
 const DEFAULT_TASKS = [
   { id: 1, title: 'IT Setup & Equipment', done: false },
@@ -45,8 +31,6 @@ function onboardableEmployees(user: JwtPayload): Prisma.EmployeeWhereInput | nul
 export class OnboardingService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly sessions: SessionStateService,
-    private readonly audit: AuditService,
   ) {}
 
   async getRecords(user: JwtPayload) {
@@ -124,80 +108,6 @@ export class OnboardingService {
     ]);
 
     return { inProgress, completedThisMonth, completingThisWeek };
-  }
-
-  async initiateOffboarding(dto: InitiateOffboardingDto, user: JwtPayload) {
-    if (dto.employeeId === user.employeeId) throw new BadRequestException('You cannot offboard yourself');
-    const scope = offboardableEmployees(user);
-    if (!scope) throw new ForbiddenException();
-    const employee = await this.prisma.employee.findFirst({
-      where: { AND: [scope, { id: dto.employeeId, isActive: true }] },
-      select: { id: true, exitReason: true, startDate: true },
-    });
-    if (!employee) throw new NotFoundException('Active employee not found, or you are not allowed to offboard them');
-    if (employee.exitReason) throw new BadRequestException('This employee is already being offboarded');
-
-    const lastDay = new Date(dto.lastWorkingDay);
-    if (endsBeforeJoining(lastDay, employee.startDate)) throw new BadRequestException('The last working day cannot be before the day they joined');
-    await this.prisma.$transaction([
-      this.prisma.employee.update({
-        where: { id: employee.id },
-        data: { endDate: lastDay, exitReason: dto.reason || 'Resignation' },
-      }),
-      // An earlier exit that was cancelled may have left ticks behind.
-      this.prisma.exitChecklist.deleteMany({ where: { employeeId: employee.id } }),
-    ]);
-    // They keep access through their last working day; the nightly job deactivates future exits.
-    if (lastDay < startOfToday()) await this.deactivateEmployees([employee.id], user);
-    return { success: true };
-  }
-
-  /** Active people this user may offboard. */
-  async getActiveEmployees(user: JwtPayload) {
-    const scope = offboardableEmployees(user);
-    if (!scope) return [];
-    return this.prisma.employee.findMany({
-      where: { AND: [scope, { isActive: true, exitReason: null }] },
-      select: { id: true, firstName: true, lastName: true, title: true },
-      orderBy: { firstName: 'asc' },
-    });
-  }
-
-  /** Deactivates employees whose last working day has passed, together with their login. */
-  async deactivateExpiredExits() {
-    const due = await this.prisma.employee.findMany({
-      where: { isActive: true, exitReason: { not: null }, endDate: { lt: startOfToday() }, NOT: { user: OWNER_ACCOUNT } },
-      select: { id: true },
-    });
-    return due.length ? this.deactivateEmployees(due.map((e) => e.id)) : 0;
-  }
-
-  /**
-   * Switches people off together with their logins. Their active reports move by the default rule in
-   * reassignReports() (to the leaver's own manager, else to nobody) in the same transaction. `actor` is the person
-   * who did it; the nightly job has none, so its audit entries name the scheduled job.
-   */
-  private async deactivateEmployees(ids: string[], actor?: JwtPayload) {
-    const rows = await this.prisma.employee.findMany({
-      where: { id: { in: ids }, NOT: { user: OWNER_ACCOUNT } },
-      select: { id: true, userId: true, orgId: true, firstName: true, lastName: true, managerId: true },
-    });
-    if (!rows.length) return 0;
-    const leaving = rows.map((r) => r.id);
-    const moves = await this.prisma.$transaction(async (tx) => {
-      const moves: { orgId: string; move: Reassignment }[] = [];
-      for (const row of rows) {
-        const move = await reassignReports(tx, row.orgId, row, undefined, leaving);
-        if (move) moves.push({ orgId: row.orgId, move });
-        await clearDepartmentHeads(tx, row.orgId, [row.id]);
-      }
-      await tx.employee.updateMany({ where: { id: { in: leaving } }, data: { isActive: false } });
-      await tx.user.updateMany({ where: { id: { in: rows.map((r) => r.userId) } }, data: { isActive: false, tokenVersion: { increment: 1 } } });
-      return moves;
-    });
-    this.sessions.invalidate(...rows.map((r) => r.userId));
-    for (const { orgId, move } of moves) await this.audit.log(actor ?? systemActor(orgId), reassignmentAudit(move));
-    return rows.length;
   }
 
   /** People this user may start onboarding for. */

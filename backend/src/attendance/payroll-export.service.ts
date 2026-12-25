@@ -65,7 +65,7 @@ export class PayrollExportService {
         }
       }
       const rule = e.workSchedule ?? fallback;
-      const days: PayrollDay[] = e.attendance.map((r) => ({
+      const days: PayrollDay[] = e.attendance.filter((r) => toKey(r.date) >= from && toKey(r.date) <= to).map((r) => ({
         day: toKey(r.date),
         status: r.status,
         worked: r.checkIn && r.checkOut ? workedMinutes(r.checkIn, r.checkOut, r.breakMinutes + r.idleMinutes) : null,

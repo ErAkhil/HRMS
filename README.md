@@ -202,16 +202,21 @@ docker compose up -d
 | Offboard someone | No | Direct reports, except HR and super admins | Own company, except super admins | Own company |
 | Read review scores and comments on a profile | Own | Own, direct reports, and reviews they wrote | Own company | Own company |
 | See team performance and analytics | No | Company averages, plus names, scores and goals of direct reports only | Own company | Own company |
-| Change someone's attendance status | No | Direct reports, never their own | Own company | Own company |
+| Change someone's attendance status (past days only, audited) | No | Direct reports, never their own | Own company, never their own | Own company, never their own |
+| Set and copy roster shifts | No | Direct reports | Own company | Own company |
 | See and approve claims | Own, can't approve | Own and direct reports | Own company | Own company |
 | See where someone clocked in | Own | Own and direct reports | Own company | Own company |
 | Set someone's manager | No | No | Own company | Own company |
 | Run payroll | No | No | Yes | Yes |
 | See tasks on the board and lists | Own (assigned or created) | Own and direct reports' | Own company | Own company |
 | See team workload | No | Direct reports | Own company | Own company |
-| Create projects | No | Yes | Yes | Yes |
+| Create, edit and delete projects (only empty ones can be deleted) | No | Yes | Yes | Yes |
+| Give a task to someone, or move it | Only themselves, when creating | Themselves and direct reports | Own company | Own company |
+| Edit, finish or delete a task | Ones they created or are assigned (delete: created) | Tasks they can see | Own company | Own company |
+| See /reports | No | Their team | Own company | Own company |
+| See meetings | Ones they join or scheduled | Ones they join or scheduled | Own company | Own company |
 | Post, edit and close jobs | No | No | Own company | Own company |
-| Score a review | If assigned as reviewer | If assigned as reviewer | Own company | Own company |
+| Score a review | The person's current manager | The person's current manager | Own company | Own company |
 | Start onboarding, tick its tasks | No | Direct reports | Own company | Own company |
 | Tick exit tasks | No | Direct reports, except HR and super admins | Own company, except super admins | Own company |
 | See why a colleague is on leave | No, only "On leave" | Direct reports | Own company | Own company |
@@ -223,7 +228,7 @@ docker compose up -d
 | Create pulse surveys, see results | No, answers them | No, answers them | Own company, only with 3+ answers | Own company, only with 3+ answers |
 | Approve timesheets, see the hours report | No | Direct reports, never their own | Own company, never their own | Own company, never their own |
 
-Nobody can offboard or deactivate themselves, score their own review, or approve their own claim. People without a manager are reviewed by another HR admin, or a super admin if there is none.
+Nobody can offboard or deactivate themselves, score their own review, approve their own claim, or change their own manager, role or attendance status. Nobody changes their own salary either, unless they are the company's only active HR or super admin. HR can't edit a super admin's record. Every salary change is in the audit log. An open review moves with the person: if their manager changes, the new manager scores it. People without a manager are reviewed by another HR admin, or a super admin if there is none.
 
 Starting onboarding again for someone who already finished it creates a new checklist and keeps the old one.
 
@@ -231,15 +236,27 @@ Starting onboarding again for someone who already finished it creates a new chec
 
 **Each company's data is its own.** Users, roles, logins, workflows and audit logs show only the viewer's own company, for super admins too, and the API refuses changes to anyone else's.
 
-**Super admins manage companies, not their people.** Organizations shows each company's name, plan, user count and created date, 25 to a page with search and filters. A super admin can create a company, change its plan or delete it. A company with no active HR admin is marked "Needs admin", and a super admin can assign one: a new person gets a one-time password, and someone already in that company is promoted. If the company has HR admins but none of them ever signed in, a super admin can send the invitation again or name someone else. That switches off the admins who never signed in, cancels their invitations and moves their reports. Once an active admin has signed in, the API refuses both.
+**Super admins manage companies, not their people.** Organizations shows each company's name, plan, user count and created date, 25 to a page with search and filters. A super admin can create a company, change its plan or delete it. A company with no active HR admin is marked "Needs admin", and a super admin can assign one: a new person gets a one-time password, and someone already in that company is promoted (if they never signed in, they get an invitation). Seat limits apply when an inactive person is promoted. If the company has HR admins but none of them ever signed in, a super admin can send the invitation again or name someone else. That switches off the admins who never signed in, cancels their invitations and moves their reports. Once an active admin has signed in, the API refuses both.
 
 Deleting a company removes everything it owns, with no way back. Every super admin can do this to every company except the owner's, so give a customer's own admin the HR admin role instead.
 
-**Deactivating someone**, resetting their password or signing out everywhere ends their sessions and live chat connection straight away. Deactivating also records today, in the company's time zone, as their last working day, unless one is already set, and they can no longer head a department. Reactivating someone whose last working day is today or earlier cancels their exit; a later scheduled exit stays. Nobody can change their own role.
+**Deactivating someone**, resetting their password or signing out everywhere ends their sessions and live chat connection straight away. Deactivating also records today, in the company's time zone, as their last working day (an earlier day stays, a later one moves to today), cancels their pending leave and approved leave that hasn't started, rejects their pending claims, and they can no longer head a department. Requests of people who left can't be approved. Reactivating someone cancels any exit and its checklist and gives them an active manager: the nearest active one up their old chain, or none. Nobody can change their own role.
 
-**Private channels** are visible only to their creator and members. Any member can add a colleague.
+**Exits** can be cancelled by HR from the exit details (Cancel exit); a manager can start an exit for a report but not withdraw it; to move a date, cancel and start again. Two HR admins starting the same exit at once get one exit. Starting an exit lists the company assets the person still holds. The job that closes exits whose last day has passed runs every hour, so each company's own midnight counts.
+
+**Signing out** ends that sign-in on the API too: its refresh token stops working (other devices stay signed in), recorded in the `sessions` table. An access token already issued still works for up to 15 minutes. Changing or resetting a password closes every open reset link and invitation.
+
+**Show me in the directory**, when switched off, hides the person from the employee list, the org chart, search and their profile page for colleagues; HR, super admins and their own manager still see them. Search results can take 30 seconds to catch up.
+
+**Notification settings** work: switching off leave, overdue tasks or performance reviews removes them from the bell, and leave off also stops leave emails to that person (the company HR inbox still gets new requests). Browser notifications show unread bell items when the browser syncs; nothing is sent while it is closed.
+
+**Private channels** are visible only to their creator and members. Any member can add a colleague. Reading a public channel doesn't make someone a member: they join it, or become one by posting, and can leave any channel except a private one they created. People can delete their own messages. Direct messages to someone who has left are refused; the old chat stays readable.
+
+**Meetings** take only http(s) links. Nobody invited can be booked into two meetings at the same time (the organiser counts only if they invited themselves), and a meeting can't start in the past or have a blank title.
 
 **Search** shows only what the person could open. Employees find their own tasks, leave, goals and meetings, and colleagues by name. Managers also find leave they may approve and their direct reports' goals. Jobs and candidates are for HR.
+
+**Candidates**: a job takes each email once (case ignored), so a double click or two recruiters at once add one row. The same person may apply to other jobs. A closed job takes no new candidates.
 
 **Calls** ring on every page and in every open tab; answering or declining in one stops the others. An unanswered call stops after 45 seconds. If one side loses the connection for more than about 6 seconds, the call ends for both.
 
@@ -249,14 +266,14 @@ The API refuses features outside the company's plan. The limits match the sideba
 
 | Plan | Adds |
 |---|---|
-| Basic | Employees, attendance, leave, calendars, announcements |
+| Basic | Employees, attendance, leave, calendars, announcements, reading one's own payslips from earlier runs |
 | Pro | Payroll, claims, tasks, timesheets, performance, documents and HR letters, helpdesk, recognition, pulse surveys |
 | Pro Plus | Recruitment, learning, reports, payroll and performance analytics, company assets |
 | Pro Max | Onboarding and offboarding, channels, direct messages, meetings, AI assistant |
 
 ### Sign-in limits
 
-Each account can try to sign in 10 times a minute. One person reaching the limit doesn't block anyone else. Other requests are limited to 120 a minute per session.
+Each account can try to sign in 10 times a minute, whatever token the request carries. One person reaching the limit doesn't block anyone else. Other requests are limited to 120 a minute per session.
 
 Limits by address use the visitor's real address. Every API call comes from the web server, so the web server passes the visitor's address in `x-client-ip` and proves it is the web server with `x-internal-key` (`INTERNAL_API_KEY`). The API ignores `x-client-ip` without the right key, and never trusts `x-forwarded-for`. Without the key, every visitor counts as the web server's address: 200 sign-ins a minute for everyone together.
 
@@ -305,13 +322,27 @@ There are no open roles, so `/careers/introduce` lets anyone introduce themselve
 - **HR letters** are filled from templates with placeholders such as `{{employee.name}}` and `{{company.name}}`; unknown placeholders are refused when a template is saved. An issued letter keeps its text even if the template changes later. Letters print or save as PDF from the browser.
 - **Assets** are assigned only when available and only to active people in the company. Assets still held by someone who left are flagged so HR can recover them.
 - **Helpdesk** tickets are numbered per company. HR can add internal notes that the person who raised the ticket never sees, and assigns tickets only to HR admins or super admins.
-- **Announcements** can target one department and ask everyone to confirm they have read them (for policies). HR sees who hasn't confirmed.
+- **Announcements** can target one department and ask everyone to confirm they have read them (for policies). HR sees who hasn't confirmed. Changing the title or text of one that needs confirming asks everyone again. If its department is deleted it shows "Deleted department" and HR picks a new audience; a department with active people or announcements can't be deleted. Department names are unique per company, whatever their case.
 - **Recognition**: anyone can thank an active colleague with a badge, up to 10 times a company day. The leaderboard lists the top 8 and says how many people were recognised.
-- **Pulse surveys** store who answered apart from what they answered, with no link between the two. HR sees results only once 3 people have answered.
-- **Timesheets** run Monday to Sunday in the company's time zone. A week can be edited while it is a draft or was sent back; once submitted it is locked. Hours can be logged against company projects and one's own tasks (a task logged before it was reassigned stays usable). The person's manager or HR approves; nobody approves their own.
+- **Pulse surveys** store who answered apart from what they answered, with no link between the two. Results appear at 5 answers and then change only in steps of 5 while the survey is open, so comparing two views never singles out one answer.
+- **Timesheets** run Monday to Sunday in the company's time zone. A week can be edited while it is a draft or was sent back; once submitted it is locked. Hours can be logged against open company projects and one's own tasks (a task logged before it was reassigned stays usable), only for days the person was employed. A task with hours on a submitted or approved week can't be deleted. The person's manager or HR approves; nobody approves their own.
 - Indian statutory payroll (PF, ESI, professional tax, TDS, Form 16) is planned in [docs/statutory-payroll-plan.md](docs/statutory-payroll-plan.md) and waits on the owner's decisions.
 
 ## How attendance works
+
+- The day-end job never marks someone absent before the company existed or outside their employment.
+- Status changed by hand: past days within the person's employment only, marked "Set manually" and audited. Adding a holiday removes that day's automatic absences, not ones set by hand.
+- Check-in and status events reach only the person, their manager and HR.
+- The payroll export counts present and half days on working days only; work on weekends and holidays is in its own column.
+
+## How leave works
+
+- Leave can't start before someone's start date or end after their last day.
+- Full-day leave can't be applied for or approved on a day the person clocked in: they ask for an attendance correction first. Work from home and half days are exempt.
+- Each level of an approval chain is decided by its own approver. A level that names a person is decided only by them or their active stand-in; HR steps in only if that person left or lost their approver role. Nobody decides two levels of one request while someone else could. A stand-in who is demoted or deactivated stops approving.
+- A chain is the company default only when HR ticks Default; otherwise people without a chain go to their manager, then HR.
+- HR admins and super admins can't approve their own leave unless nobody else could.
+- Removing, moving or making optional a holiday that would push someone's balance below zero is refused. Removing a past holiday doesn't mark anyone absent for it afterwards.
 
 - Someone marked absent can still clock in. Their status becomes present or late.
 - A work schedule that ends before it starts is an overnight shift, up to 16 hours. All of it counts on the day it starts.
@@ -325,6 +356,7 @@ There are no open roles, so `/careers/introduce` lets anyone introduce themselve
 - "Today" on dashboards, tasks, meetings and the roster is the company's day. A manager's dashboard covers direct reports only.
 - A task is overdue from the day after its due date.
 - Team Workload on the tasks page lists the 8 people with the most tasks and says how many more have tasks and how many have none.
+- A finished task keeps its last-changed time as its completion time (there is no separate column), so editing it later doesn't count it as finished today.
 - Task counts on dashboards (pending, done, overdue) cover the person's own tasks; HR and super admins see the whole company. Pending means not done. An account with no employee record, other than HR, sees zeros.
 
 ## How payroll works
@@ -335,6 +367,7 @@ Salaries are stored as **annual gross**. The calculation is in `backend/src/payr
 - Gross is split into basic, HRA (40% of basic) and allowances (10% of basic).
 - Joiners and leavers are paid for the working days they were employed. Working days follow the company's work week and holidays.
 - Approved unpaid leave appears under "Other deductions".
+- Claims: the owner can edit or withdraw a pending one. The same claim twice within 2 minutes is refused, and dates must be within the last year and after the start date.
 - Tax is 10% of gross after unpaid leave. PF is 12% of basic after unpaid leave.
 - Someone deactivated without a planned exit is paid up to that day. People deactivated before 23 December 2026 may have no last day, and a run leaves them out: check them first.
 - Payroll runs once per month and can't be run for a month that hasn't started in the company's time zone. A failed run saves nothing.
@@ -344,6 +377,7 @@ Example: 180,000 a year gives 15,000 gross and 12,300 net for a full month.
 **Limits to know about:**
 
 - Tax and PF are flat rates, not real tax rules.
+- Every run uses today's annual salary, also for a missed earlier month, and a raise counts for the whole month. Salary history comes with the statutory payroll work.
 - Absences are not deducted. The monthly attendance export lists them.
 - Unpaid leave approved after a run isn't picked up, and a run can't be redone.
 - Runs processed before December 2026 treated the annual salary as monthly pay, so their amounts are far too high.
@@ -402,7 +436,6 @@ bash scripts/backup-db.sh [--verify] [postgres-url]
 
 - Channel calls connect two people only. The first person to accept takes the call.
 - Calls between different networks may fail, because there is no TURN relay server.
-- Managers can read every meeting in the company, not only their own.
 - There is no online billing yet. A company that wants a paid plan writes to sales, and a super admin sets the plan.
 - The Email Log stores only subjects, so invitation links and sign-up codes can be read only in the API console while SMTP is off.
 - The careers form has no file upload; people share a LinkedIn or portfolio link instead.
@@ -410,7 +443,7 @@ bash scripts/backup-db.sh [--verify] [postgres-url]
 - Departments, the org chart and the meeting participant picker still load the whole list. That is fine at about 50 people per company.
 - The pending count on the leave approvals list includes requests the viewer can see but not decide, such as ones waiting on another approver.
 - Managers can offboard their direct reports through the API, but the menu shows the Offboarding page only to HR and super admins.
-- Creating a channel with a name that a private channel already uses says the name is taken, which reveals that it exists.
+- Channel names are unique per company. A taken name gets the same "not available" answer whether the channel is public or private, but it still shows the name is in use.
 - If a company has only one HR or super admin and they have no manager, nobody can score their review.
 - A call covers the whole page, so moving to another page during one needs the keyboard or the browser's back button.
 - Roster shifts saved before 23 December 2026 on a server set to Indian time are stored one day early.

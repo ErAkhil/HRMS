@@ -1,6 +1,6 @@
 # Indian statutory payroll: plan and decisions
 
-Status: not started. Nothing here changes pay until the owner agrees to the decisions below.
+Status: decisions made (25 Dec 2026), not built yet. Nothing here changes pay until it is built and checked.
 
 ## Why
 
@@ -13,26 +13,27 @@ Buyers in India choose an HR product mainly on payroll compliance. Keka, greytHR
 | Salary structure | Basic, HRA 40% of basic, allowances 10% of basic | Per company structure; basic at least 50% of pay, as the labour codes require |
 | PF | 12% of basic, employee only | Employee 12%, employer 12% (3.67% EPF + 8.33% EPS), on basic up to the ₹15,000 wage ceiling unless the company chooses the full basic |
 | ESI | None | Employee 0.75%, employer 3.25%, for people earning up to ₹21,000 a month |
-| Professional tax | None | Monthly slab by the employee's work state (for example Karnataka, Maharashtra), with the higher February deduction where a state has one |
+| Professional tax | None | Set per office location. Chandigarh first, expected to be "no professional tax"; state slabs (with the higher February deduction where a state has one) added when needed |
 | Income tax (TDS) | Flat 10% | Yearly tax under the new or old regime, spread over the remaining months; standard deduction, rebate and 4% cess |
 | Declarations | None | Employees declare rent, 80C, 80D and other savings (old regime) and upload proof; HR approves |
 | Reports | Payslips | Payslip with employer costs, PF/ESI challan figures, Form 16 Part B, a yearly tax statement |
 
 Every figure above must be checked against the rules for FY 2026-27 before building. Rates, slabs and ceilings change in each Budget and with the labour codes.
 
-## Decisions for the owner
+## Decisions (owner, 25 Dec 2026)
 
-1. **States.** Which states do your customers' employees work in? Professional tax differs by state. Suggest starting with Karnataka, Maharashtra, Tamil Nadu, Telangana, West Bengal and Delhi (no PT).
-2. **PF wage.** Cap PF at the ₹15,000 ceiling by default, with a company setting to use the full basic?
-3. **Regime.** Default each employee to the new regime, letting them switch once a year before a cut-off?
-4. **Declarations.** Build tax-saving declarations and proof upload in the first version, or new-regime-only first (no declarations needed)?
-5. **Past months.** Start fresh from the next run, or recalculate this financial year's earlier months for the tax projection?
-6. **Rounding.** Round each deduction to the nearest rupee (common practice)?
-7. **Who checks it.** A chartered accountant should review the rules and a sample of payslips before launch. Who will do that?
+| # | Question | Decision |
+|---|---|---|
+| 1 | States for professional tax | **Chandigarh** first. As far as we know Chandigarh, like Delhi, charges no professional tax, so the first version needs a per-location "no professional tax" setting rather than slab tables. Confirm with a chartered accountant; add state slabs later when a customer needs them. |
+| 2 | PF wage | **12% on basic up to the ₹15,000 ceiling by default**, with a company setting to use the full basic instead. |
+| 3 | Tax regime | **Both regimes, new by default.** Employees may switch once a year before a cut-off. Old-regime employees declare rent, 80C, 80D and other savings and upload proof (using the documents feature); HR approves. |
+| 4 | Past months | **Count earlier pay in the projection.** Salary and tax already paid this financial year come from past payslips, or HR enters them for months run elsewhere, so yearly tax is spread over the remaining months. |
+| 5 | Rounding | Each deduction rounded to the nearest rupee (common practice). |
+| 6 | Who checks it | Still open: a chartered accountant should review the rules and sample payslips before launch. |
 
 ## Suggested order
 
-1. Rules engine with tests from worked examples (`payroll/statutory/*.logic.ts`): PF, ESI, PT by state, TDS for both regimes.
+1. Rules engine with tests from worked examples (`payroll/statutory/*.logic.ts`): PF with the ₹15,000 ceiling, ESI, professional tax by location (none for Chandigarh), TDS for both regimes with earlier months counted.
 2. Company payroll settings (state per office location, PF wage choice) and employee tax regime.
 3. Payslip and run changes: employer costs, new deduction lines, the payroll export.
 4. Declarations with proof upload (reuses the new documents feature) and HR approval.

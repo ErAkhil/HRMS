@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { changePassword } from "@/lib/actions/account";
 import { NewPasswordFields, PASSWORD_INPUT, isAcceptablePassword } from "@/components/auth/new-password-fields";
+import { runAction } from "@/lib/run-action";
 
 export function ForcedChangeForm() {
   const [current, setCurrent] = useState("");
@@ -19,10 +20,10 @@ export function ForcedChangeForm() {
     if (!canSubmit) return;
     setSaving(true);
     setError(null);
-    const result = await changePassword({ currentPassword: current, newPassword: next });
+    const result = await runAction(() => changePassword({ currentPassword: current, newPassword: next }));
     if (!result.ok) {
       setSaving(false);
-      setError(result.error);
+      setError(result.message);
       return;
     }
     // Full navigation so the proxy reads the updated session cookie.

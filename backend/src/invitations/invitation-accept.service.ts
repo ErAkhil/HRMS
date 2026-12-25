@@ -52,6 +52,8 @@ export class InvitationAcceptService {
       });
       if (!updated.count) throw new BadRequestException(INVALID_INVITATION);
       await tx.invitation.updateMany({ where: { userId: inv.userId, id: { not: inv.id }, acceptedAt: null, revokedAt: null }, data: { revokedAt: now } });
+      // A reset link asked for earlier would otherwise replace the password chosen here.
+      await tx.passwordResetToken.updateMany({ where: { userId: inv.userId, usedAt: null }, data: { usedAt: now } });
     });
     this.sessions.invalidate(inv.userId);
     return { email: inv.user.email };

@@ -5,6 +5,7 @@ import {
   saveApprovalChain, type ApprovalChain, type ApproverPerson, type ApproverRole, type ChainStep,
 } from "@/lib/actions/approval-routing";
 import { FIELD, LABEL } from "@/app/(app)/attendance/schedules/_components/field";
+import { runAction } from "@/lib/run-action";
 import { ROLE_LABEL } from "./chain-labels";
 
 type Props = { chain?: ApprovalChain; approvers: ApproverPerson[]; onDone: (message: string) => void; onCancel: () => void };
@@ -28,7 +29,8 @@ export function ChainForm({ chain, approvers, onDone, onCancel }: Readonly<Props
   async function handleSave() {
     setSaving(true);
     setError(null);
-    const result = await saveApprovalChain({ name, isDefault, steps: steps.map((s, i) => ({ ...s, autoApprove: i > 0 && s.autoApprove })) }, chain?.id);
+    const outcome = await runAction(() => saveApprovalChain({ name, isDefault, steps: steps.map((s, i) => ({ ...s, autoApprove: i > 0 && s.autoApprove })) }, chain?.id));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setSaving(false);
     if (!result.ok) {
       setError(result.error);
@@ -45,7 +47,7 @@ export function ChainForm({ chain, approvers, onDone, onCancel }: Readonly<Props
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="e.g. Manager then HR" className={FIELD} />
         </label>
         <label className="flex items-center gap-2 text-sm text-dark dark:text-white">
-          <input type="checkbox" checked={isDefault} disabled={chain?.isDefault} onChange={(e) => setIsDefault(e.target.checked)} className="h-4 w-4 accent-primary-600" />
+          <input type="checkbox" checked={isDefault} onChange={(e) => setIsDefault(e.target.checked)} className="h-4 w-4 accent-primary-600" />
           Default for everyone without a chain
         </label>
       </div>

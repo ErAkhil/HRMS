@@ -28,7 +28,7 @@ type Expected = { controller: Type<unknown>; base?: Plan; overrides?: Record<str
 
 // Mirrors minPlan in frontend/src/components/layout/sidebar/data/index.ts.
 const LIMITS: Expected[] = [
-  { controller: PayrollController, base: 'PRO', overrides: { getInsights: 'PRO_PLUS' } },
+  { controller: PayrollController, base: 'PRO', overrides: { getInsights: 'PRO_PLUS', getMyPayslips: 'BASIC', getPayslip: 'BASIC' } },
   { controller: ReimbursementsController, base: 'PRO' },
   { controller: TasksController, base: 'PRO' },
   { controller: PerformanceController, base: 'PRO', overrides: { getAnalytics: 'PRO_PLUS' } },

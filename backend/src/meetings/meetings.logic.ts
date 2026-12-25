@@ -43,3 +43,21 @@ export function tabOrder(tab: MeetingTab): Prisma.MeetingOrderByWithRelationInpu
   const direction = tab === 'past' ? 'desc' : 'asc';
   return [{ scheduledAt: direction }, { id: direction }];
 }
+
+/** Minutes of slack for a meeting booked "now": the form only has whole minutes. */
+export const START_GRACE_MINS = 5;
+
+export const startsInPast = (start: Date, now: Date) => start.getTime() < now.getTime() - START_GRACE_MINS * 60_000;
+
+export const clashes = (a: Timed, b: Timed) => a.scheduledAt.getTime() < endMs(b) && b.scheduledAt.getTime() < endMs(a);
+
+/** Only web addresses: the app opens this link in the viewer's browser. */
+export function isWebLink(url: string | null | undefined): url is string {
+  if (!url) return false;
+  try {
+    const { protocol } = new URL(url);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}

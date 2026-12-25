@@ -1,6 +1,8 @@
-import { Controller, Get, Post, Param, Body, Query, UseGuards } from '@nestjs/common';
+import { Controller, Delete, Get, Post, Param, Body, Query, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { CollaborationService } from './collaboration.service';
+import { ChannelCallsService } from './channel-calls.service';
+import { ChannelMembersService } from './channel-members.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { MinPlan, PlanGuard } from '../plan/plan.guard';
@@ -16,8 +18,11 @@ import type { JwtPayload } from '../auth/types/jwt-payload.type';
 @UseGuards(JwtAuthGuard, RolesGuard, PlanGuard)
 @MinPlan('PRO_MAX')
 export class CollaborationController {
-  private readonly collaboration: CollaborationService;
-  constructor(collaboration: CollaborationService) { this.collaboration = collaboration; }
+  constructor(
+    private readonly collaboration: CollaborationService,
+    private readonly members: ChannelMembersService,
+    private readonly calls: ChannelCallsService,
+  ) {}
 
   @Get('channels')
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
@@ -37,6 +42,12 @@ export class CollaborationController {
     return this.collaboration.sendMessage(dto.channelId, dto.content, user);
   }
 
+  @Delete('messages/:id')
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  deleteMessage(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.members.deleteMessage(id, user);
+  }
+
   @Post('channels')
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   createChannel(@Body() dto: CreateChannelDto, @CurrentUser() user: JwtPayload) {
@@ -52,13 +63,25 @@ export class CollaborationController {
   @Get('channels/:id/participants')
   @Throttle({ default: { ttl: 60_000, limit: 20 } })
   getChannelParticipants(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
-    return this.collaboration.getChannelParticipants(id, user);
+    return this.members.getChannelParticipants(id, user);
   }
 
   @Post('channels/:id/participants')
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
   addMember(@Param('id') id: string, @Body() dto: AddChannelMemberDto, @CurrentUser() user: JwtPayload) {
-    return this.collaboration.addMember(id, dto.userId, user);
+    return this.members.addMember(id, dto.userId, user);
+  }
+
+  @Post('channels/:id/join')
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  join(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.members.join(id, user);
+  }
+
+  @Delete('channels/:id/participants/me')
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  leave(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.members.leave(id, user);
   }
 
   @Post('calls/channel')
@@ -67,19 +90,19 @@ export class CollaborationController {
     @Body() data: InitiateChannelCallDto,
     @CurrentUser() user: JwtPayload,
   ) {
-    return this.collaboration.initiateChannelCall(data.channelId, data.callType, user);
+    return this.calls.initiateChannelCall(data.channelId, data.callType, user);
   }
 
   @Post('calls/:callId/accept')
   @Throttle({ default: { ttl: 60_000, limit: 20 } })
   acceptCall(@Param('callId') callId: string, @CurrentUser() user: JwtPayload) {
-    return this.collaboration.acceptCall(callId, user);
+    return this.calls.acceptCall(callId, user);
   }
 
   @Post('calls/:callId/end')
   @Throttle({ default: { ttl: 60_000, limit: 20 } })
   endCall(@Param('callId') callId: string, @CurrentUser() user: JwtPayload) {
-    return this.collaboration.endCall(callId, user);
+    return this.calls.endCall(callId, user);
   }
 
   @Get('stats')

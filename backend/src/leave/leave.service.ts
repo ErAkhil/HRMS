@@ -15,6 +15,7 @@ import { paging } from '../common/utils/paging';
 import { listFilters } from './leave-list.logic';
 import { approvableBy } from './leave-scope';
 import { todayIn, toDate, toKey } from './leave-dates';
+import { blocksWorkedDays, workedDayMessage } from './leave-guards.logic';
 
 const serialize = <T extends LeaveRequest>(r: T) => ({
   ...r,
@@ -59,7 +60,7 @@ export class LeaveService {
       this.prisma.leaveRequest.findMany({
         where,
         include: {
-          employee: { select: { firstName: true, lastName: true, avatarUrl: true, managerId: true, department: { select: { name: true } } } },
+          employee: { select: { firstName: true, lastName: true, avatarUrl: true, managerId: true, isActive: true, department: { select: { name: true } } } },
           approvals: true,
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -68,7 +69,7 @@ export class LeaveService {
       this.prisma.leaveRequest.count({ where }),
       this.prisma.leaveRequest.count({ where: { AND: [reach, { status: 'PENDING' }] } }),
     ]);
-    const people = await this.approvals.peopleIn(user, rows, handovers);
+    const people = await this.approvals.peopleIn(user, rows);
     const items = rows.map(({ approvals, ...r }) => ({ ...serialize(r), approval: this.approvals.describe({ ...r, approvals }, user, people) }));
     // `pending` counts everything waiting in this scope, whatever the filters and page.
     return { items, total, ...position, pending };
@@ -83,6 +84,8 @@ export class LeaveService {
     if (scope !== 'approvals') return team ? { employee: { orgId: user.orgId }, OR: [team, mine] } : mine;
     return {
       employee: { orgId: user.orgId },
+      // Someone who has left can't take leave: their open requests drop out of the queue.
+      NOT: { status: 'PENDING', employee: { isActive: false } },
       ...(user.employeeId && { employeeId: { not: user.employeeId } }),
       OR: [
         ...(team ? [team] : []),
@@ -147,7 +150,7 @@ export class LeaveService {
   private async routed(requestId: string, orgId: string) {
     return this.prisma.leaveRequest.findFirst({
       where: { id: requestId, employee: { orgId } },
-      include: { employee: { select: { managerId: true } }, approvals: true },
+      include: { employee: { select: { managerId: true, isActive: true } }, approvals: true },
     });
   }
 
@@ -160,19 +163,21 @@ export class LeaveService {
   private async decide(requestId: string, user: JwtPayload, status: 'APPROVED' | 'REJECTED', note?: string) {
     const existing = await this.routed(requestId, user.orgId);
     if (!existing) throw new NotFoundException('Leave request not found');
-    if (existing.employeeId === user.employeeId && user.role !== 'SUPER_ADMIN') {
-      throw new ForbiddenException('You cannot approve or reject your own leave request');
-    }
     if (existing.status !== 'PENDING') throw new ConflictException(`Leave request is already ${existing.status.toLowerCase()}`);
+    if (status === 'APPROVED' && !existing.employee.isActive) {
+      throw new ConflictException("This employee is no longer active, so their leave can't be approved. HR can cancel the request instead.");
+    }
     const people = await this.approvals.approversOf(user.orgId, existing, user.sub);
     const access = this.approvals.access(existing, user, people);
-    if (!access.canDecide) {
-      throw new ForbiddenException(existing.approvals.length ? 'This request is waiting on another approver' : "Only this employee's manager or HR can decide this request");
-    }
+    if (!access.canDecide) throw new ForbiddenException(this.approvals.refusal(existing, user, people));
+    if (status === 'APPROVED') await this.assertNotWorked(existing);
 
-    const request = await this.approvals.decide(existing, user, status, note?.trim() || null, people, access.coveringFor, (tx, decided) => {
+    const request = await this.approvals.decide(existing, user, status, note?.trim() || null, people, access.coveringFor, async (tx, decided) => {
       const leave = { ...decided, orgId: user.orgId };
-      return status === 'APPROVED' ? this.attendance.markOnLeave(tx, leave) : this.attendance.releaseHeldDays(tx, leave);
+      if (status === 'REJECTED') return this.attendance.releaseHeldDays(tx, leave);
+      // Checked again under the lock: a clock-in may have landed since the check above.
+      await this.assertNotWorked(decided, tx);
+      return this.attendance.markOnLeave(tx, leave);
     });
     if (!request) {
       void this.notifyWaiting(requestId, user.orgId);
@@ -180,6 +185,12 @@ export class LeaveService {
     }
     void this.deciderName(user).then((name) => this.notify.decided(request, status, name));
     return { ...serialize(request), final: true };
+  }
+
+  private async assertNotWorked(r: Pick<LeaveRequest, 'employeeId' | 'leaveType' | 'halfDay' | 'startDate' | 'endDate'>, db?: Prisma.TransactionClient) {
+    if (!blocksWorkedDays(r.leaveType, r.halfDay)) return;
+    const worked = await this.rules.firstWorkedDay(r.employeeId, toKey(r.startDate), toKey(r.endDate), db);
+    if (worked) throw new BadRequestException(workedDayMessage(worked, false));
   }
 
   approveLeave(requestId: string, user: JwtPayload, note?: string) {
@@ -231,7 +242,7 @@ export class LeaveService {
       ? { employee: { orgId: user.orgId } }
       : { employeeId: user.employeeId ?? '__none__' };
     const [pending, approved, rejected] = await Promise.all(
-      (['PENDING', 'APPROVED', 'REJECTED'] as const).map((status) => this.prisma.leaveRequest.count({ where: { ...scope, status } })),
+      (['PENDING', 'APPROVED', 'REJECTED'] as const).map((status) => this.prisma.leaveRequest.count({ where: { ...scope, status, ...(status === 'PENDING' && isAdmin(user) && { employee: { orgId: user.orgId, isActive: true } }) } })),
     );
     return { pendingCount: pending, approvedCount: approved, rejectedCount: rejected, totalCount: pending + approved + rejected };
   }

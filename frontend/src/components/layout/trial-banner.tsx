@@ -18,7 +18,8 @@ export function TrialBanner() {
   useEffect(() => {
     if (!isAdmin) return;
     let live = true;
-    void getPlanSeats().then((seats) => { if (live) setTrial(seats?.trial ?? null); });
+    // A background read: if it fails, the banner just doesn't show.
+    void getPlanSeats().then((seats) => { if (live) setTrial(seats?.trial ?? null); }).catch(() => undefined);
     return () => { live = false; };
   }, [isAdmin]);
 

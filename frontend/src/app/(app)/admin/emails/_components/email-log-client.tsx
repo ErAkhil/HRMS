@@ -6,6 +6,7 @@ import { sendTestEmail, type EmailLogEntry } from "@/lib/actions/email-logs";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
+import { runAction } from "@/lib/run-action";
 
 const STATUS_BADGE: Record<EmailLogEntry["status"], { cls: string; label: string }> = {
   SENT: { cls: "badge-success", label: "Sent" },
@@ -22,9 +23,9 @@ export function EmailLogClient({ configured, items }: Readonly<Props>) {
 
   async function handleTest() {
     setSending(true);
-    const result = await sendTestEmail();
+    const result = await runAction(() => sendTestEmail());
     setSending(false);
-    setToast(result.ok ? "Test email recorded — see the top of the list" : result.error);
+    setToast(result.ok ? "Test email recorded — see the top of the list" : result.message);
     if (result.ok) router.refresh();
   }
 

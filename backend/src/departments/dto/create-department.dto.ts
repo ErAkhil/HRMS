@@ -1,9 +1,13 @@
-import { IsString, MinLength, MaxLength, IsOptional, Matches } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsString, IsNotEmpty, MaxLength, IsOptional, Matches } from 'class-validator';
 import { PartialType } from '@nestjs/swagger';
 
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+
 export class CreateDepartmentDto {
+  @Transform(trim)
   @IsString()
-  @MinLength(1)
+  @IsNotEmpty()
   @MaxLength(100)
   name: string;
 

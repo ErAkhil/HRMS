@@ -18,6 +18,7 @@ import { sendInvitations } from "@/lib/actions/invitations";
 import { Pagination } from "@/components/ui/pagination";
 import { createEmployee, type Department, type SeatWarning, type EmployeeFilters, type SerializedEmployee } from "@/lib/actions/employees";
 import type { Page } from "@/lib/paging";
+import { runAction } from "@/lib/run-action";
 
 const EMPTY_FORM = {
   firstName: "", lastName: "", email: "", phone: "",
@@ -51,19 +52,22 @@ export function EmployeeDirectory({ data, filters, departments, totalCount, canI
       setFormError({ error: "Please fill in all required fields." }); return;
     }
     startTransition(async () => {
-      const result = await createEmployee({
+      // Wrapped so a refusal keeps its seatLimit flag; runAction only turns a dropped request into a message.
+      const answer = await runAction(() => createEmployee({
         firstName: formData.firstName, lastName: formData.lastName, email: formData.email,
         phone: formData.phone || undefined, title: formData.title,
         departmentId: formData.departmentId || undefined, employmentType: formData.employmentType,
         startDate: formData.startDate, salary: Number(formData.salary),
         role: formData.role as "SUPER_ADMIN" | "HR_ADMIN" | "MANAGER" | "EMPLOYEE",
         managerId: manager?.id,
-      });
+      }).then((value) => ({ value })));
+      if (!answer.ok) { setFormError({ error: answer.message }); return; }
+      const result = answer.data.value;
       if (!result.ok) { setFormError(result); return; }
       // The person exists from here on; a failed invitation only changes what the confirmation says.
-      const sent = invite ? await sendInvitations([result.userId]) : null;
-      const outcome: InviteOutcome | null = sent && (!sent.ok ? { error: sent.error }
-        : sent.failed ? { error: "the mail server did not accept the email; the Email Log shows why." } : { sent: sent.sent });
+      const sent = invite ? await runAction(() => sendInvitations([result.userId])) : null;
+      const outcome: InviteOutcome | null = sent && (!sent.ok ? { error: sent.message }
+        : sent.data.failed ? { error: "the mail server did not accept the email; the Email Log shows why." } : { sent: sent.data.sent });
       setShowAddModal(false); setFormData(EMPTY_FORM); setManager(null);
       setCreated({ email: formData.email, password: result.tempPassword, seats: result.seatWarning, invite: outcome });
       router.refresh();

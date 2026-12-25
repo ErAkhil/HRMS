@@ -36,6 +36,7 @@ function setup(inv: Inv | null) {
       }),
     },
     user: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    passwordResetToken: { updateMany: jest.fn() },
   };
   const prisma = {
     invitation: { findUnique: jest.fn(() => Promise.resolve(current)) },
@@ -76,6 +77,7 @@ describe('InvitationAcceptService.accept', () => {
     expect(tx.invitation.updateMany).toHaveBeenCalledWith({
       where: { userId: 'u1', id: { not: 'i1' }, acceptedAt: null, revokedAt: null }, data: { revokedAt: expect.any(Date) as unknown },
     });
+    expect(tx.passwordResetToken.updateMany).toHaveBeenCalledWith({ where: { userId: 'u1', usedAt: null }, data: { usedAt: expect.any(Date) as unknown } });
     expect(sessions.invalidate).toHaveBeenCalledWith('u1');
   });
 

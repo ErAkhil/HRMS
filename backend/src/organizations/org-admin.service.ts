@@ -10,6 +10,7 @@ import { generateTempPassword } from '../common/utils/temp-password';
 import { nextEmployeeCode } from '../employees/employee-code';
 import { reassignmentAudit, type Reassignment } from '../employees/reassign-reports';
 import { InvitationsService } from '../invitations/invitations.service';
+import { SeatLimitService } from '../plan/seat-limit.service';
 import { adminState } from './admin-state.logic';
 import { retireWaitingAdmins } from './retire-admins';
 import type { AssignAdminDto } from './dto/assign-admin.dto';
@@ -30,6 +31,7 @@ export class OrgAdminService {
     private readonly audit: AuditService,
     private readonly sessions: SessionStateService,
     private readonly invitations: InvitationsService,
+    private readonly seats: SeatLimitService,
   ) {}
 
   /**
@@ -43,24 +45,26 @@ export class OrgAdminService {
     const tempPassword = generateTempPassword();
     const passwordHash = await hash(tempPassword, 12);
 
-    const { promotedId, retired, moves } = await this.prisma.$transaction(async (tx) => {
+    const { promotedId, neverSignedIn, retired, moves } = await this.prisma.$transaction(async (tx) => {
       // Locks the company so two super admins can't both appoint someone.
       const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM organizations WHERE id = ${orgId} FOR UPDATE`;
       if (!locked.length) throw new NotFoundException('Organization not found');
       const admins = await tx.user.findMany({ where: { ...ACTIVE_ADMIN, orgId }, select: { id: true, role: true, lastLoginAt: true } });
       if (adminState(admins) === 'active') throw new ConflictException(HAS_ADMIN);
 
-      const existing = await tx.user.findUnique({ where: { email }, select: { id: true, orgId: true, employee: { select: { id: true } } } });
+      const existing = await tx.user.findUnique({ where: { email }, select: { id: true, orgId: true, lastLoginAt: true, employee: { select: { id: true, isActive: true } } } });
       if (existing && existing.orgId !== orgId) throw new ConflictException('This email is already in use');
       const waiting = admins.map((a) => a.id).filter((id) => id !== existing?.id);
       const replaced = { retired: waiting, moves: await retireWaitingAdmins(tx, orgId, waiting) };
+      // Bringing someone back or adding a new admin takes a seat; the admins retired above have freed theirs.
+      if (existing ? existing.employee?.isActive === false : true) await this.seats.assertCanAdd(orgId, 1, tx);
       if (existing) {
         await tx.user.update({ where: { id: existing.id }, data: { role: 'HR_ADMIN', isActive: true } });
         // A past last working day would make the nightly job deactivate them again.
         if (existing.employee) {
           await tx.employee.update({ where: { id: existing.employee.id }, data: { isActive: true, exitReason: null, endDate: null } });
         }
-        return { promotedId: existing.id, ...replaced };
+        return { promotedId: existing.id, neverSignedIn: !existing.lastLoginAt, ...replaced };
       }
 
       const created = await tx.user.create({ data: { email, passwordHash, mustChangePassword: true, role: 'HR_ADMIN', orgId } });
@@ -71,10 +75,14 @@ export class OrgAdminService {
           title: 'HR Administrator', startDate: new Date(), salary: 0,
         },
       });
-      return { promotedId: null, ...replaced };
+      return { promotedId: null, neverSignedIn: true, ...replaced };
     });
     this.sessions.invalidate(...retired, ...(promotedId ? [promotedId] : []));
     await this.logMoves(user, moves, ipAddress);
+    // Someone promoted who never signed in (imported, or added and never invited) has no password they know: invite them,
+    // as a new company's admin is. Someone who has signed in keeps their own password.
+    // invited: null when no invitation was needed, false when it could not be emailed.
+    const invited = promotedId && neverSignedIn ? (await this.invitations.inviteAdmins(orgId, [promotedId], user)).sent === 1 : null;
 
     await this.audit.log(user, {
       action: 'org.admin_assigned',
@@ -84,7 +92,7 @@ export class OrgAdminService {
         : 'Assigned an HR admin to a company that had none',
       ipAddress,
     });
-    return { created: !promotedId, tempPassword: promotedId ? null : tempPassword, replaced: retired.length };
+    return { created: !promotedId, tempPassword: promotedId ? null : tempPassword, invited, replaced: retired.length };
   }
 
   /** Emails the invitation again while no admin of the company has ever signed in. */

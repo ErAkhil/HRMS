@@ -1,18 +1,28 @@
 "use client";
 
 import { useState } from "react";
-import { submitClaim } from "@/lib/actions/reimbursements";
+import { submitClaim, updateClaim } from "@/lib/actions/reimbursements";
 import { CLAIM_CATEGORIES, asCategory } from "./claim-options";
+import type { ClaimRow } from "./claims-table";
 
 const EMPTY_FORM = { category: "TRAVEL", amount: "", date: "", description: "" };
 
 interface Props {
+  /** Given when the owner fixes a pending claim. */
+  claim?: ClaimRow;
   onClose: () => void;
   onSubmitted: () => void;
   onMessage: (message: string) => void;
 }
 
 type ClaimForm = typeof EMPTY_FORM;
+
+/** The browser's own calendar day, not the UTC one, so today can be picked at any hour. The server checks the company's day. */
+function localDay(offsetYears = 0) {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() + offsetYears);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 function ClaimFields({ form, update }: Readonly<{ form: ClaimForm; update: (k: keyof ClaimForm, v: string) => void }>) {
   return (
@@ -29,7 +39,7 @@ function ClaimFields({ form, update }: Readonly<{ form: ClaimForm; update: (k: k
       </div>
       <div>
         <label className="label-field" htmlFor="claim-date">Date</label>
-        <input id="claim-date" type="date" max={new Date().toISOString().slice(0, 10)} value={form.date} onChange={(e) => update("date", e.target.value)} className="input-field h-9 w-full" />
+        <input id="claim-date" type="date" min={localDay(-1)} max={localDay()} value={form.date} onChange={(e) => update("date", e.target.value)} className="input-field h-9 w-full" />
       </div>
       <div>
         <label className="label-field" htmlFor="claim-description">Description</label>
@@ -39,8 +49,10 @@ function ClaimFields({ form, update }: Readonly<{ form: ClaimForm; update: (k: k
   );
 }
 
-export function SubmitClaimModal({ onClose, onSubmitted, onMessage }: Readonly<Props>) {
-  const [form, setForm] = useState(EMPTY_FORM);
+export function SubmitClaimModal({ claim, onClose, onSubmitted, onMessage }: Readonly<Props>) {
+  const [form, setForm] = useState<ClaimForm>(
+    claim ? { category: claim.category, amount: String(claim.amount), date: claim.date.slice(0, 10), description: claim.description } : EMPTY_FORM,
+  );
   const [submitting, setSubmitting] = useState(false);
 
   const update = (k: keyof ClaimForm, v: string) => setForm((p) => ({ ...p, [k]: v }));
@@ -53,10 +65,11 @@ export function SubmitClaimModal({ onClose, onSubmitted, onMessage }: Readonly<P
     }
     setSubmitting(true);
     try {
-      const result = await submitClaim({ category, amount: Number(form.amount), date: form.date, description: form.description });
+      const data = { category, amount: Number(form.amount), date: form.date, description: form.description };
+      const result = await (claim ? updateClaim(claim.id, data) : submitClaim(data));
       if (!result.ok) { onMessage(result.error); return; }
       setForm(EMPTY_FORM);
-      onMessage("Claim submitted successfully!");
+      onMessage(claim ? "Claim updated" : "Claim submitted successfully!");
       onSubmitted();
     } catch {
       onMessage("Failed to submit claim. Please try again.");
@@ -69,7 +82,7 @@ export function SubmitClaimModal({ onClose, onSubmitted, onMessage }: Readonly<P
     <div className="modal-overlay">
       <div className="modal-panel max-w-md p-6">
         <div className="mb-5 flex items-center justify-between">
-          <h3 className="section-title">Submit Reimbursement Claim</h3>
+          <h3 className="section-title">{claim ? "Edit Claim" : "Submit Reimbursement Claim"}</h3>
           <button onClick={onClose} aria-label="Close" className="text-dark-5 hover:text-dark dark:text-dark-6">
             <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -81,7 +94,7 @@ export function SubmitClaimModal({ onClose, onSubmitted, onMessage }: Readonly<P
           <div className="flex gap-3 pt-2">
             <button onClick={onClose} className="btn-secondary flex-1">Cancel</button>
             <button onClick={handleSubmit} disabled={submitting} className="btn-primary flex-1 disabled:opacity-60">
-              {submitting ? "Submitting..." : "Submit Claim"}
+              {submitting ? "Saving..." : claim ? "Save Changes" : "Submit Claim"}
             </button>
           </div>
         </div>

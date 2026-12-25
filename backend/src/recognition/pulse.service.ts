@@ -7,7 +7,7 @@ import type { PageQueryDto } from '../common/dto/page-query.dto';
 import { toDate, todayIn } from '../leave/leave-dates';
 import type { CreateSurveyDto, RespondDto } from './dto/recognition.dto';
 import {
-  NOT_ENOUGH_RESPONSES, closesAtProblem, enoughResponses, enps, fullDistribution, isValidScore, participationRate, roundAverage, scoreRange,
+  NOT_ENOUGH_RESPONSES, RESULTS_STEP, closesAtProblem, enoughResponses, enps, isValidScore, participationRate, scoreRange, shownAnswers, summarize,
 } from './pulse.logic';
 
 const SURVEY_FIELDS = { id: true, title: true, question: true, kind: true, opensAt: true, closesAt: true, createdAt: true } as const;
@@ -75,11 +75,15 @@ export class PulseService {
     const day = toDate(todayIn(org?.timezone ?? 'Asia/Kolkata', now));
 
     try {
-      // Who took part and what was said are stored apart, with nothing linking the two rows.
-      await this.prisma.$transaction([
-        this.prisma.pulseParticipation.create({ data: { surveyId: id, employeeId } }),
-        this.prisma.pulseResponse.create({ data: { surveyId: id, score: dto.score, comment: dto.comment || null, day } }),
-      ]);
+      await this.prisma.$transaction(async (tx) => {
+        // The survey row is locked and checked again, so an answer can't land after close() has ended the survey.
+        const [locked] = await this.locked(tx, id, user.orgId);
+        const at = new Date();
+        if (!locked || locked.opensAt > at || locked.closesAt <= at) throw new BadRequestException('This survey is closed');
+        // Who took part and what was said are stored apart, with nothing linking the two rows.
+        await tx.pulseParticipation.create({ data: { surveyId: id, employeeId } });
+        await tx.pulseResponse.create({ data: { surveyId: id, score: dto.score, comment: dto.comment || null, day } });
+      });
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         throw new ConflictException('You have already answered this survey');
@@ -90,8 +94,12 @@ export class PulseService {
   }
 
   async close(id: string, user: JwtPayload) {
-    const now = new Date();
-    const { count } = await this.prisma.pulseSurvey.updateMany({ where: { id, orgId: user.orgId, closesAt: { gt: now } }, data: { closesAt: now } });
+    // The same lock as respond(): an answer being saved finishes first, and none starts after.
+    const count = await this.prisma.$transaction(async (tx) => {
+      await this.locked(tx, id, user.orgId);
+      const now = new Date();
+      return (await tx.pulseSurvey.updateMany({ where: { id, orgId: user.orgId, closesAt: { gt: now } }, data: { closesAt: now } })).count;
+    });
     if (!count) {
       await this.owned(id, user.orgId);
       throw new BadRequestException('This survey is already closed');
@@ -105,7 +113,10 @@ export class PulseService {
     return { ok: true };
   }
 
-  /** Totals only, and nothing at all until enough people answered that no answer points at a person. */
+  /**
+   * Totals only, and nothing at all until enough people answered that no answer points at a person. Results move in
+   * steps (shownAnswers), so comparing two views never isolates one new answer.
+   */
   async results(id: string, query: PageQueryDto, user: JwtPayload) {
     const survey = await this.owned(id, user.orgId);
     const [responseCount, participants, activeEmployees] = await Promise.all([
@@ -113,31 +124,37 @@ export class PulseService {
       this.prisma.pulseParticipation.count({ where: { surveyId: id, employee: { isActive: true } } }),
       this.prisma.employee.count({ where: { orgId: user.orgId, isActive: true } }),
     ]);
+    const now = new Date();
+    const open = survey.opensAt <= now && survey.closesAt > now;
+    const shownCount = shownAnswers(responseCount, open);
     const base = {
-      survey: { ...survey, open: survey.opensAt <= new Date() && survey.closesAt > new Date() },
+      survey: { ...survey, open },
       responseCount,
+      shownCount,
+      resultsStep: RESULTS_STEP,
       participationRate: participationRate(participants, activeEmployees),
     };
-    if (!enoughResponses(responseCount)) return { ...base, enough: false as const, message: NOT_ENOUGH_RESPONSES };
+    if (!enoughResponses(shownCount)) return { ...base, enough: false as const, message: NOT_ENOUGH_RESPONSES };
 
-    const { window, ...position } = paging(query);
-    const commentWhere = { surveyId: id, comment: { not: null } };
-    const [average, groups, comments, commentTotal] = await Promise.all([
-      this.prisma.pulseResponse.aggregate({ where: { surveyId: id }, _avg: { score: true } }),
-      this.prisma.pulseResponse.groupBy({ by: ['score'], where: { surveyId: id }, _count: { _all: true } }),
-      // Ordered by text, not by time or id (ids grow with time), so the order can't hint at who wrote what.
-      this.prisma.pulseResponse.findMany({ where: commentWhere, select: { comment: true }, orderBy: [{ comment: 'asc' }, { id: 'asc' }], ...window }),
-      this.prisma.pulseResponse.count({ where: commentWhere }),
-    ]);
-    const distribution = fullDistribution(survey.kind, groups.map((g) => ({ score: g.score, count: g._count._all })));
+    const { page, pageSize, window } = paging(query);
+    // The oldest answers first (ids grow with time), so a step only ever adds answers to what was shown before.
+    const answers = await this.prisma.pulseResponse.findMany({
+      where: { surveyId: id }, select: { score: true, comment: true }, orderBy: { id: 'asc' }, take: shownCount,
+    });
+    const { distribution, average, comments } = summarize(survey.kind, answers);
     return {
       ...base,
       enough: true as const,
-      average: roundAverage(average._avg.score),
+      average,
       distribution,
       enps: survey.kind === 'ENPS' ? enps(distribution) : null,
-      comments: { items: comments.map((c) => c.comment ?? ''), total: commentTotal, ...position },
+      comments: { items: comments.slice(window.skip, window.skip + window.take), total: comments.length, page, pageSize },
     };
+  }
+
+  private locked(tx: Prisma.TransactionClient, id: string, orgId: string) {
+    return tx.$queryRaw<{ opensAt: Date; closesAt: Date }[]>`
+      SELECT "opensAt", "closesAt" FROM pulse_surveys WHERE id = ${id} AND "orgId" = ${orgId} FOR UPDATE`;
   }
 
   private async owned(id: string, orgId: string) {

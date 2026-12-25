@@ -8,6 +8,8 @@ import { DelegationService, type Handover } from './delegation.service';
 import { decidableWhere } from './leave-list.logic';
 import { lockLeaveOf } from './leave-attendance.service';
 import { advance, currentLevel, type ApproverMap, type Level } from './approval-routing.logic';
+import { describeRouting, levelLabel } from './leave-approval-view';
+import { accessDecision, type AccessReason } from './approval-access.logic';
 
 type Person = { id: string; role: UserRole; email: string; name: string; isActive: boolean; employeeId: string | null };
 
@@ -17,10 +19,12 @@ export type OrgPeople = {
   userOfEmployee: Map<string, string>;
   admins: string[];
   handovers: Handover[];
+  /** Holds every admin of the company (approversOf), not only the people named in some requests. */
+  complete: boolean;
 };
 
 export type RoutedRequest = Pick<LeaveRequest, 'id' | 'employeeId' | 'status'> & {
-  employee: { managerId: string | null };
+  employee: { managerId: string | null; isActive?: boolean };
   approvals: LeaveApproval[];
 };
 
@@ -28,7 +32,6 @@ type RoutedPeople = Pick<RoutedRequest, 'employeeId' | 'employee'> & { approvals
 
 const unique = <T>(ids: (T | null | undefined)[]) => [...new Set(ids.filter((id): id is T => id != null))];
 const isAdminRole = (role: UserRole) => role === 'HR_ADMIN' || role === 'SUPER_ADMIN';
-const ROLE_LABEL: Record<UserRole, string> = { EMPLOYEE: 'Employee', MANAGER: 'A manager', HR_ADMIN: 'HR admin', SUPER_ADMIN: 'Super admin' };
 
 @Injectable()
 export class LeaveApprovalsService {
@@ -50,14 +53,16 @@ export class LeaveApprovalsService {
     return decidableWhere(user.sub, byId, handovers);
   }
 
-  /**
-   * The people needed to describe() these requests to `user`: everyone named in them, and those the user stands in for.
-   * It doesn't hold every approver, so use approversOf() for decide() and waitingOn().
-   */
-  async peopleIn(user: JwtPayload, requests: RoutedRequest[], handovers: Handover[]) {
-    const ids = [user.sub, ...handovers.map((h) => h.fromUserId), ...requests.flatMap((r) => r.approvals.flatMap((a) => [a.userId, a.decidedBy, a.onBehalfOf]))];
+  /** The people approversOf() would load for these requests, so the list's "can decide" matches what approving allows. */
+  async peopleIn(user: JwtPayload, requests: RoutedRequest[]) {
+    const handovers = await this.delegations.active(user.orgId);
+    const ids = [user.sub, ...handovers.flatMap((h) => [h.fromUserId, h.toUserId]), ...requests.flatMap((r) => r.approvals.flatMap((a) => [a.userId, a.decidedBy, a.onBehalfOf]))];
     const employeeIds = requests.flatMap((r) => [r.employeeId, r.employee.managerId]);
-    return this.load(user.orgId, { OR: [{ id: { in: unique(ids) } }, { employee: { id: { in: unique(employeeIds) } } }] }, handovers);
+    const roles: (UserRole | null)[] = ['HR_ADMIN', 'SUPER_ADMIN', ...requests.flatMap((r) => r.approvals.map((l) => (l.kind === 'ROLE' ? l.role : null)))];
+    const people = await this.load(user.orgId, {
+      OR: [{ id: { in: unique(ids) } }, { employee: { id: { in: unique(employeeIds) } } }, { role: { in: unique(roles) } }],
+    }, handovers);
+    return { ...people, complete: true };
   }
 
   /** Everyone who could approve one request at any of its levels, plus `viewerId`. */
@@ -65,9 +70,10 @@ export class LeaveApprovalsService {
     const handovers = await this.delegations.active(orgId);
     const ids = [viewerId, ...req.approvals.map((l) => l.userId), ...handovers.flatMap((h) => [h.fromUserId, h.toUserId])];
     const roles: (UserRole | null)[] = ['HR_ADMIN', 'SUPER_ADMIN', ...req.approvals.map((l) => (l.kind === 'ROLE' ? l.role : null))];
-    return this.load(orgId, {
+    const people = await this.load(orgId, {
       OR: [{ id: { in: unique(ids) } }, { employee: { id: { in: unique([req.employeeId, req.employee.managerId]) } } }, { role: { in: unique(roles) } }],
     }, handovers);
+    return { ...people, complete: true };
   }
 
   private async load(orgId: string, who: Prisma.UserWhereInput, handovers: Handover[]): Promise<OrgPeople> {
@@ -83,7 +89,7 @@ export class LeaveApprovalsService {
       if (u.employee) userOfEmployee.set(u.employee.id, u.id);
     }
     const admins = [...byId.values()].filter((p) => p.isActive && isAdminRole(p.role)).map((p) => p.id);
-    return { byId, userOfEmployee, admins, handovers };
+    return { byId, userOfEmployee, admins, handovers, complete: false };
   }
 
   /** Who the level names (base) and who may decide it including stand-ins (all). */
@@ -99,7 +105,16 @@ export class LeaveApprovalsService {
     else if (l.kind === 'USER') base = active(l.userId);
     else base = [...p.byId.values()].filter((u) => u.isActive && u.role === l.role).map((u) => u.id);
     base = base.filter((id) => id !== requester);
-    return { base, all: DelegationService.withStandIns(base, p.handovers, requester) };
+    return { base, all: this.withStandIns(base, p, requester) };
+  }
+
+  /** Stand-ins who have since lost their approving role or left are ignored, like the approvers themselves. */
+  private withStandIns(base: string[], p: OrgPeople, requester: string | null) {
+    return DelegationService.withStandIns(base, p.handovers, requester).filter((id) => {
+      if (base.includes(id)) return true;
+      const u = p.byId.get(id);
+      return !!u?.isActive && u.role !== 'EMPLOYEE';
+    });
   }
 
   /** The plain rule when a request has no chain: its manager, or any HR/super admin. */
@@ -107,32 +122,57 @@ export class LeaveApprovalsService {
     const requester = p.userOfEmployee.get(req.employeeId) ?? null;
     const manager = this.resolve({ kind: 'MANAGER', role: null, userId: null }, req, p).base;
     const base = [...new Set([...manager, ...p.admins])].filter((id) => id !== requester);
-    return { base, all: DelegationService.withStandIns(base, p.handovers, requester) };
+    return { base, all: this.withStandIns(base, p, requester) };
   }
 
   private map(levels: Level[], req: Pick<RoutedRequest, 'employeeId' | 'employee'>, p: OrgPeople): ApproverMap {
     return new Map(levels.map((l) => [l.level, this.resolve(l, req, p).all]));
   }
 
+  private decision(req: RoutedRequest, user: JwtPayload, p: OrgPeople) {
+    const requester = p.userOfEmployee.get(req.employeeId) ?? null;
+    const cur = req.status === 'PENDING' ? currentLevel(req.approvals) : null;
+    const current = cur ? { kind: cur.kind, ...this.resolve(cur, req, p) } : null;
+    const legacy = req.approvals.length ? null : this.legacy(req, p);
+    const result = accessDecision({
+      userId: user.sub,
+      isAdmin: isAdminRole(user.role) && !!p.byId.get(user.sub)?.isActive,
+      requesterUserId: requester,
+      requesterActive: req.employee.isActive !== false && (requester ? p.byId.get(requester)?.isActive !== false : true),
+      current,
+      chained: req.approvals.length > 0,
+      legacy: legacy?.all ?? [],
+      admins: p.admins,
+      priorDeciders: unique(req.approvals.filter((l) => l.status === 'APPROVED' && !l.auto).map((l) => l.decidedBy)),
+      complete: p.complete,
+    });
+    return { ...result, cur, who: current ?? legacy };
+  }
+
   /** Whether `user` may decide this request now, and whose approval they stand in for. Keep decidableWhere() in step with this. */
   access(req: RoutedRequest, user: JwtPayload, p: OrgPeople) {
     const none = { canDecide: false, level: null as number | null, coveringFor: null as string | null };
     if (req.status !== 'PENDING') return none;
-    if (req.employeeId === user.employeeId && user.role !== 'SUPER_ADMIN') return none;
-    const admin = isAdminRole(user.role) && !!p.byId.get(user.sub)?.isActive;
-    let who: { base: string[]; all: string[] };
-    let level: number | null = null;
-    if (req.approvals.length) {
-      const cur = currentLevel(req.approvals);
-      if (!cur) return { ...none, canDecide: admin };
-      level = cur.level;
-      who = this.resolve(cur, req, p);
-    } else {
-      who = this.legacy(req, p);
-    }
-    if (admin) return { canDecide: true, level, coveringFor: null };
-    if (!who.all.includes(user.sub)) return { ...none, level };
-    return { canDecide: true, level, coveringFor: DelegationService.coveringFor(user.sub, who.base, p.handovers) };
+    const d = this.decision(req, user, p);
+    const level = d.cur?.level ?? null;
+    if (!d.canDecide) return { ...none, level };
+    const coveringFor = d.who && !d.who.base.includes(user.sub) && d.who.all.includes(user.sub)
+      ? DelegationService.coveringFor(user.sub, d.who.base, p.handovers)
+      : null;
+    return { canDecide: true, level, coveringFor };
+  }
+
+  /** Why `user` can't decide this request, for the 403 message. */
+  refusal(req: RoutedRequest, user: JwtPayload, p: OrgPeople) {
+    const d = this.decision(req, user, p);
+    const messages: Record<AccessReason, string> = {
+      inactive: 'This employee is no longer active. HR can cancel the request instead.',
+      own: 'You cannot approve or reject your own leave request',
+      'decided-earlier': 'You already approved an earlier level of this request. Another approver decides this one.',
+      named: `This level is decided by ${d.cur ? levelLabel(d.cur, p) : 'the named approver'} or their stand-in`,
+      'not-approver': req.approvals.length ? 'This request is waiting on another approver' : "Only this employee's manager or HR can decide this request",
+    };
+    return messages[d.reason ?? 'not-approver'];
   }
 
   private emails(ids: string[], p: OrgPeople) {
@@ -149,13 +189,18 @@ export class LeaveApprovalsService {
     const admins = p.admins.filter((id) => id !== requester);
     const hr = admins.filter((id) => p.byId.get(id)?.role === 'HR_ADMIN');
     const base = [manager, hr, admins].find((ids) => ids.length) ?? [];
-    return { base, all: DelegationService.withStandIns(base, p.handovers, requester) };
+    return { base, all: this.withStandIns(base, p, requester) };
   }
 
   /** Who should hear that a request is waiting: the current level's deciders, or HR when only HR can decide. */
   waitingOn(req: RoutedRequest, p: OrgPeople) {
     const cur = currentLevel(req.approvals);
-    const ids = cur ? this.resolve(cur, req, p).all : req.approvals.length ? p.admins : this.firstAsked(req, p).all;
+    if (!cur) return this.emails(req.approvals.length ? p.admins : this.firstAsked(req, p).all, p);
+    // Whoever approved an earlier level doesn't decide this one while someone else can.
+    const decided = new Set(req.approvals.map((l) => l.decidedBy));
+    const fresh = this.resolve(cur, req, p).all.filter((id) => !decided.has(id));
+    const requester = p.userOfEmployee.get(req.employeeId);
+    const ids = fresh.length ? fresh : p.admins.filter((id) => !decided.has(id) && id !== requester);
     return this.emails(ids, p);
   }
 
@@ -220,7 +265,8 @@ export class LeaveApprovalsService {
         if (count === 0) throw new ConflictException('This request moved on in the meantime. Refresh and try again.');
         if (status === 'APPROVED') {
           const levels = req.approvals.map((l) => (l.level === cur.level ? { ...l, status: 'APPROVED' as const } : l));
-          const next = advance(levels, this.map(levels, req, p), user.sub);
+          const requester = p.userOfEmployee.get(req.employeeId);
+          const next = advance(levels, this.map(levels, req, p), user.sub, p.admins.filter((id) => id !== requester));
           for (const c of next.changes) {
             await tx.leaveApproval.update({
               where: { leaveRequestId_level: { leaveRequestId: req.id, level: c.level } },
@@ -247,34 +293,7 @@ export class LeaveApprovalsService {
     }, { maxWait: 10_000, timeout: 20_000 });
   }
 
-  private label(l: Pick<LeaveApproval, 'kind' | 'role' | 'userId'>, p: OrgPeople) {
-    if (l.kind === 'MANAGER') return 'Manager';
-    if (l.kind === 'ROLE') return l.role ? ROLE_LABEL[l.role] : 'Role';
-    return (l.userId && p.byId.get(l.userId)?.name) ?? 'Named approver';
-  }
-
-  /** What the UI shows about routing: can you decide, who is it waiting on, and who decided what so far. */
   describe(req: RoutedRequest, user: JwtPayload, p: OrgPeople) {
-    const a = this.access(req, user, p);
-    const name = (id: string | null) => (id ? p.byId.get(id)?.name ?? 'Former user' : null);
-    const cur = currentLevel(req.approvals);
-    const sorted = [...req.approvals].sort((x, y) => x.level - y.level);
-    return {
-      canDecide: a.canDecide,
-      coveringFor: name(a.coveringFor),
-      level: cur?.level ?? null,
-      totalLevels: sorted.length,
-      waitingOn: req.status !== 'PENDING' ? null : cur ? this.label(cur, p) : req.approvals.length ? 'HR admin' : null,
-      trail: sorted.map((l) => ({
-        level: l.level,
-        label: this.label(l, p),
-        status: l.status,
-        decidedBy: name(l.decidedBy),
-        onBehalfOf: name(l.onBehalfOf),
-        decidedAt: l.decidedAt?.toISOString() ?? null,
-        note: l.note,
-        auto: l.auto,
-      })),
-    };
+    return describeRouting(req, this.access(req, user, p), p);
   }
 }

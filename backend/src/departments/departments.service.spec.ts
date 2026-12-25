@@ -47,8 +47,10 @@ describe('DepartmentsService.update', () => {
       update: jest.fn().mockResolvedValue({ id: 'd1', name: 'Eng' }),
     };
     const employee = { findFirst: jest.fn().mockResolvedValue(null) };
-    const service = new DepartmentsService({ department, employee } as unknown as PrismaService, { log: jest.fn() } as never);
-    return { service, department, employee };
+    const tx = { department, $executeRaw: jest.fn() };
+    const prisma = { department, employee, $transaction: (work: (t: typeof tx) => unknown) => work(tx) };
+    const service = new DepartmentsService(prisma as unknown as PrismaService, { log: jest.fn() } as never);
+    return { service, department, employee, tx };
   }
 
   it('can be edited while its head has left, but not given another head who has', async () => {
@@ -57,5 +59,68 @@ describe('DepartmentsService.update', () => {
     expect(department.update).toHaveBeenCalledTimes(1);
     await expect(service.update('d1', { headId: 'other' }, user, 'ip')).rejects.toThrow('Selected head employee not found');
     expect(department.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a rename to another department\'s name in any case, under the names lock', async () => {
+    const { service, department, tx } = setup();
+    department.findFirst.mockResolvedValueOnce({ id: 'd1', name: 'Eng', headId: null }).mockResolvedValueOnce({ name: 'Sales' });
+    await expect(service.update('d1', { name: 'sales' }, user, 'ip')).rejects.toThrow('Department "Sales" already exists');
+    expect(tx.$executeRaw).toHaveBeenCalled();
+    expect(department.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('DepartmentsService.create', () => {
+  it('refuses a name that exists in another case', async () => {
+    const department = { findFirst: jest.fn().mockResolvedValue({ name: 'Engineering' }), create: jest.fn() };
+    const tx = { department, $executeRaw: jest.fn() };
+    const prisma = { department, employee: {}, $transaction: (work: (t: typeof tx) => unknown) => work(tx) };
+    const service = new DepartmentsService(prisma as unknown as PrismaService, { log: jest.fn() } as never);
+    await expect(service.create({ name: 'engineering' }, user, 'ip')).rejects.toThrow('already exists');
+    expect(department.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { orgId: 'o1', name: { equals: 'engineering', mode: 'insensitive' } } }));
+    expect(department.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('DepartmentsService.delete', () => {
+  function setup(found: boolean, active: number, announcements: number) {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue(found ? [{ name: 'Sales' }] : []),
+      employee: { count: jest.fn().mockResolvedValue(active), updateMany: jest.fn() },
+      announcement: { count: jest.fn().mockResolvedValue(announcements), updateMany: jest.fn() },
+      department: { delete: jest.fn() },
+    };
+    const prisma = { $transaction: (work: (t: typeof tx) => unknown) => work(tx) };
+    return { service: new DepartmentsService(prisma as unknown as PrismaService, { log: jest.fn() } as never), tx };
+  }
+
+  it('is refused while live announcements are aimed at it, counting only unexpired ones', async () => {
+    const { service, tx } = setup(true, 0, 2);
+    await expect(service.delete('d1', user, 'ip')).rejects.toThrow('2 announcements are aimed at it');
+    expect(tx.announcement.count).toHaveBeenCalledWith({
+      where: { orgId: 'o1', departmentId: 'd1', OR: [{ expiresAt: null }, { expiresAt: { gt: expect.any(Date) as unknown } }] },
+    });
+    expect(tx.department.delete).not.toHaveBeenCalled();
+  });
+
+  it('unlinks expired announcements in the same transaction', async () => {
+    const { service, tx } = setup(true, 0, 0);
+    await service.delete('d1', user, 'ip');
+    expect(tx.announcement.updateMany).toHaveBeenCalledWith({
+      where: { orgId: 'o1', departmentId: 'd1', expiresAt: { lte: expect.any(Date) as unknown } }, data: { departmentId: null },
+    });
+  });
+
+  it('is refused while active people are in it, and 404s for another company', async () => {
+    await expect(setup(true, 1, 0).service.delete('d1', user, 'ip')).rejects.toThrow('1 active employee assigned');
+    await expect(setup(false, 0, 0).service.delete('d1', user, 'ip')).rejects.toThrow('Department not found');
+  });
+
+  it('locks the row, unlinks people who left and deletes it in one transaction', async () => {
+    const { service, tx } = setup(true, 0, 0);
+    await service.delete('d1', user, 'ip');
+    expect((tx.$queryRaw.mock.calls[0] as [TemplateStringsArray])[0].join('?')).toContain('FOR UPDATE');
+    expect(tx.employee.updateMany).toHaveBeenCalledWith({ where: { orgId: 'o1', departmentId: 'd1' }, data: { departmentId: null } });
+    expect(tx.department.delete).toHaveBeenCalledWith({ where: { id: 'd1' } });
   });
 });

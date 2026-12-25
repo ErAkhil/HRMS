@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { dismissSetup, restoreSetup, type SetupProgress, type SetupStep } from "@/lib/actions/setup";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
+import { runAction } from "@/lib/run-action";
 
 type Props = { progress: SetupProgress };
 
@@ -35,10 +36,10 @@ export function GetStartedPanel({ progress }: Readonly<Props>) {
 
   async function toggle(action: typeof dismissSetup) {
     setBusy(true);
-    const result = await action();
+    const result = await runAction(() => action());
     setBusy(false);
     if (!result.ok) {
-      setToast(result.error);
+      setToast(result.message);
       return;
     }
     router.refresh();

@@ -30,6 +30,8 @@ function setup(opts: { recent?: boolean; inbox?: string; mailFails?: boolean; ro
       delete: jest.fn().mockResolvedValue({ id: 'i1' }),
       update: jest.fn(({ data }: { data: Record<string, unknown> }) => Promise.resolve({ id: 'i1', ...data })),
     },
+    $executeRaw: jest.fn(),
+    $transaction: (fn: (tx: unknown) => unknown) => fn(prisma),
   };
   const mail = {
     appUrl: 'https://monja.app',
@@ -64,6 +66,13 @@ describe('CareersController', () => {
 });
 
 describe('CareersService.submit', () => {
+  it('checks for a recent introduction under a per-email lock, so parallel submits store one row', async () => {
+    const { service, prisma } = setup();
+    await service.submit(dto, '1.2.3.4');
+    expect(prisma.$executeRaw).toHaveBeenCalled();
+    expect(prisma.talentIntroduction.create).toHaveBeenCalledTimes(1);
+  });
+
   it('stores a lowercased row with the address and greets the applicant', async () => {
     const { service, prisma, mail } = setup();
     await expect(service.submit(dto, '1.2.3.4')).resolves.toEqual({ ok: true });

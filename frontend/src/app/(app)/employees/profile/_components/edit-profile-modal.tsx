@@ -4,16 +4,19 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { updateEmployee, type EmployeeProfile } from "@/lib/actions/employees";
 import { PersonPicker, type PickedPerson } from "../../_components/person-picker";
+import { runAction } from "@/lib/run-action";
 
 const EMPLOYMENT_TYPES = ["Full-time", "Part-time", "Contract", "Intern"];
 
 interface Props {
   employee: EmployeeProfile;
   departments: { id: string; name: string }[];
+  /** Nobody changes their own pay or manager; a first admin may still set the 0 salary a new company starts with. */
+  isSelf: boolean;
   onClose: () => void;
 }
 
-export function EditProfileModal({ employee, departments, onClose }: Readonly<Props>) {
+export function EditProfileModal({ employee, departments, isSelf, onClose }: Readonly<Props>) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState("");
@@ -38,7 +41,7 @@ export function EditProfileModal({ employee, departments, onClose }: Readonly<Pr
     e.preventDefault();
     setError("");
     startTransition(async () => {
-      const result = await updateEmployee(employee.id, {
+      const result = await runAction(() => updateEmployee(employee.id, {
         firstName: form.firstName,
         lastName: form.lastName,
         phone: form.phone || undefined,
@@ -47,9 +50,9 @@ export function EditProfileModal({ employee, departments, onClose }: Readonly<Pr
         employmentType: form.employmentType,
         salary: Number(form.salary),
         managerId: manager?.id ?? null,
-      });
+      }));
       if (!result.ok) {
-        setError(result.error);
+        setError(result.message);
         return;
       }
       router.refresh();
@@ -71,7 +74,7 @@ export function EditProfileModal({ employee, departments, onClose }: Readonly<Pr
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-dark-5 dark:text-dark-6">Last Name</label>
-              <input type="text" value={form.lastName} onChange={(e) => set("lastName", e.target.value)} className={inputCls} />
+              <input type="text" value={form.lastName} onChange={(e) => set("lastName", e.target.value)} className={inputCls} required />
             </div>
           </div>
           <div>
@@ -91,10 +94,17 @@ export function EditProfileModal({ employee, departments, onClose }: Readonly<Pr
               ))}
             </select>
           </div>
-          <PersonPicker
-            inputId="edit-employee-manager" label="Reports to" selected={manager} onSelect={setManager}
-            emptyText="No manager" removeText="Remove manager" excludeId={employee.id} needsApprover
-          />
+          {isSelf ? (
+            <div>
+              <p className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-dark-5 dark:text-dark-6">Reports to</p>
+              <p className="text-sm text-dark dark:text-white">{manager?.name ?? "No manager"}</p>
+            </div>
+          ) : (
+            <PersonPicker
+              inputId="edit-employee-manager" label="Reports to" selected={manager} onSelect={setManager}
+              emptyText="No manager" removeText="Remove manager" excludeId={employee.id} needsApprover
+            />
+          )}
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-dark-5 dark:text-dark-6">Employment Type</label>
@@ -108,6 +118,12 @@ export function EditProfileModal({ employee, departments, onClose }: Readonly<Pr
             </div>
           </div>
 
+          {isSelf && (
+            <p className="text-xs text-dark-5 dark:text-dark-6">
+              Your manager can only be changed by another HR admin. So can your salary, unless you are the company&apos;s only
+              active HR admin or super admin.
+            </p>
+          )}
           {error && <p className="text-sm text-rose-600">{error}</p>}
 
           <div className="flex justify-end gap-3 pt-2">

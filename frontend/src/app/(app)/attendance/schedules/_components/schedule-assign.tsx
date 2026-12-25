@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { assignWorkSchedule, type ScheduleEmployee, type WorkSchedule } from "@/lib/actions/attendance-setup";
+import { runAction } from "@/lib/run-action";
 import { FIELD, LABEL } from "./field";
 
 type Props = { schedules: WorkSchedule[]; employees: ScheduleEmployee[]; onDone: (message: string) => void };
@@ -26,7 +27,8 @@ export function ScheduleAssign({ schedules, employees, onDone }: Readonly<Props>
   async function handleAssign() {
     setSaving(true);
     setError(null);
-    const result = await assignWorkSchedule(target === "" ? null : target, [...picked]);
+    const outcome = await runAction(() => assignWorkSchedule(target === "" ? null : target, [...picked]));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setSaving(false);
     if (!result.ok) {
       setError(result.error);

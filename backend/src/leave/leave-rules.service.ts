@@ -1,10 +1,12 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { HalfDayPeriod, LeaveType, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { addDays, isDayKey, leaveDays, todayIn, toDate, toKey, yearOf, type DayKey } from './leave-dates';
 import { isRemote, type EffectivePolicy } from './leave-policy.defaults';
 import { LeaveBalanceService } from './leave-balance.service';
 import type { LeaveOrgContext } from './leave-settings.service';
+import { blocksWorkedDays, employmentProblem, workedDayMessage } from './leave-guards.logic';
+import { storedDay } from '../attendance/settle-window.logic';
 
 type Db = PrismaService | Prisma.TransactionClient;
 
@@ -72,6 +74,11 @@ export class LeaveRulesService {
     if (end > latest) throw new BadRequestException(`Leave can be booked up to ${latest}`);
     if (isRemote(type) && start < today) throw new BadRequestException("Work from home can't be requested for past days");
 
+    const employee = await db.employee.findFirst({ where: { id: employeeId, orgId }, select: { startDate: true, endDate: true } });
+    if (!employee) throw new NotFoundException('Employee not found');
+    const outside = employmentProblem(start, end, storedDay(employee.startDate, ctx.timezone), employee.endDate ? storedDay(employee.endDate, ctx.timezone) : null);
+    if (outside) throw new BadRequestException(outside);
+
     if (type === 'RESTRICTED_HOLIDAY') {
       if (start !== end) throw new BadRequestException('A restricted holiday is a single day');
       const holiday = await db.holiday.findUnique({ where: { orgId_date: { orgId, date: toDate(start) } } });
@@ -86,6 +93,10 @@ export class LeaveRulesService {
     }
 
     await this.assertNoOverlap(employeeId, start, end, halfDayPeriod, db);
+    if (blocksWorkedDays(type, halfDay)) {
+      const worked = await this.firstWorkedDay(employeeId, start, end, db);
+      if (worked) throw new BadRequestException(workedDayMessage(worked, true));
+    }
 
     let remainingAfter: number | null = null;
     if (type === 'COMP_OFF') {
@@ -106,6 +117,16 @@ export class LeaveRulesService {
     }
 
     return { start, end, days, halfDay, halfDayPeriod, policy, remainingAfter };
+  }
+
+  /** The first day in the range the person clocked in, if any. */
+  async firstWorkedDay(employeeId: string, start: DayKey, end: DayKey, db: Db = this.prisma): Promise<DayKey | null> {
+    const row = await db.attendanceRecord.findFirst({
+      where: { employeeId, checkIn: { not: null }, date: { gte: toDate(start), lte: toDate(end) } },
+      orderBy: { date: 'asc' },
+      select: { date: true },
+    });
+    return row ? toKey(row.date) : null;
   }
 
   /** Any live request touching the range conflicts, except two halves of the same day. */

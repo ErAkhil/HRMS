@@ -4,6 +4,7 @@ import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { checkIn, checkOut, endBreak, startBreak, type MyAttendanceDay } from "@/lib/actions/attendance";
 import { getAttendanceCoordinates, tryAttendanceCoordinates } from "@/lib/attendance-geolocation";
+import { runAction } from "@/lib/run-action";
 
 type Props = { day: NonNullable<MyAttendanceDay>; onMessage: (message: string) => void; compact?: boolean };
 
@@ -18,9 +19,10 @@ export function ClockActions({ day, onMessage, compact = false }: Readonly<Props
 
   function run(action: () => Promise<{ ok: true } | { ok: false; error: string }>, success: string) {
     startTransition(async () => {
-      const result = await action();
-      onMessage(result.ok ? success : result.error);
-      if (result.ok) router.refresh();
+      const outcome = await runAction(action);
+      onMessage(outcome.ok ? success : outcome.message);
+      // A refusal often means another tab already changed the day ("Already checked in"): show it as it is now.
+      router.refresh();
     });
   }
 

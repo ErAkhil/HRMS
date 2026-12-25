@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { approveLeave, rejectLeave } from "@/lib/actions/leave";
+import { runAction } from "@/lib/run-action";
 import Link from "next/link";
 import { leaveTypeLabel } from "@/lib/leave-format";
 import { Pagination } from "@/components/ui/pagination";
@@ -18,9 +19,11 @@ interface Props {
   page: { page: number; pageSize: number; total: number };
   /** Every pending request in the queue, whatever the filters and page. */
   pendingCount: number;
+  /** The queue couldn't be loaded: say so rather than showing an empty, "all done" queue. */
+  loadFailed?: boolean;
 }
 
-export function ApprovalsClient({ requests, filters, page, pendingCount }: Readonly<Props>) {
+export function ApprovalsClient({ requests, filters, page, pendingCount, loadFailed = false }: Readonly<Props>) {
   const router = useRouter();
   const { toast, setToast } = useToast();
   const [processing, setProcessing] = useState<string | null>(null);
@@ -29,13 +32,16 @@ export function ApprovalsClient({ requests, filters, page, pendingCount }: Reado
 
   async function decide(id: string, outcome: "approved" | "rejected") {
     setProcessing(id);
-    const result = outcome === "approved" ? await approveLeave(id, notes[id]) : await rejectLeave(id, notes[id]);
+    const decided = await runAction(() => (outcome === "approved" ? approveLeave(id, notes[id]) : rejectLeave(id, notes[id])));
     setProcessing(null);
-    if (!result.ok) {
-      setToast(result.error);
+    if (!decided.ok) {
+      setToast(decided.message);
+      // Someone else may have decided it, or the employee left: show the queue as it is now.
+      router.refresh();
       return;
     }
     // Approved for one level only: the request stays open and the refresh shows who has it next.
+    const result = decided.data;
     if (result.message) setNotes((n) => ({ ...n, [id]: "" }));
     else setActionedIds((p) => ({ ...p, [id]: outcome }));
     setToast(result.message ?? (outcome === "approved" ? "Leave approved successfully!" : "Leave rejected."));
@@ -68,7 +74,13 @@ export function ApprovalsClient({ requests, filters, page, pendingCount }: Reado
 
       {/* Cards */}
       <div className="space-y-4">
-        {requests.length === 0 ? (
+        {loadFailed ? (
+          <div className="card p-12 text-center" role="alert">
+            <p className="text-body-medium text-rose-600 dark:text-rose-400">Couldn&apos;t load pending requests</p>
+            <p className="text-muted mt-1">Check your connection, then try again. Requests may still be waiting.</p>
+            <button type="button" onClick={() => router.refresh()} className="btn-secondary mt-4">Try again</button>
+          </div>
+        ) : requests.length === 0 ? (
           <div className="card p-12 text-center">
             <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-gray-2 dark:bg-dark-3">
               <svg className="h-6 w-6 text-dark-5 dark:text-dark-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">

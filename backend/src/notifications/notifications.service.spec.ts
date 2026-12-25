@@ -6,17 +6,20 @@ import { NotificationsService } from './notifications.service';
 
 type Args = { where: Record<string, unknown> };
 
-function setup() {
+function setup(preferences: unknown = null) {
   const leaves = jest.fn<Promise<unknown[]>, [Args]>(() => Promise.resolve([]));
   const tasks = jest.fn<Promise<unknown[]>, [Args]>(() => Promise.resolve([]));
+  const reviews = jest.fn(() => Promise.resolve([{ id: 'r1', type: 'PEER', period: 'Q4 2026', createdAt: new Date() }]));
+  const findUser = jest.fn(() => Promise.resolve({ preferences }));
   const prisma = {
+    user: { findFirst: findUser },
     organization: { findUniqueOrThrow: () => Promise.resolve({ timezone: 'Asia/Kolkata' }) },
-    leaveRequest: { findMany: leaves }, task: { findMany: tasks }, performanceReview: { findMany: () => Promise.resolve([{ id: 'r1', type: 'PEER', period: 'Q4 2026', createdAt: new Date() }]) },
+    leaveRequest: { findMany: leaves }, task: { findMany: tasks }, performanceReview: { findMany: reviews },
   } as unknown as PrismaService;
   const handover = { fromUserId: 'boss', toUserId: 'u1', createdBy: 'boss' };
   const decidableBy = jest.fn(() => Promise.resolve([{ id: 'waiting-on-me' }]));
   const approvals = { handoversTo: () => Promise.resolve([handover]), decidableBy } as unknown as LeaveApprovalsService;
-  return { leaves, tasks, decidableBy, handover, service: new NotificationsService(prisma, approvals) };
+  return { leaves, tasks, reviews, findUser, decidableBy, handover, service: new NotificationsService(prisma, approvals) };
 }
 const as = (role: JwtPayload['role']) => ({ sub: 'u1', orgId: 'o1', employeeId: 'e1', role }) as JwtPayload;
 
@@ -50,5 +53,32 @@ describe('NotificationsService', () => {
     await service.getNotifications(as('EMPLOYEE'));
     jest.useRealTimers();
     expect(tasks.mock.calls[0][0].where.dueDate).toEqual({ lt: toDate('2026-12-23') });
+  });
+
+  it('shows everything when the person never changed their settings', async () => {
+    const { service, leaves, tasks, reviews, findUser } = setup();
+    await service.getNotifications(as('MANAGER'));
+    expect(findUser).toHaveBeenCalledWith({ where: { id: 'u1', orgId: 'o1' }, select: { preferences: true } });
+    expect(leaves).toHaveBeenCalledTimes(2);
+    expect(tasks).toHaveBeenCalledTimes(1);
+    expect(reviews).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves out each kind the person switched off in Settings', async () => {
+    const off = setup({ notifications: { leaveApprovals: false, performanceReviews: false, taskAssignments: false } });
+    const items = await off.service.getNotifications(as('MANAGER'));
+    expect(off.leaves).not.toHaveBeenCalled();
+    expect(off.tasks).not.toHaveBeenCalled();
+    expect(off.reviews).not.toHaveBeenCalled();
+    expect(items).toEqual([]);
+  });
+
+  it('keeps the kinds still switched on', async () => {
+    const { service, leaves, tasks, reviews } = setup({ notifications: { leaveApprovals: false } });
+    const items = await service.getNotifications(as('MANAGER'));
+    expect(leaves).not.toHaveBeenCalled();
+    expect(tasks).toHaveBeenCalledTimes(1);
+    expect(reviews).toHaveBeenCalledTimes(1);
+    expect(items.map((n) => n.id)).toEqual(['review-r1']);
   });
 });

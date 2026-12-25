@@ -10,9 +10,11 @@ import { seatWarning } from './seat-warning';
 import { refuseOwnerEmail } from '../auth/owner-account';
 import { ACTIVE_ADMIN } from '../organizations/org-admin.service';
 import { createEmployeeAccount } from './employee-account';
+import { lockDepartmentNames } from '../departments/department-names';
 import { employeeCodeNumber, formatEmployeeCode, nextEmployeeCode } from './employee-code';
 import { checkImport, type ImportContext, type ImportRow } from './employee-import.logic';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
+import { todayIn } from '../leave/leave-dates';
 import type { ImportEmployeesDto } from './dto/import-employees.dto';
 
 type Db = Prisma.TransactionClient | PrismaService;
@@ -61,6 +63,8 @@ export class EmployeeImportService {
       const seats = await this.seats.assertCanAdd(orgId, dto.rows.length, tx);
       // The same lock as manager changes, so nobody reshuffles the managers this file points at meanwhile.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'managers:' + orgId}))`;
+      // Departments the file adds are checked against the names of the moment, whatever their case.
+      await lockDepartmentNames(tx, orgId);
       const ctx = await this.context(tx, orgId, dto.rows);
       const check = checkImport(dto.rows, ctx);
       if (check.summary.invalid) {
@@ -117,20 +121,22 @@ export class EmployeeImportService {
   }
 
   private async context(db: Db, orgId: string, rows: readonly ImportRow[]): Promise<ImportContext> {
-    const [taken, managers, departments] = await Promise.all([
+    const [taken, managers, departments, org] = await Promise.all([
       db.user.findMany({ where: { email: { in: emailsOf(rows.map((r) => r.email)) } }, select: { email: true } }),
       db.employee.findMany({
         where: { orgId, isActive: true, email: { in: emailsOf(rows.map((r) => r.managerEmail)), mode: 'insensitive' } },
         select: { id: true, email: true },
       }),
       db.department.findMany({ where: { orgId }, select: { id: true, name: true } }),
+      db.organization.findUnique({ where: { id: orgId }, select: { timezone: true } }),
     ]);
     return {
       takenEmails: new Set(taken.map((u) => u.email.toLowerCase())),
       activeEmployees: new Map(managers.map((e) => [e.email.toLowerCase(), e.id])),
       departments: new Map(departments.map((d) => [d.name.toLowerCase(), d.id])),
       isOwnerEmail,
-      today: new Date().toISOString().slice(0, 10),
+      // The company's day, as for a manual add: a blank join date means today there, not in UTC.
+      today: todayIn(org?.timezone ?? 'Asia/Kolkata'),
     };
   }
 }

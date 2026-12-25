@@ -58,9 +58,9 @@ export class ApprovalChainsService {
     await this.validate(dto, user.orgId);
     const existing = id ? await this.prisma.approvalChain.findFirst({ where: { id, orgId: user.orgId } }) : null;
     if (id && !existing) throw new NotFoundException('Approval chain not found');
-    if (existing?.isDefault && dto.isDefault === false) throw new BadRequestException('Make another chain the default instead');
-    const first = !id && (await this.prisma.approvalChain.count({ where: { orgId: user.orgId } })) === 0;
-    const isDefault = first || dto.isDefault === true || existing?.isDefault === true;
+    // Only when asked: a chain made for a few people must not silently become everyone's route. With no default,
+    // anyone without a chain goes to their manager or HR.
+    const isDefault = dto.isDefault === true || (existing?.isDefault === true && dto.isDefault !== false);
     const steps = dto.steps.map((s, i) => ({
       position: i + 1,
       kind: s.kind,
@@ -95,8 +95,7 @@ export class ApprovalChainsService {
   async remove(id: string, user: JwtPayload, ip: string) {
     const row = await this.prisma.approvalChain.findFirst({ where: { id, orgId: user.orgId } });
     if (!row) throw new NotFoundException('Approval chain not found');
-    if (row.isDefault) throw new BadRequestException("The default chain can't be deleted. Make another chain the default first.");
-    // Its employees fall back to the default chain (onDelete: SetNull).
+    // Its employees fall back to the default chain (onDelete: SetNull), or to manager/HR when this was the default.
     await this.prisma.approvalChain.delete({ where: { id } });
     await this.audit.log(user, { action: 'leave.chain_deleted', resource: `Approval chain ${row.name}`, ipAddress: ip });
     return { success: true };

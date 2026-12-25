@@ -15,6 +15,7 @@ import { type FormState, BLANK_FORM } from "./dept-types";
 import { DeptCard } from "./dept-card";
 import { DeptFormModal } from "./dept-form-modal";
 import { DeleteConfirmModal } from "./delete-confirm-modal";
+import { runAction } from "@/lib/run-action";
 
 interface Props {
   departments: DepartmentRow[];
@@ -52,8 +53,8 @@ export function DepartmentsClient({ departments }: Readonly<Props>) {
     e.preventDefault();
     setError("");
     startTransition(async () => {
-      const result = await createDepartment({ ...fields, headId: head?.id });
-      if (!result.ok) { setError(result.error); return; }
+      const result = await runAction(() => createDepartment({ ...fields, headId: head?.id }));
+      if (!result.ok) { setError(result.message); return; }
       setShowCreate(false);
       router.refresh();
     });
@@ -64,8 +65,8 @@ export function DepartmentsClient({ departments }: Readonly<Props>) {
     if (!editDept) return;
     setError("");
     startTransition(async () => {
-      const result = await updateDepartment(editDept.id, { ...fields, headId: head?.id ?? "" });
-      if (!result.ok) { setError(result.error); return; }
+      const result = await runAction(() => updateDepartment(editDept.id, { ...fields, headId: head?.id ?? "" }));
+      if (!result.ok) { setError(result.message); return; }
       setEditDept(null);
       router.refresh();
     });
@@ -74,9 +75,9 @@ export function DepartmentsClient({ departments }: Readonly<Props>) {
   function handleDelete() {
     if (!deleteDept) return;
     startTransition(async () => {
-      const result = await deleteDepartment(deleteDept.id);
+      const result = await runAction(() => deleteDepartment(deleteDept.id));
+      if (!result.ok) { setToast(result.message); return; }
       setDeleteDept(null);
-      if (!result.ok) { setToast(result.error); return; }
       router.refresh();
     });
   }

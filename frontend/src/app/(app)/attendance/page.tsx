@@ -23,12 +23,13 @@ export default async function AttendancePage() {
   const month = now.getMonth() + 1;
   const year = now.getFullYear();
 
+  // Each part loads on its own, so one failed call doesn't take the clock card down with it.
   const [records, myStatus, stats, heatmap, idle] = await Promise.all([
-    getTodayAttendance(),
+    getTodayAttendance().catch(orElse(null)),
     getMyAttendanceDay().catch(orElse(null)),
-    getAttendanceStats(),
-    getMonthlyHeatmap(month, year),
-    myIdleToday(),
+    getAttendanceStats().catch(orElse(null)),
+    getMonthlyHeatmap(month, year).catch(orElse(null)),
+    myIdleToday().catch(orElse(null)),
   ]);
 
   return (

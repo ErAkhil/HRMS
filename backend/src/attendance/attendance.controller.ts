@@ -1,4 +1,6 @@
-import { Controller, Get, Post, Patch, Body, Query, UseGuards, HttpCode } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Query, UseGuards, HttpCode, Req } from '@nestjs/common';
+import type { Request } from 'express';
+import { extractIp } from '../common/utils/extract-ip';
 import { AttendanceService } from './attendance.service';
 import { AttendanceClockService } from './attendance-clock.service';
 import { AttendanceDayService } from './attendance-day.service';
@@ -84,8 +86,8 @@ export class AttendanceController {
 
   @Patch('status')
   @Roles('HR_ADMIN', 'SUPER_ADMIN', 'MANAGER')
-  updateStatus(@Body() dto: UpdateAttendanceStatusDto, @CurrentUser() user: JwtPayload) {
-    return this.attendance.updateStatus(dto.employeeId, dto.date, dto.status, user);
+  updateStatus(@Body() dto: UpdateAttendanceStatusDto, @CurrentUser() user: JwtPayload, @Req() req: Request) {
+    return this.attendance.updateStatus(dto.employeeId, dto.date, dto.status, user, extractIp(req));
   }
 
   /** Runs the day-end job for this org now: closes forgotten sessions and settles past days. */

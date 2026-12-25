@@ -52,7 +52,6 @@ export function useChats({
   });
   const older = mode === "channel" ? olderInChannel : olderInDm;
 
-  // Fetch all users client-side as well (in case server-side prop was empty)
   useEffect(() => {
     if (initDmUsers.length === 0) {
       getDmUsers().then(setAllUsers).catch(() => null);
@@ -211,7 +210,7 @@ export function useChats({
     const convo = await getOrCreateConversation(userId);
     setConversations((prev) => {
       if (prev.some((c) => c.id === convo.id)) return prev;
-      return [{ id: convo.id, otherUserId: userId, otherUserName: name, otherUserAvatar: avatar, lastMessage: null, lastMessageAt: null, unreadCount: 0 }, ...prev];
+      return [{ id: convo.id, otherUserId: userId, otherUserName: name, otherUserAvatar: avatar, lastMessage: null, lastMessageAt: null, unreadCount: 0, otherUserActive: true }, ...prev];
     });
     return convo.id;
   }
@@ -288,6 +287,7 @@ export function useChats({
     messages: mode === "channel" ? channelMessages : dmMessages,
     selectChannel: (id: string) => pick(handleSelectChannel, id), selectDm: (id: string) => pick(handleSelectDm, id), ensureConversation, openDmWith, send: handleSend,
     socketHandlers: {
+      "message:deleted": (data: unknown) => setChannelMessages((prev) => prev.filter((m) => m.id !== (data as { id: string }).id)),
       connect: handleConnect,
       "message:new": handleMessageNew,
       "dm:new": handleDmNew,

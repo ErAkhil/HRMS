@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { loadMoreCandidates, type CandidateStage, type SerializedCandidate } from "@/lib/actions/recruitment";
+import { runAction, LOAD_FAILED } from "@/lib/run-action";
 
 interface KanbanColumnProps {
   stage: CandidateStage;
@@ -27,13 +28,13 @@ export function KanbanColumn({ stage, title, headerColor, dotColor, candidates, 
 
   function loadMore() {
     startTransition(async () => {
-      const result = await loadMoreCandidates(stage, page + 1, pageSize);
+      const result = await runAction(() => loadMoreCandidates(stage, page + 1, pageSize), LOAD_FAILED);
       if (!result.ok) {
-        setError(result.error);
+        setError(result.message);
         return;
       }
       setError("");
-      setMore((prev) => [...prev, ...result.items]);
+      setMore((prev) => [...prev, ...result.data.items]);
       setPage(page + 1);
     });
   }

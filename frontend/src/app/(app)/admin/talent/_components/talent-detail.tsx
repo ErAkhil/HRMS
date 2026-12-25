@@ -7,6 +7,7 @@ import { deleteTalentIntroduction, updateTalentIntroduction, type TalentIntroduc
 import { STATUS_OPTIONS, areaLabel } from "@/app/(marketing)/careers/_data/talent-areas";
 import { StatusBadge } from "./talent-table";
 import { TalentDetailActions } from "./talent-detail-actions";
+import { runAction } from "@/lib/run-action";
 
 const dateFmt = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
 
@@ -43,8 +44,8 @@ export function TalentDetail({ item, closeHref }: Readonly<{ item: TalentIntrodu
     setError(null);
     setSaved(false);
     startTransition(async () => {
-      const res = await updateTalentIntroduction(item.id, { status, note: note.trim() });
-      if (!res.ok) { setError(res.error); return; }
+      const res = await runAction(() => updateTalentIntroduction(item.id, { status, note: note.trim() }));
+      if (!res.ok) { setError(res.message); return; }
       setSaved(true);
       router.refresh();
     });
@@ -53,8 +54,8 @@ export function TalentDetail({ item, closeHref }: Readonly<{ item: TalentIntrodu
   function remove() {
     setError(null);
     startTransition(async () => {
-      const res = await deleteTalentIntroduction(item.id);
-      if (!res.ok) { setError(res.error); return; }
+      const res = await runAction(() => deleteTalentIntroduction(item.id));
+      if (!res.ok) { setError(res.message); return; }
       router.push(closeHref, { scroll: false });
       router.refresh();
     });

@@ -10,6 +10,7 @@ import { PayrollKpiCards } from "./PayrollKpiCards";
 import { PayrollTable } from "./PayrollTable";
 import { PayrollBreakdown } from "./PayrollBreakdown";
 import { RecentPayrollRuns } from "./RecentPayrollRuns";
+import { runAction } from "@/lib/run-action";
 
 interface PayrollStats {
   totalGross: number;
@@ -41,9 +42,9 @@ export function PayrollPageClient({ payrollRuns, payslipRows, latestStats, isAdm
 
   function handleRunPayroll() {
     startTransition(async () => {
-      const result = await runPayroll(month, year);
+      const result = await runAction(() => runPayroll(month, year));
       setShowConfirmModal(false);
-      if (!result.ok) { setToast(result.error); return; }
+      if (!result.ok) { setToast(result.message); return; }
       setToast(`Payroll processed for ${currentMonthLabel}`);
       router.refresh();
     });

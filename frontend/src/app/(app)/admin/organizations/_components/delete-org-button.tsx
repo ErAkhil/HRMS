@@ -2,6 +2,7 @@
 
 import { useTransition } from "react";
 import { deleteOrganization, type Org } from "@/lib/actions/organizations";
+import { runAction } from "@/lib/run-action";
 
 interface Props {
   org: Org;
@@ -15,8 +16,8 @@ export function DeleteOrgButton({ org, onDeleted, onError }: Readonly<Props>) {
   function handleDelete() {
     if (!confirm(`Delete "${org.name}"? This will permanently remove all data for this organization.`)) return;
     startTransition(async () => {
-      const result = await deleteOrganization(org.id);
-      if (!result.ok) { onError(result.error); return; }
+      const result = await runAction(() => deleteOrganization(org.id));
+      if (!result.ok) { onError(result.message); return; }
       onDeleted();
     });
   }

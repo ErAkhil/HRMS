@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ModalDialog } from "@/components/ui/modal-dialog";
 import { createReviewCycle } from "@/lib/actions/performance";
+import { runAction } from "@/lib/run-action";
 
 interface Props {
   onClose: () => void;
@@ -21,10 +22,10 @@ export function CreateCycleModal({ onClose, setToast }: Readonly<Props>) {
     if (!cycleName.trim()) { setError("Cycle name is required"); return; }
     setError(null);
     startTransition(async () => {
-      const result = await createReviewCycle({ period: cycleName.trim(), type: reviewType });
-      if (!result.ok) { setError(result.error); return; }
+      const result = await runAction(() => createReviewCycle({ period: cycleName.trim(), type: reviewType }));
+      if (!result.ok) { setError(result.message); return; }
       onClose();
-      setToast(`Review cycle created — ${result.created} review${result.created === 1 ? "" : "s"} scheduled${result.skipped ? `, ${result.skipped} already existed` : ""}`);
+      setToast(`Review cycle created — ${result.data.created} review${result.data.created === 1 ? "" : "s"} scheduled${result.data.skipped ? `, ${result.data.skipped} already existed` : ""}`);
       router.refresh();
     });
   }

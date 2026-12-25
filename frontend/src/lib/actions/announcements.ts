@@ -58,19 +58,21 @@ export async function getAcknowledgements(id: string, page = 1): Promise<Acknowl
   return api.get<Acknowledgements>(`/announcements/${encodeURIComponent(id)}/acks?page=${page}`);
 }
 
-export async function saveAnnouncement(data: AnnouncementInput, id?: string): Promise<ActionResult> {
+/** `acksReset` is true when an edit changed what people confirmed, so they are asked again. */
+export async function saveAnnouncement(data: AnnouncementInput, id?: string): Promise<ActionResult & { acksReset?: boolean }> {
   await requireRole("SUPER_ADMIN", "HR_ADMIN");
   const parsed = announcementSchema.safeParse(data);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid data" };
   const body = parsed.data;
+  let acksReset = false;
   try {
-    if (id) await api.patch<unknown>(`/announcements/${encodeURIComponent(id)}`, body);
+    if (id) acksReset = (await api.patch<{ acksReset?: boolean }>(`/announcements/${encodeURIComponent(id)}`, body))?.acksReset === true;
     else await api.post<unknown>("/announcements", body);
   } catch (err) {
     return actionFailure(err, "Failed to save the announcement");
   }
   revalidatePath("/announcements");
-  return { ok: true };
+  return { ok: true, acksReset };
 }
 
 export async function deleteAnnouncement(id: string): Promise<ActionResult> {

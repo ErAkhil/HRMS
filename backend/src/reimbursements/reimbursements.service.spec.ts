@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { AuditService } from '../audit/audit.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -7,8 +7,11 @@ import { ReimbursementsService } from './reimbursements.service';
 const as = (role: JwtPayload['role'], employeeId: string | null = 'me') => ({ sub: 'u1', orgId: 'o1', employeeId, role }) as JwtPayload;
 const own = { employeeId: 'me' };
 const inOrg = { employee: { orgId: 'o1' } };
+const NOT = { status: 'PENDING', employee: { isActive: false } };
+const everyone = { ...inOrg, NOT };
+const team = { employee: { orgId: 'o1', managerId: 'me' }, NOT };
 
-function setup(found: { employeeId: string; status: string } | null = null, count = 1, savedStatus = found?.status) {
+function setup(found: { employeeId: string; status: string; employee?: { isActive: boolean } } | null = null, count = 1, savedStatus = found?.status) {
   const claim = {
     findMany: jest.fn().mockResolvedValue([{ id: 'c1', amount: '12.50' }]),
     count: jest.fn().mockResolvedValue(51),
@@ -27,9 +30,9 @@ function setup(found: { employeeId: string; status: string } | null = null, coun
 describe('ReimbursementsService.getClaims', () => {
   it.each([
     ['an employee their own', as('EMPLOYEE'), [own]],
-    ['a manager their own and their direct reports’', as('MANAGER'), [own, { employee: { orgId: 'o1', managerId: 'me' } }]],
-    ['HR everyone’s', as('HR_ADMIN'), [own, inOrg]],
-    ['an admin without an employee profile everyone’s', as('SUPER_ADMIN', null), [inOrg]],
+    ['a manager their own and their direct reports’', as('MANAGER'), [own, team]],
+    ['HR everyone’s', as('HR_ADMIN'), [own, everyone]],
+    ['an admin without an employee profile everyone’s', as('SUPER_ADMIN', null), [everyone]],
   ])('shows %s', async (_who, user, either) => {
     const { service, claim } = setup();
     const where = { AND: [{ ...inOrg, OR: either }, { status: 'PENDING' }] };
@@ -49,7 +52,7 @@ describe('ReimbursementsService.getClaims', () => {
     const { service, claim } = setup();
     const { summary } = await service.getClaims({ status: 'APPROVED', category: 'TRAVEL', search: 'taxi' }, as('HR_ADMIN'));
     expect(summary).toEqual({ pending: { count: 30, amount: 1500.5 }, approved: { count: 0, amount: 0 }, count: 70 });
-    expect(claim.groupBy).toHaveBeenCalledWith(expect.objectContaining({ where: { ...inOrg, OR: [own, inOrg] } }));
+    expect(claim.groupBy).toHaveBeenCalledWith(expect.objectContaining({ where: { ...inOrg, OR: [own, everyone] } }));
   });
 
   it('searches every word in the name or description, inside the reach', async () => {
@@ -66,7 +69,7 @@ describe('ReimbursementsService.getClaims', () => {
 });
 
 describe('deciding a claim', () => {
-  const pending = { employeeId: 'worker', status: 'PENDING' };
+  const pending = { employeeId: 'worker', status: 'PENDING', employee: { isActive: true } };
 
   it.each([['approveClaim', 'APPROVED', 'claim.approved'], ['rejectClaim', 'REJECTED', 'claim.rejected']] as const)('%s saves and logs it', async (method, status, action) => {
     const { service, claim, audit } = setup(pending);
@@ -82,7 +85,7 @@ describe('deciding a claim', () => {
     const { service, claim } = setup(null);
     await expect(service.approveClaim('c1', as('MANAGER'), 'ip')).rejects.toBeInstanceOf(NotFoundException);
     expect(claim.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: { AND: [{ ...inOrg, OR: [own, { employee: { orgId: 'o1', managerId: 'me' } }] }, { id: 'c1' }] },
+      where: { AND: [{ ...inOrg, OR: [own, team] }, { id: 'c1' }] },
     }));
     expect(claim.updateMany).not.toHaveBeenCalled();
   });
@@ -107,5 +110,66 @@ describe('deciding a claim', () => {
     const { service, claim } = setup(pending);
     await expect(service.approveClaim('c1', as('MANAGER', null), 'ip')).rejects.toBeInstanceOf(NotFoundException);
     expect(claim.findFirst).not.toHaveBeenCalled();
+  });
+});
+
+describe('deciding a leaver’s claim', () => {
+  it('refuses it, since nobody should pay someone who has left without a fresh look', async () => {
+    const { service, claim } = setup({ employeeId: 'worker', status: 'PENDING', employee: { isActive: false } });
+    await expect(service.approveClaim('c1', as('HR_ADMIN'), 'ip')).rejects.toBeInstanceOf(BadRequestException);
+    expect(claim.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('submitting, fixing and withdrawing a claim', () => {
+  function owner(found: { employeeId: string; status: string; amount: string } | null = null, twin: unknown = null) {
+    const tx = {
+      $executeRaw: jest.fn(),
+      claim: { findFirst: jest.fn().mockResolvedValue(twin), create: jest.fn().mockResolvedValue({ id: 'c9' }) },
+    };
+    const claim = {
+      findFirst: jest.fn().mockResolvedValue(found),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'c1', amount: '20.00' }),
+    };
+    const prisma = {
+      claim,
+      organization: { findUnique: jest.fn().mockResolvedValue({ timezone: 'Asia/Kolkata' }) },
+      employee: { findFirst: jest.fn().mockResolvedValue({ startDate: new Date('2024-01-01T00:00:00Z') }) },
+      $transaction: (fn: (t: typeof tx) => unknown) => fn(tx),
+    };
+    const audit = { log: jest.fn() };
+    return { service: new ReimbursementsService(prisma as unknown as PrismaService, audit as unknown as AuditService), tx, claim, audit };
+  }
+  const body = { category: 'TRAVEL' as const, amount: 100, description: 'Taxi home' };
+
+  it('refuses an identical claim sent again within the window, checked under a lock', async () => {
+    const { service, tx } = owner(null, { id: 'c0' });
+    await expect(service.submitClaim({ ...body, date: '2026-06-01' }, as('EMPLOYEE'))).rejects.toBeInstanceOf(ConflictException);
+    expect(tx.$executeRaw).toHaveBeenCalled();
+    expect((tx.claim.findFirst.mock.calls[0] as [{ where: unknown }])[0].where).toMatchObject({ employeeId: 'me', category: 'TRAVEL', amount: 100, date: new Date('2026-06-01T00:00:00Z') });
+    expect(tx.claim.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses dates far in the past or before the start date', async () => {
+    const { service, tx } = owner();
+    await expect(service.submitClaim({ ...body, date: '1990-01-01' }, as('EMPLOYEE'))).rejects.toThrow(/more than a year ago|before your start/);
+    expect(tx.claim.create).not.toHaveBeenCalled();
+  });
+
+  it('lets the owner fix or withdraw only a pending claim of their own', async () => {
+    const mine = owner({ employeeId: 'me', status: 'PENDING', amount: '20.00' });
+    await mine.service.updateClaim('c1', { amount: 25 }, as('EMPLOYEE'));
+    expect((mine.claim.findFirst.mock.calls[0] as [{ where: unknown }])[0].where).toEqual({ id: 'c1', employeeId: 'me', employee: { orgId: 'o1' } });
+    expect(mine.claim.updateMany).toHaveBeenCalledWith({ where: { id: 'c1', employeeId: 'me', status: 'PENDING' }, data: { amount: 25 } });
+    await mine.service.cancelClaim('c1', as('EMPLOYEE'), 'ip');
+    expect(mine.claim.deleteMany).toHaveBeenCalledWith({ where: { id: 'c1', employeeId: 'me', status: 'PENDING' } });
+    expect(mine.audit.log).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'claim.withdrawn' }));
+
+    const decided = owner({ employeeId: 'me', status: 'APPROVED', amount: '20.00' });
+    await expect(decided.service.cancelClaim('c1', as('EMPLOYEE'), 'ip')).rejects.toThrow('This claim is already approved');
+    const someoneElses = owner(null);
+    await expect(someoneElses.service.updateClaim('c1', { amount: 1 }, as('HR_ADMIN'))).rejects.toBeInstanceOf(NotFoundException);
   });
 });

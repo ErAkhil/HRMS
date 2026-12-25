@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { AI_GRADIENT, AI_ICON_PATH, SUGGESTIONS } from "../_data/ai-data";
 import { MessageContent } from "./ai-message-content";
 import { ConfirmationDialog } from "@/components/common/confirmation-dialog";
+import { useToast } from "@/hooks/use-toast";
+import { Toast } from "@/components/ui/toast";
+import { runAction, LOAD_FAILED } from "@/lib/run-action";
 import {
   createAiConversation,
   appendAiMessages,
@@ -62,6 +65,7 @@ function getConversationTitle(message: string): string {
 
 export function AIChat({ context, userName, planInfo, initialConversations }: Readonly<Props>) {
   const router = useRouter();
+  const { toast, setToast } = useToast(4000);
   const [messages, setMessages] = useState<Message[]>([]);
   const [deleteConfirm, setDeleteConfirm] = useState<{ convId: string; convTitle: string } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -292,21 +296,19 @@ export function AIChat({ context, userName, planInfo, initialConversations }: Re
   async function loadConversation(id: string) {
     if (loadingConv || id === activeConvId) return;
     setLoadingConv(id);
-    try {
-      const conv = await getAiConversation(id);
-      const loaded: Message[] = conv.messages.map((m) => ({
-        id: m.id,
-        role: m.role as "user" | "assistant",
-        content: m.content,
-      }));
-      setMessages(loaded);
-      setShowWelcome(false);
-      setActiveConvId(id);
-    } catch {
-      // silently fail
-    } finally {
-      setLoadingConv(null);
+    const outcome = await runAction(() => getAiConversation(id), LOAD_FAILED);
+    setLoadingConv(null);
+    if (!outcome.ok) {
+      setToast(outcome.message);
+      return;
     }
+    setMessages(outcome.data.messages.map((m) => ({
+      id: m.id,
+      role: m.role as "user" | "assistant",
+      content: m.content,
+    })));
+    setShowWelcome(false);
+    setActiveConvId(id);
   }
 
   async function handleDelete(e: React.MouseEvent, id: string) {
@@ -320,17 +322,17 @@ export function AIChat({ context, userName, planInfo, initialConversations }: Re
   async function confirmDelete() {
     if (!deleteConfirm) return;
     setIsDeleting(true);
-    try {
-      await deleteAiConversation(deleteConfirm.convId).catch(() => null);
-      setConversations((prev) => prev.filter((c) => c.id !== deleteConfirm.convId));
-      if (activeConvId === deleteConfirm.convId) {
-        startNew();
-      }
-      router.refresh();
-    } finally {
-      setIsDeleting(false);
-      setDeleteConfirm(null);
+    const outcome = await runAction(() => deleteAiConversation(deleteConfirm.convId), "Couldn't delete the conversation. Check your connection and try again.");
+    setIsDeleting(false);
+    setDeleteConfirm(null);
+    // Only drop it from the list once it is really gone.
+    if (!outcome.ok) {
+      setToast(outcome.message);
+      return;
     }
+    setConversations((prev) => prev.filter((c) => c.id !== deleteConfirm.convId));
+    if (activeConvId === deleteConfirm.convId) startNew();
+    router.refresh();
   }
 
   const historyLimitLabel = getHistoryLimitLabel(planInfo, conversations.length);
@@ -634,6 +636,7 @@ export function AIChat({ context, userName, planInfo, initialConversations }: Re
         onCancel={() => setDeleteConfirm(null)}
         isLoading={isDeleting}
       />
+      <Toast message={toast} />
     </div>
   );
 }

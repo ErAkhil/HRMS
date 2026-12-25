@@ -2,6 +2,7 @@ import Image from "next/image";
 import type { Dispatch, SetStateAction } from "react";
 import type { ChannelMessage } from "@/lib/actions/messages";
 import type { DmMessage } from "@/lib/actions/dm";
+import { useChatActions } from "./chat-actions";
 
 export type ReadReceipt = {
   userId: string;
@@ -156,6 +157,8 @@ function SenderQuickActions({ senderPop, onStartDm, onCallUser, setSenderPop }: 
 
 export function MessageBubble({ msg, mode, senderPop, setSenderPop, onStartDm, onCallUser }: Readonly<MessageBubbleProps>) {
   const canClickSender = mode === "channel" && !msg.isMe && !!onStartDm;
+  const actions = useChatActions();
+  const canDelete = mode === "channel" && msg.isMe && !msg.id.startsWith("tmp-");
 
   function handleAvatarClick(e: { stopPropagation(): void }) {
     if (!canClickSender) return;
@@ -179,6 +182,16 @@ export function MessageBubble({ msg, mode, senderPop, setSenderPop, onStartDm, o
         <div className="flex items-center gap-1">
           <span className="text-[11px] text-dark-5 dark:text-dark-6">{formatTimestamp(msg.createdAt)}</span>
           {msg.readBy && <ReadAvatars readBy={msg.readBy} />}
+          {canDelete && (
+            <button
+              type="button"
+              disabled={actions.busy}
+              onClick={() => { if (window.confirm("Delete this message for everyone?")) actions.deleteMessage(msg.id); }}
+              className="text-[11px] text-dark-5 hover:text-rose-600 disabled:opacity-50 dark:text-dark-6"
+            >
+              Delete
+            </button>
+          )}
         </div>
       </div>
     </div>

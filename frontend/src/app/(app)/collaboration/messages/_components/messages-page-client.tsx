@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { ChatActionsContext, type ChatActions } from "./chat-actions";
+import { deleteChannelMessage, joinChannel, leaveChannel } from "@/lib/actions/messages";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { useSocket } from "@/hooks/use-socket";
@@ -35,6 +38,32 @@ export function MessagesPageClient({ channels, ...initial }: Readonly<Props>) {
   const { mode } = chats;
   const activeChannel = channels.find((ch) => ch.id === chats.activeChannelId) ?? null;
   const activeConversation = chats.conversations.find((c) => c.id === chats.activeDmId) ?? null;
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+
+  async function run(action: () => Promise<{ ok: true } | { ok: false; error: string }>, done: string, after?: () => void) {
+    setBusy(true);
+    try {
+      const result = await action();
+      if (!result.ok) { setToast(result.error); return; }
+      setToast(done);
+      after?.();
+    } catch {
+      setToast("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const channelId = activeChannel?.id;
+  const actions: ChatActions = {
+    joined: activeChannel?.joined ?? true,
+    busy,
+    join: () => { if (channelId) void run(() => joinChannel(channelId), "You joined the channel", () => router.refresh()); },
+    leave: () => { if (channelId) void run(() => leaveChannel(channelId), "You left the channel", () => router.refresh()); },
+    // The server also sends message:deleted; removing it here covers a dropped connection.
+    deleteMessage: (id) => void run(() => deleteChannelMessage(id), "Message deleted", () => chats.socketHandlers["message:deleted"]({ id })),
+  };
 
   async function handleCall(type: CallType) {
     if (mode === "channel" && activeChannel) {
@@ -54,7 +83,7 @@ export function MessagesPageClient({ channels, ...initial }: Readonly<Props>) {
   }
 
   return (
-    <>
+    <ChatActionsContext.Provider value={actions}>
       <div className="page-container">
         <div className={`flex h-[calc(100vh-10rem)] overflow-hidden rounded-xl shadow-card transition-opacity ${chats.isPending ? "opacity-70" : ""}`}>
           <DmSidebar
@@ -99,6 +128,6 @@ export function MessagesPageClient({ channels, ...initial }: Readonly<Props>) {
       {showMembers && mode === "channel" && activeChannel && (
         <ChannelMembersModal channel={activeChannel} onNotice={setToast} onClose={() => setShowMembers(false)} />
       )}
-    </>
+    </ChatActionsContext.Provider>
   );
 }

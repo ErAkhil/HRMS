@@ -185,16 +185,14 @@ export async function backfillLocation(coords: AttendanceCoordinates) {
   }
 }
 
-export async function updateAttendanceStatus(
-  employeeId: string,
-  date: Date,
-  status: AttendanceStatus,
-) {
+/** `day` is a calendar day (YYYY-MM-DD). Nobody may change their own status; the API also refuses future days and days before the start date. */
+export async function updateAttendanceStatus(employeeId: string, day: string, status: AttendanceStatus): Promise<ClockResult> {
   await requireAuth();
-  await api.patch<unknown>("/attendance/status", {
-    employeeId,
-    date: date.toISOString(),
-    status,
-  });
+  try {
+    await api.patch<unknown>("/attendance/status", { employeeId, date: day, status });
+  } catch (err) {
+    return failure(err, "Couldn't change the attendance status");
+  }
   revalidatePath("/attendance");
+  return { ok: true };
 }

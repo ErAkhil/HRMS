@@ -11,6 +11,9 @@ type Approver = { role: UserRole; isActive: boolean; employeeId: string | null }
  * leave-requests.spec.ts compares them. `byId` needs the user plus the giver and the creator of each handover.
  */
 export function decidableWhere(userId: string, byId: ReadonlyMap<string, Approver>, handovers: Handover[]): Prisma.LeaveRequestWhereInput[] {
+  // A stand-in who has since lost their approving role or left decides nothing for anyone.
+  const self = byId.get(userId);
+  if (!self?.isActive || self.role === 'EMPLOYEE') return [];
   const routes = [
     { as: userId, notFrom: [userId] },
     // A requester can't route their own request to someone they picked.
@@ -27,6 +30,8 @@ export function decidableWhere(userId: string, byId: ReadonlyMap<string, Approve
     return [{
       status: 'PENDING',
       employeeId: { notIn: notFrom.flatMap((id) => byId.get(id)?.employeeId ?? []) },
+      // Whoever approved an earlier level leaves the next one to someone else.
+      NOT: { approvals: { some: { status: 'APPROVED', decidedBy: userId } } },
       OR: [
         { approvals: { some: { status: 'PENDING', OR: [{ kind: 'USER', userId: as }, { kind: 'ROLE', role }] } } },
         ...reports.map((r) => ({ ...r, approvals: { some: { status: 'PENDING' as const, kind: 'MANAGER' as const } } })),

@@ -8,6 +8,7 @@ import { Toast } from "@/components/ui/toast";
 import type { UserFilters, UserPage } from "@/lib/actions/admin";
 import { inviteEveryone, type InvitationOverview } from "@/lib/actions/invitations";
 import { UserRolesTable } from "../../_components/user-roles-table";
+import { runAction } from "@/lib/run-action";
 
 type Props = { data: UserPage; filters: UserFilters; invitations: InvitationOverview };
 
@@ -19,8 +20,9 @@ export function AdminUsersClient({ data, filters, invitations }: Readonly<Props>
 
   function inviteAll() {
     startTransition(async () => {
-      const result = await inviteEveryone();
-      if (!result.ok) { setToast(result.error); return; }
+      const outcome = await runAction(() => inviteEveryone());
+      if (!outcome.ok) { setToast(outcome.message); return; }
+      const result = outcome.data;
       const more = result.remaining && !result.failed ? ` ${result.remaining} more still to invite: press the button again.` : "";
       const failed = result.failed ? ` ${result.failed} could not be emailed and still ${result.failed === 1 ? "needs" : "need"} an invitation.` : "";
       setToast(`${result.sent} ${result.sent === 1 ? "invitation" : "invitations"} emailed.${failed}${more}`);

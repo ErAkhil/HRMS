@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { answerIdle, type IdleCategory } from "@/lib/actions/idle";
+import { runAction } from "@/lib/run-action";
 import type { PendingQuestion } from "./idle-detector";
 
 const CHOICES: { category: IdleCategory; label: string; counts: boolean }[] = [
@@ -30,7 +31,9 @@ export function IdleQuestionModal({ question, onDone }: Readonly<Props>) {
     }
     setSaving(true);
     setError(null);
-    const result = await answerIdle({ start: question.start, end: question.end, category, source: question.source, ...(category === "OTHER" ? { reason: reason.trim() } : {}) });
+    // Wrapped so runAction keeps the refusal whole: it carries `conflict`.
+    const outcome = await runAction(async () => ({ answer: await answerIdle({ start: question.start, end: question.end, category, source: question.source, ...(category === "OTHER" ? { reason: reason.trim() } : {}) }) }));
+    const result = outcome.ok ? outcome.data.answer : { ok: false as const, error: outcome.message, conflict: false };
     setSaving(false);
     if (result.ok) {
       onDone(result.data.deducted ? `${result.data.minutes} min taken off your worked time` : "Thanks — counted as work time");

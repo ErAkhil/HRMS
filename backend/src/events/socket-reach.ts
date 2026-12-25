@@ -45,4 +45,9 @@ export class SocketReach {
     }
     return ok ? room : null;
   }
+
+  /** Drops a remembered grant, as when the person leaves the channel. */
+  forget(room: string) {
+    this.granted.delete(room);
+  }
 }

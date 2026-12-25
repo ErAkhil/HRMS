@@ -7,6 +7,7 @@ import { deleteHoliday, type Holiday } from "@/lib/actions/leave-settings";
 import { formatLeaveDate } from "@/lib/leave-format";
 import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
+import { runAction } from "@/lib/run-action";
 import { HolidayForm } from "./holiday-form";
 
 const WEEKDAY = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
@@ -26,11 +27,12 @@ export function HolidaysClient({ year, holidays, canManage }: Readonly<Props>) {
   }
 
   async function handleDelete(h: Holiday) {
-    if (!window.confirm(`Delete ${h.name}? Leave already booked over this date will be recounted.`)) return;
+    if (!window.confirm(`Delete ${h.name}? Leave already booked over this date will be recounted. If the day has passed, nobody will be marked absent on it automatically.`)) return;
     setBusy(h.id);
-    const result = await deleteHoliday(h.id);
+    const outcome = await runAction(() => deleteHoliday(h.id));
+    const result = outcome.ok ? outcome.data : { ok: false as const, error: outcome.message };
     setBusy(null);
-    if (result.ok) done("Holiday deleted");
+    if (result.ok) done(result.note ? `Holiday deleted. ${result.note}` : "Holiday deleted");
     else setToast(result.error);
   }
 

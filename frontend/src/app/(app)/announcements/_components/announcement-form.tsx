@@ -39,7 +39,7 @@ export function AnnouncementForm({ announcement, departments, onClose, onSaved }
         { title, body, pinned, requiresAck, departmentId: departmentId || null, expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null },
         announcement?.id,
       );
-      if (result.ok) onSaved(announcement ? "Announcement updated" : "Announcement posted");
+      if (result.ok) onSaved(!announcement ? "Announcement posted" : result.acksReset ? "Announcement updated. Everyone will be asked to confirm the new version." : "Announcement updated");
       else setError(result.error);
     } catch {
       setError("Couldn't save the announcement. Please try again.");
@@ -65,6 +65,9 @@ export function AnnouncementForm({ announcement, departments, onClose, onSaved }
             <label htmlFor="ann-dept" className="label-field">Audience</label>
             <select id="ann-dept" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} className="input-field w-full">
               <option value="">Whole company</option>
+              {departmentId && !departments.some((d) => d.id === departmentId) && (
+                <option value={departmentId}>Deleted department (nobody sees it)</option>
+              )}
               {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
           </div>
@@ -82,6 +85,9 @@ export function AnnouncementForm({ announcement, departments, onClose, onSaved }
             <input type="checkbox" checked={requiresAck} onChange={(e) => setRequiresAck(e.target.checked)} />
             Everyone in the audience must confirm they have read it (for policies)
           </label>
+          {announcement?.requiresAck && requiresAck && (title.trim() !== announcement.title || body.trim() !== announcement.body) && (
+            <p className="text-xs text-amber-700 dark:text-amber-300">Changing the title or message clears earlier confirmations, so everyone confirms the new version.</p>
+          )}
         </div>
         {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-900/20 dark:text-rose-300">{error}</p>}
         <div className="flex justify-end gap-2">

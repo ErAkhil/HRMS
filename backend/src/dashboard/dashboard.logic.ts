@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { minutesOfDay, formatHHMM } from '../attendance/attendance-time';
 import { addDays, countWorkingDays, toDate, toKey, type DayKey } from '../leave/leave-dates';
 
@@ -8,6 +9,14 @@ export function monthOf(today: DayKey) {
   const next = month === 12 ? `${year + 1}-01-01` : `${year}-${String(month + 1).padStart(2, '0')}-01`;
   return { label: today.slice(0, 7), year, month, first: `${today.slice(0, 7)}-01`, next };
 }
+
+/** Checked in today in any way that counts as at work: on time, late, half day, remote or on duty. */
+export const AT_WORK_TODAY = {
+  OR: [{ checkIn: { not: null } }, { status: { in: ['PRESENT', 'LATE', 'HALF_DAY', 'REMOTE', 'ON_DUTY'] } }],
+} satisfies Prisma.AttendanceRecordWhereInput;
+
+/** Requests and claims from people who have left can't be acted on, so they stay out of pending counts. */
+export const FROM_ACTIVE = { employee: { isActive: true } } as const;
 
 export const round1 = (n: number) => Math.round(n * 10) / 10;
 
