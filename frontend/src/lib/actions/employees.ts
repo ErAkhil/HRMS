@@ -152,6 +152,8 @@ const updateEmployeeSchema = z.object({
   departmentId: z.string().optional(),
   employmentType: z.string().optional(),
   salary: z.coerce.number().nonnegative("Salary cannot be negative"),
+  /** The day a salary change takes effect; left out, today in the company's time zone. */
+  salaryEffectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Effective from must be a date").optional(),
   /** Left out keeps the current manager; null removes it. */
   managerId: z.string().min(1).max(64).nullable().optional(),
 });
@@ -170,6 +172,29 @@ export async function updateEmployee(id: string, data: z.infer<typeof updateEmpl
   revalidatePath("/employees");
   revalidatePath("/employees/profile");
   return { ok: true };
+}
+
+export type SalaryHistoryItem = {
+  id: string;
+  annualSalary: number;
+  /** YYYY-MM-DD */
+  effectiveFrom: string;
+  changedBy: string | null;
+  createdAt: string;
+  status: "PAST" | "CURRENT" | "UPCOMING";
+};
+
+export type SalaryHistory = { currentSalary: number; items: SalaryHistoryItem[] };
+
+/** Who earned what from when: HR of the company, or the person themself. Null when the API refuses. */
+export async function getSalaryHistory(id: string): Promise<SalaryHistory | null> {
+  await requireAuth();
+  try {
+    return await api.get<SalaryHistory>(`/employees/${encodeURIComponent(id)}/salary-history`);
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 403 || err.status === 404)) return null;
+    throw err;
+  }
 }
 
 /** `reassignTo` moves the person's active reports to someone else; null leaves them without a manager. */

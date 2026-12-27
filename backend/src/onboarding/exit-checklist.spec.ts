@@ -41,7 +41,8 @@ describe('ExitChecklistService', () => {
     };
     const findFirst = jest.fn().mockResolvedValue(employee);
     const findMany = jest.fn();
-    const prisma = { employee: { findFirst, findMany }, $transaction: (run: (t: typeof tx) => unknown) => run(tx) };
+    const organization = { findUnique: jest.fn().mockResolvedValue({ timezone: 'Asia/Kolkata' }) };
+    const prisma = { employee: { findFirst, findMany }, organization, $transaction: (run: (t: typeof tx) => unknown) => run(tx) };
     return { service: new ExitChecklistService(prisma as unknown as PrismaService), findFirst, findMany, tx, calls };
   }
 

@@ -7,14 +7,15 @@ import { compare } from '../common/utils/password-hash';
 import { Prisma } from '@prisma/client';
 import type { JwtPayload } from './types/jwt-payload.type';
 import { GoogleTokenVerifier } from './google-token.verifier';
+import { RevokedSessionsService, revokedSessionKey } from './revoked-sessions.service';
 
 /**
  * Signed-out sign-ins are kept in the sessions table (unused by the web app, which keeps its session in a cookie),
  * so every API server sees them, with or without Redis, and they survive a restart. A token from before sign-ins
- * had an id is revoked by its own hash.
+ * had an id is revoked by its own hash. The sign-in's access tokens stop at once too (RevokedSessionsService).
  */
 const revocationKey = (payload: JwtPayload, token: string) =>
-  `revoked-refresh:${payload.sid ?? createHash('sha256').update(token).digest('hex')}`;
+  revokedSessionKey(payload.sid ?? createHash('sha256').update(token).digest('hex'));
 
 @Injectable()
 export class AuthService {
@@ -23,6 +24,7 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly google: GoogleTokenVerifier,
+    private readonly revoked: RevokedSessionsService,
   ) {
     if (!config.get<string>('JWT_REFRESH_SECRET')) throw new Error('JWT_REFRESH_SECRET is not set');
   }
@@ -136,6 +138,7 @@ export class AuthService {
       // The account may have been deleted since; its tokens are dead then anyway.
       if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003')) throw err;
     });
+    if (payload.sid) await this.revoked.revoke(payload.sub, payload.sid);
   }
 
   async getMe(userId: string) {

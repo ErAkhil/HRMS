@@ -17,7 +17,9 @@ import { closeOpenRequests, closedRequestsDetails } from './close-open-requests'
 import { editRefusal, salaryChangeDetails, startDateRefusal } from './employee-edit.logic';
 import { clearDepartmentHeads } from './department-heads';
 import { lastDayOnDeactivation } from './leaving.logic';
-import { todayIn } from '../leave/leave-dates';
+import { toKey, todayIn } from '../leave/leave-dates';
+import { defaultSalaryDay, salaryDayRefusal, salaryOn } from './salary-history.logic';
+import { loadRevisions, recordSalary } from './salary-revisions';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import type { CreateEmployeeDto } from './dto/create-employee.dto';
 import type { UpdateEmployeeDto } from './dto/update-employee.dto';
@@ -53,7 +55,7 @@ export class EmployeeAccountsService {
     // Two hires saved at once can pick the same employee code; the loser rolls back and takes the next one.
     for (let attempt = 1; attempt <= CREATE_ATTEMPTS; attempt++) {
       try {
-        const { employee, manager, seats } = await this.insertUserAndEmployee(dto, email, passwordHash, user.orgId);
+        const { employee, manager, seats } = await this.insertUserAndEmployee(dto, email, passwordHash, user);
         if (manager) await this.logManagerChange(user, employee, `Reports to ${fullName(manager)}`, ipAddress);
         return { ...employee, salary: Number(employee.salary), tempPassword, seatWarning: seatWarning(seats) };
       } catch (err) {
@@ -65,7 +67,8 @@ export class EmployeeAccountsService {
     throw new ConflictException('Could not assign an employee code. Please try again');
   }
 
-  private insertUserAndEmployee(dto: CreateEmployeeDto, email: string, passwordHash: string, orgId: string) {
+  private insertUserAndEmployee(dto: CreateEmployeeDto, email: string, passwordHash: string, user: JwtPayload) {
+    const { orgId } = user;
     return this.prisma.$transaction(async (tx) => {
       // The company row lock comes before the manager lock, in the same order as imports, so they can't deadlock.
       const seats = await this.seats.assertCanAdd(orgId, 1, tx);
@@ -75,7 +78,7 @@ export class EmployeeAccountsService {
         email, passwordHash, role: dto.role ?? 'EMPLOYEE',
         firstName: dto.firstName, lastName: dto.lastName, phone: dto.phone, title: dto.title,
         departmentId: dto.departmentId, employmentType: dto.employmentType,
-        startDate: new Date(dto.startDate), salary: dto.salary, managerId: manager?.id ?? null,
+        startDate: new Date(dto.startDate), salary: dto.salary, managerId: manager?.id ?? null, changedById: user.sub,
       }, await nextEmployeeCode(tx, orgId));
       return { employee, manager, seats };
     });
@@ -111,8 +114,16 @@ export class EmployeeAccountsService {
     });
     if (!employee) throw new NotFoundException('Employee not found');
     if (isOwnerAccount(employee.user) && employee.id !== user.employeeId) throw new ForbiddenException(OWNER_PROTECTED);
-    const before = Number(employee.salary);
-    const ownPay = id === user.employeeId && Math.round(dto.salary * 100) !== Math.round(before * 100);
+    // A salary is set from a day: the change is compared with what applies on that day, not with today's pay.
+    const today = await this.todayOf(user.orgId);
+    const startDate = toKey(employee.startDate);
+    const salaryDay = dto.salaryEffectiveFrom ?? defaultSalaryDay(today, startDate);
+    const dayRefusal = salaryDayRefusal(salaryDay, startDate, today);
+    if (dayRefusal) throw new BadRequestException(dayRefusal);
+    const current = Number(employee.salary);
+    const before = salaryOn(await loadRevisions(this.prisma, id), salaryDay, current);
+    const changesPay = Math.round(dto.salary * 100) !== Math.round(before * 100);
+    const ownPay = id === user.employeeId && changesPay;
     const soleAdmin = ownPay && !(await this.prisma.user.count({
       where: { orgId: user.orgId, isActive: true, role: { in: ['HR_ADMIN', 'SUPER_ADMIN'] }, id: { not: user.sub } },
     }));
@@ -138,7 +149,11 @@ export class EmployeeAccountsService {
           title: dto.title,
           departmentId,
           employmentType: dto.employmentType ?? 'Full-time',
-          salary: dto.salary,
+          ...(changesPay && {
+            salary: await recordSalary(tx, {
+              orgId: user.orgId, employeeId: id, annualSalary: dto.salary, effectiveFrom: salaryDay, changedById: user.sub,
+            }, today, { salary: current, startDate }),
+          }),
           ...(manager !== undefined && { managerId: manager?.id ?? null }),
         },
       });
@@ -147,7 +162,7 @@ export class EmployeeAccountsService {
     if (manager !== undefined) {
       await this.logManagerChange(user, updated, `Reports to ${fullName(manager)} (was ${fullName(employee.manager)})`, ipAddress);
     }
-    const salaryChange = salaryChangeDetails(before, Number(updated.salary));
+    const salaryChange = changesPay ? salaryChangeDetails(before, dto.salary, salaryDay === today ? undefined : salaryDay) : null;
     if (salaryChange) {
       await this.audit.log(user, { action: 'employee.salary_changed', resource: `Employee: ${fullName(updated)}`, details: salaryChange, ipAddress });
     }

@@ -23,10 +23,7 @@ COPY . .
 # (.dockerignore), so these build args are the only source: docker-compose.yml passes them.
 # The public site, e.g. https://hr.example.com: nginx passes /socket.io/ on to the API.
 ARG NEXT_PUBLIC_WS_URL
-# Browser push notifications; empty turns them off.
-ARG NEXT_PUBLIC_VAPID_PUBLIC_KEY=
 ENV NEXT_PUBLIC_WS_URL=$NEXT_PUBLIC_WS_URL
-ENV NEXT_PUBLIC_VAPID_PUBLIC_KEY=$NEXT_PUBLIC_VAPID_PUBLIC_KEY
 # Without it the browser would look for live events on its own computer (localhost:3001).
 RUN test -n "$NEXT_PUBLIC_WS_URL" || \
     { echo "Build arg NEXT_PUBLIC_WS_URL is required (the public https:// address)"; exit 1; }

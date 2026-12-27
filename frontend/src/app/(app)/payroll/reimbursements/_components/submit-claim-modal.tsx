@@ -10,6 +10,8 @@ const EMPTY_FORM = { category: "TRAVEL", amount: "", date: "", description: "" }
 interface Props {
   /** Given when the owner fixes a pending claim. */
   claim?: ClaimRow;
+  /** YYYY-MM-DD in the company's time zone, the day the server checks claims against. */
+  today: string;
   onClose: () => void;
   onSubmitted: () => void;
   onMessage: (message: string) => void;
@@ -17,14 +19,14 @@ interface Props {
 
 type ClaimForm = typeof EMPTY_FORM;
 
-/** The browser's own calendar day, not the UTC one, so today can be picked at any hour. The server checks the company's day. */
-function localDay(offsetYears = 0) {
-  const d = new Date();
-  d.setFullYear(d.getFullYear() + offsetYears);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/** The same day a year earlier (29 Feb rolls to 1 Mar). */
+function yearBefore(day: string) {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCFullYear(d.getUTCFullYear() - 1);
+  return d.toISOString().slice(0, 10);
 }
 
-function ClaimFields({ form, update }: Readonly<{ form: ClaimForm; update: (k: keyof ClaimForm, v: string) => void }>) {
+function ClaimFields({ form, update, today }: Readonly<{ form: ClaimForm; update: (k: keyof ClaimForm, v: string) => void; today: string }>) {
   return (
     <>
       <div>
@@ -39,17 +41,17 @@ function ClaimFields({ form, update }: Readonly<{ form: ClaimForm; update: (k: k
       </div>
       <div>
         <label className="label-field" htmlFor="claim-date">Date</label>
-        <input id="claim-date" type="date" min={localDay(-1)} max={localDay()} value={form.date} onChange={(e) => update("date", e.target.value)} className="input-field h-9 w-full" />
+        <input id="claim-date" type="date" min={yearBefore(today)} max={today} value={form.date} onChange={(e) => update("date", e.target.value)} className="input-field h-9 w-full" />
       </div>
       <div>
         <label className="label-field" htmlFor="claim-description">Description</label>
-        <textarea id="claim-description" rows={3} placeholder="Describe the expense..." value={form.description} onChange={(e) => update("description", e.target.value)} className="input-field w-full resize-none py-2" />
+        <textarea id="claim-description" rows={3} maxLength={1000} placeholder="Describe the expense..." value={form.description} onChange={(e) => update("description", e.target.value)} className="input-field w-full resize-none py-2" />
       </div>
     </>
   );
 }
 
-export function SubmitClaimModal({ claim, onClose, onSubmitted, onMessage }: Readonly<Props>) {
+export function SubmitClaimModal({ claim, today, onClose, onSubmitted, onMessage }: Readonly<Props>) {
   const [form, setForm] = useState<ClaimForm>(
     claim ? { category: claim.category, amount: String(claim.amount), date: claim.date.slice(0, 10), description: claim.description } : EMPTY_FORM,
   );
@@ -90,7 +92,7 @@ export function SubmitClaimModal({ claim, onClose, onSubmitted, onMessage }: Rea
           </button>
         </div>
         <div className="space-y-4">
-          <ClaimFields form={form} update={update} />
+          <ClaimFields form={form} update={update} today={today} />
           <div className="flex gap-3 pt-2">
             <button onClick={onClose} className="btn-secondary flex-1">Cancel</button>
             <button onClick={handleSubmit} disabled={submitting} className="btn-primary flex-1 disabled:opacity-60">

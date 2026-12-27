@@ -51,10 +51,12 @@ function getEventsForDay(events: LeaveEvent[], day: number, month: number, year:
   });
 }
 
-export function LeaveCalendarClient({ events: initialEvents, currentMonth, currentYear }: Readonly<{
+export function LeaveCalendarClient({ events: initialEvents, currentMonth, currentYear, today }: Readonly<{
   events: LeaveEvent[];
   currentMonth: number;
   currentYear: number;
+  /** YYYY-MM-DD in the company's time zone. */
+  today: string;
 }>) {
   const [month, setMonth] = useState(currentMonth);
   const [year, setYear] = useState(currentYear);
@@ -63,7 +65,6 @@ export function LeaveCalendarClient({ events: initialEvents, currentMonth, curre
   const { toast, setToast } = useToast();
 
   const calDays = buildCalendarDays(month, year);
-  const today = new Date();
 
   async function navigateMonth(dir: -1 | 1) {
     let newMonth = month + dir;
@@ -162,10 +163,7 @@ export function LeaveCalendarClient({ events: initialEvents, currentMonth, curre
         <div className="grid grid-cols-7 gap-px bg-gray-3 dark:bg-dark-3 border border-gray-3 dark:border-dark-3 rounded-lg overflow-hidden">
           {calDays.map((day, idx) => {
             const dayEvents = day ? getEventsForDay(events, day, month, year) : [];
-            const isToday = day !== null
-              && today.getDate() === day
-              && today.getMonth() === month
-              && today.getFullYear() === year;
+            const isToday = day !== null && today === `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 
             return (
               <div

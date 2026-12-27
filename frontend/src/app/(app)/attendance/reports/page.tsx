@@ -4,6 +4,7 @@ import { getDeptAttendanceReport } from "@/lib/actions/attendance";
 import { hasPlanAccess, requireAuth } from "@/lib/session";
 import { PayrollExport } from "./_components/payroll-export";
 import { orElse } from "@/lib/or-else";
+import { companyToday } from "@/lib/company-today";
 
 export const metadata: Metadata = { title: "Attendance Reports" };
 
@@ -21,8 +22,8 @@ function getRateColor(pct: number, invert = false): string {
 export default async function AttendanceReportsPage() {
   const user = await requireAuth();
   const canExport = (user.role === "HR_ADMIN" || user.role === "SUPER_ADMIN") && hasPlanAccess(user.plan, "PRO_PLUS");
-  const now = new Date();
-  const rows = await getDeptAttendanceReport(now.getMonth() + 1, now.getFullYear()).catch(orElse([]));
+  const { month, year } = await companyToday();
+  const rows = await getDeptAttendanceReport(month, year).catch(orElse([]));
 
   const avgPresent = rows.length > 0
     ? Math.round(rows.reduce((s, r) => s + r.presentPct, 0) / rows.length * 10) / 10
@@ -42,7 +43,7 @@ export default async function AttendanceReportsPage() {
           </div>
           <h1 className="text-heading-5 font-bold text-dark dark:text-white">Attendance Reports</h1>
           <p className="text-xs text-dark-5 dark:text-dark-6 mt-0.5">
-            {now.toLocaleString("en-US", { month: "long", year: "numeric" })} — department breakdown
+            {new Date(Date.UTC(year, month - 1, 1)).toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })} — department breakdown
           </p>
         </div>
       </div>
@@ -66,7 +67,7 @@ export default async function AttendanceReportsPage() {
         </div>
       </div>
 
-      {canExport && <PayrollExport />}
+      {canExport && <PayrollExport currentMonth={`${year}-${String(month).padStart(2, "0")}`} />}
 
       <div className="rounded-xl bg-white shadow-card dark:bg-dark-2 dark:border dark:border-dark-3 overflow-hidden">
         <div className="p-5 border-b border-gray-3 dark:border-dark-3">

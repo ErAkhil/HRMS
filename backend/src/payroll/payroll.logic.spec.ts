@@ -1,4 +1,4 @@
-import { monthlyPay, payDays, payrollTotals } from './payroll.logic';
+import { monthSalary, monthlyPay, payDays, payrollTotals } from './payroll.logic';
 
 describe('monthlyPay', () => {
   it('pays one twelfth of the annual salary', () => {
@@ -51,6 +51,45 @@ describe('part months', () => {
   it('never pays below zero', () => {
     expect(monthlyPay(180_000, { working: 20, employed: 20, unpaid: 20 }).netPay).toBe(0);
     expect(monthlyPay(180_000, { working: 20, employed: 0, unpaid: 0 }).netPay).toBe(0);
+  });
+});
+
+describe('monthSalary', () => {
+  const d = (key: string) => new Date(`${key}T00:00:00.000Z`);
+  const dec = { first: '2026-12-01', last: '2026-12-31' };
+  const always = { startDate: d('2020-01-01'), endDate: null };
+  const raise = [{ annualSalary: 600_000, effectiveFrom: '2020-01-01' }, { annualSalary: 900_000, effectiveFrom: '2026-12-15' }];
+
+  it('uses the one salary in force all month, exactly', () => {
+    expect(monthSalary([{ annualSalary: 828_107.33, effectiveFrom: '2020-01-01' }], dec, always, 1)).toEqual({
+      annualSalary: 828_107.33, segments: [{ from: '2026-12-01', to: '2026-12-31', annualSalary: 828_107.33 }],
+    });
+  });
+
+  it('splits a month around a raise by calendar days', () => {
+    const { annualSalary, segments } = monthSalary(raise, dec, always, 1);
+    expect(segments).toEqual([
+      { from: '2026-12-01', to: '2026-12-14', annualSalary: 600_000 },
+      { from: '2026-12-15', to: '2026-12-31', annualSalary: 900_000 },
+    ]);
+    expect(monthlyPay(annualSalary).grossPay).toBe(63_709.68);
+  });
+
+  it('pays earlier months at the salary of the time, not today\'s', () => {
+    expect(monthSalary(raise, { first: '2026-03-01', last: '2026-03-31' }, always, 900_000).annualSalary).toBe(600_000);
+  });
+
+  it('weighs only the days employed, and leaves the joining share to monthlyPay', () => {
+    const joiner = { startDate: d('2026-12-10'), endDate: null };
+    const { annualSalary } = monthSalary([{ annualSalary: 600_000, effectiveFrom: '2026-12-10' }, raise[1]], dec, joiner, 1);
+    // 5 of 22 employed days at 600,000, 17 at 900,000.
+    expect(annualSalary).toBeCloseTo((600_000 * 5 + 900_000 * 17) / 22, 6);
+    const leaver = { startDate: d('2020-01-01'), endDate: d('2026-12-14') };
+    expect(monthSalary(raise, dec, leaver, 1).annualSalary).toBe(600_000);
+  });
+
+  it('falls back to the current salary without any history', () => {
+    expect(monthSalary([], dec, always, 120_000).annualSalary).toBe(120_000);
   });
 });
 

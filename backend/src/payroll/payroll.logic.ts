@@ -1,4 +1,5 @@
 import { eachDay, toKey, type DayKey } from '../leave/leave-dates';
+import { salaryOn, type Revision } from '../employees/salary-history.logic';
 
 const HRA_RATE = 0.4;
 const ALLOWANCE_RATE = 0.1;
@@ -52,6 +53,40 @@ export function payDays(workingDays: readonly DayKey[], employee: { startDate: D
     }
   }
   return { working: workingDays.length, employed: employed.size, unpaid: [...unpaid.values()].reduce((t, n) => t + n, 0) };
+}
+
+export type SalarySegment = { from: DayKey; to: DayKey; annualSalary: number };
+
+/**
+ * The annual salary to pay a month at, from the salary history. Each calendar day the person was employed counts at
+ * the salary in force that day, so a raise on the 15th pays the rest of the month at the new rate:
+ * (annual/12) × days at that rate / days employed, summed. monthlyPay() then applies the joining and leaving share
+ * of working days. Without any history, `fallback` (Employee.salary) is used for the whole month.
+ */
+export function monthSalary(
+  revisions: readonly Revision[],
+  month: { first: DayKey; last: DayKey },
+  employee: { startDate: Date; endDate: Date | null },
+  fallback: number,
+): { annualSalary: number; segments: SalarySegment[] } {
+  const joined = toKey(employee.startDate);
+  const left = employee.endDate ? toKey(employee.endDate) : month.last;
+  const from = joined > month.first ? joined : month.first;
+  const to = left < month.last ? left : month.last;
+  if (from > to) return { annualSalary: salaryOn(revisions, month.first, fallback), segments: [] };
+  const segments: SalarySegment[] = [];
+  let weighted = 0;
+  let days = 0;
+  for (const day of eachDay(from, to)) {
+    const annualSalary = salaryOn(revisions, day, fallback);
+    const last = segments.at(-1);
+    if (last && last.annualSalary === annualSalary) last.to = day;
+    else segments.push({ from: day, to: day, annualSalary });
+    weighted += annualSalary;
+    days++;
+  }
+  // One rate is returned as is, so float sums never move an unchanged salary by a cent.
+  return { annualSalary: segments.length === 1 ? segments[0].annualSalary : weighted / days, segments };
 }
 
 type Pay = ReturnType<typeof monthlyPay>;

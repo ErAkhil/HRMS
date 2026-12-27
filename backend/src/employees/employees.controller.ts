@@ -7,6 +7,7 @@ import { Throttle } from '@nestjs/throttler';
 import { EmployeesService } from './employees.service';
 import { EmployeeManagersService } from './employee-managers.service';
 import { EmployeeAccountsService } from './employee-accounts.service';
+import { SalaryHistoryService } from './salary-history.service';
 import { DeactivateEmployeeDto } from './dto/deactivate-employee.dto';
 import { extractIp } from '../common/utils/extract-ip';
 import { AssignManagerDto } from './dto/assign-manager.dto';
@@ -26,6 +27,7 @@ export class EmployeesController {
     private employees: EmployeesService,
     private managers: EmployeeManagersService,
     private accounts: EmployeeAccountsService,
+    private salaries: SalaryHistoryService,
   ) {}
 
   @Get()
@@ -56,6 +58,13 @@ export class EmployeesController {
   @Get(':id')
   findOne(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     return this.employees.findOne(id, user);
+  }
+
+  // HR, or the person themself: the service checks whose record it is.
+  @Get(':id/salary-history')
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  salaryHistory(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.salaries.history(id, user);
   }
 
   @Post()

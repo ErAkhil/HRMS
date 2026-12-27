@@ -40,10 +40,14 @@ describe('CompanyProvisioner', () => {
     });
     expect(tx.department.create).toHaveBeenCalledWith({ data: { name: 'General', orgId: 'o1' } });
     expect(tx.employee.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ userId: 'u1', orgId: 'o1', departmentId: 'd1', employeeCode: 'EMP-0001', email: 'asha@acme.com' }) as unknown,
+      data: expect.objectContaining({
+        userId: 'u1', orgId: 'o1', departmentId: 'd1', employeeCode: 'EMP-0001', email: 'asha@acme.com', salary: 0,
+        // The salary history starts with the employee, in the same transaction.
+        salaryRevisions: { create: expect.objectContaining({ orgId: 'o1', annualSalary: 0 }) as unknown },
+      }) as unknown,
     });
     expect(tx.channel.create).toHaveBeenCalledWith({
-      data: { orgId: 'o1', name: 'general', isPrivate: false, createdBy: 'u1', participants: { create: { userId: 'u1' } } },
+      data: { orgId: 'o1', name: 'general', publicName: 'general', isPrivate: false, createdBy: 'u1', participants: { create: { userId: 'u1' } } },
     });
     expect(tx.subscription.create).not.toHaveBeenCalled();
   });

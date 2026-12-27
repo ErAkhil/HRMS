@@ -58,12 +58,18 @@ describe('creating a channel', () => {
   it('writes the creator in the same query and tells only members about a private channel', async () => {
     const { prisma, events, service } = setup();
     await service.createChannel('  Secret Plans ', true, user);
-    expect(query(prisma.channel.create).data).toMatchObject({ name: 'secret-plans', isPrivate: true, participants: { create: { userId: 'me' } } });
+    expect(query(prisma.channel.create).data).toMatchObject({ name: 'secret-plans', publicName: null, isPrivate: true, participants: { create: { userId: 'me' } } });
     expect(events.emitToUser).toHaveBeenCalledWith('me', 'channel:created', expect.objectContaining({ id: 'c1' }));
     expect(events.emitToOrg).not.toHaveBeenCalled();
   });
 
-  it('answers any taken name the same way, so a hidden private channel is not revealed', async () => {
+  it('claims the name for a public channel, so only public names can clash', async () => {
+    const { prisma, service } = setup();
+    await service.createChannel(' Plans ', false, user);
+    expect(query(prisma.channel.create).data).toMatchObject({ name: 'plans', publicName: 'plans', isPrivate: false });
+  });
+
+  it('answers a taken public name with 409', async () => {
     const { prisma, service } = setup();
     prisma.channel.create.mockRejectedValue(new Prisma.PrismaClientKnownRequestError('dup', { code: 'P2002', clientVersion: '7' }));
     await expect(service.createChannel('plans', false, user)).rejects.toBeInstanceOf(ConflictException);

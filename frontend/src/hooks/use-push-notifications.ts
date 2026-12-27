@@ -6,36 +6,27 @@ import { pushNotificationService, type PushNotificationOptions } from "@/lib/ser
 export interface UsePushNotificationsReturn {
   readonly isSupported: boolean;
   readonly permission: NotificationPermission;
-  readonly isSubscribed: boolean;
+  /** What this page last turned the switch to; null until it is changed here. */
+  readonly isSubscribed: boolean | null;
   readonly requestPermission: () => Promise<boolean>;
-  readonly subscribe: (vapidKey?: string) => Promise<boolean>;
+  readonly subscribe: () => Promise<boolean>;
   readonly unsubscribe: () => Promise<boolean>;
   readonly sendNotification: (options: PushNotificationOptions) => Promise<void>;
 }
 
-/**
- * Hook for managing push notifications
- */
+/** Browser notifications: permission plus the Settings switch the service worker's sync honours. */
 export function usePushNotifications(): UsePushNotificationsReturn {
   const [isSupported, setIsSupported] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission>("default");
-  const [isSubscribed, setIsSubscribed] = useState(false);
+  const [isSubscribed, setIsSubscribed] = useState<boolean | null>(null);
 
-  // Initialize push notifications
   useEffect(() => {
-    const init = async () => {
-      const supported = "serviceWorker" in navigator && "PushManager" in window;
-      setIsSupported(supported);
-
-      if (supported) {
-        await pushNotificationService.init();
-        const status = await pushNotificationService.getSubscriptionStatus();
-        setPermission(status.permission);
-        setIsSubscribed(status.isSubscribed);
-      }
-    };
-
-    init();
+    const supported = pushNotificationService.isSupported();
+    setIsSupported(supported);
+    if (supported) {
+      setPermission(Notification.permission);
+      void pushNotificationService.init();
+    }
   }, []);
 
   const requestPermission = async (): Promise<boolean> => {
@@ -44,43 +35,19 @@ export function usePushNotifications(): UsePushNotificationsReturn {
     return granted;
   };
 
-  const subscribe = async (vapidKey?: string): Promise<boolean> => {
-    const vapidKeyToUse =
-      vapidKey || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "";
-
-    if (!vapidKeyToUse) {
-      console.warn("VAPID key not configured");
-      return false;
-    }
-
-    const result = await pushNotificationService.subscribe(vapidKeyToUse);
-    if (result) {
-      setIsSubscribed(true);
-      return true;
-    }
-
-    return false;
+  const subscribe = async (): Promise<boolean> => {
+    const ok = await pushNotificationService.enable();
+    if (ok) setIsSubscribed(true);
+    return ok;
   };
 
   const unsubscribe = async (): Promise<boolean> => {
-    const result = await pushNotificationService.unsubscribe();
-    if (result) {
-      setIsSubscribed(false);
-    }
-    return result;
+    const ok = await pushNotificationService.disable();
+    if (ok) setIsSubscribed(false);
+    return ok;
   };
 
-  const sendNotification = async (options: PushNotificationOptions): Promise<void> => {
-    await pushNotificationService.sendNotification(options);
-  };
+  const sendNotification = (options: PushNotificationOptions) => pushNotificationService.sendNotification(options);
 
-  return {
-    isSupported,
-    permission,
-    isSubscribed,
-    requestPermission,
-    subscribe,
-    unsubscribe,
-    sendNotification,
-  };
+  return { isSupported, permission, isSubscribed, requestPermission, subscribe, unsubscribe, sendNotification };
 }

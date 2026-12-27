@@ -228,6 +228,7 @@ model Organization {
   idleAlerts                IdleAlert[]
   departments               Department[]
   employees                 Employee[]
+  salaryRevisions           SalaryRevision[]
   payrollRuns               PayrollRun[]
   workflows                 Workflow[]
   auditLogs                 AuditLog[]
@@ -444,6 +445,7 @@ model Employee {
   kudosReceived      Kudos[]              @relation("KudosReceived")
   pulseParticipation PulseParticipation[]
   timesheets         Timesheet[]
+  salaryRevisions    SalaryRevision[]
 
   @@unique([employeeCode, orgId])
   @@index([orgId, isActive])
@@ -453,6 +455,24 @@ model Employee {
   @@index([approvalChainId])
   @@index([isActive, endDate])
   @@map("employees")
+}
+
+// Annual gross salary from a given day. Payroll uses the revision in force on each day of the pay month.
+model SalaryRevision {
+  id            String   @id @default(cuid())
+  orgId         String
+  employeeId    String
+  annualSalary  Decimal  @db.Decimal(12, 2)
+  effectiveFrom DateTime @db.Date
+  changedById   String?
+  createdAt     DateTime @default(now())
+
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  employee Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, effectiveFrom])
+  @@index([orgId])
+  @@map("salary_revisions")
 }
 
 // ─── Attendance ───────────────────────────────────────────────────────────────
@@ -1045,19 +1065,23 @@ model ExitChecklist {
 // ─── Collaboration ────────────────────────────────────────────────────────────
 
 model Channel {
-  id        String   @id @default(cuid())
-  orgId     String
-  name      String
-  isPrivate Boolean  @default(false)
-  createdBy String // userId of channel creator
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id         String   @id @default(cuid())
+  orgId      String
+  name       String
+  // Equals name for public channels and is null for private ones, so only public names must be unique:
+  // refusing a name taken by a private channel would reveal that channel.
+  publicName String?
+  isPrivate  Boolean  @default(false)
+  createdBy  String // userId of channel creator
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
   messages     Message[]
   videoCalls   VideoCall[]          @relation("ChannelCalls")
   participants ChannelParticipant[]
 
-  @@unique([name, orgId])
+  @@unique([orgId, publicName])
+  @@index([orgId, name])
   @@index([orgId, createdAt])
   @@map("channels")
 }

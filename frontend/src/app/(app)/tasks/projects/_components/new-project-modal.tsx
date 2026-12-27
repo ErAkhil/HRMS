@@ -32,11 +32,11 @@ export function NewProjectModal({ onClose, onCreate }: Readonly<Props>) {
         <div className="space-y-4">
           <div>
             <label className="label-field mb-1.5">Project Name <span className="text-rose-dark">*</span></label>
-            <input type="text" value={projectName} onChange={(e) => setProjectName(e.target.value)} placeholder="Enter project name" className="input-field w-full" />
+            <input type="text" maxLength={200} value={projectName} onChange={(e) => setProjectName(e.target.value)} placeholder="Enter project name" className="input-field w-full" />
           </div>
           <div>
             <label className="label-field mb-1.5">Description</label>
-            <textarea value={projectDescription} onChange={(e) => setProjectDescription(e.target.value)} placeholder="Brief project description" rows={3} className="input-field w-full resize-none" />
+            <textarea maxLength={5000} value={projectDescription} onChange={(e) => setProjectDescription(e.target.value)} placeholder="Brief project description" rows={3} className="input-field w-full resize-none" />
           </div>
           <div>
             <label className="label-field mb-1.5">Team</label>

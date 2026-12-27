@@ -13,10 +13,12 @@ interface Props {
   departments: { id: string; name: string }[];
   /** Nobody changes their own pay or manager; a first admin may still set the 0 salary a new company starts with. */
   isSelf: boolean;
+  /** A salary change dated ahead is already waiting for its day. */
+  hasUpcomingSalary?: boolean;
   onClose: () => void;
 }
 
-export function EditProfileModal({ employee, departments, isSelf, onClose }: Readonly<Props>) {
+export function EditProfileModal({ employee, departments, isSelf, hasUpcomingSalary = false, onClose }: Readonly<Props>) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState("");
@@ -31,6 +33,7 @@ export function EditProfileModal({ employee, departments, isSelf, onClose }: Rea
     departmentId: employee.departmentId ?? "",
     employmentType: employee.employmentType,
     salary: employee.salary == null ? "" : String(employee.salary),
+    salaryEffectiveFrom: "",
   });
 
   function set(field: keyof typeof form, value: string) {
@@ -49,6 +52,7 @@ export function EditProfileModal({ employee, departments, isSelf, onClose }: Rea
         departmentId: form.departmentId || undefined,
         employmentType: form.employmentType,
         salary: Number(form.salary),
+        salaryEffectiveFrom: form.salaryEffectiveFrom || undefined,
         managerId: manager?.id ?? null,
       }));
       if (!result.ok) {
@@ -113,9 +117,23 @@ export function EditProfileModal({ employee, departments, isSelf, onClose }: Rea
               </select>
             </div>
             <div>
-              <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-dark-5 dark:text-dark-6">Salary (Annual)</label>
-              <input type="number" value={form.salary} onChange={(e) => set("salary", e.target.value)} className={inputCls} min={0} required />
+              <label htmlFor="edit-salary" className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-dark-5 dark:text-dark-6">Annual salary</label>
+              <input id="edit-salary" type="number" value={form.salary} onChange={(e) => set("salary", e.target.value)} className={inputCls} min={0} required />
             </div>
+          </div>
+          <div>
+            <label htmlFor="edit-salary-from" className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-dark-5 dark:text-dark-6">
+              Salary effective from (optional)
+            </label>
+            <input
+              id="edit-salary-from" type="date" value={form.salaryEffectiveFrom} min={employee.startDate.slice(0, 10)}
+              onChange={(e) => set("salaryEffectiveFrom", e.target.value)} className={inputCls}
+            />
+            <p className="mt-1 text-xs text-dark-5 dark:text-dark-6">
+              Left empty, a new annual salary applies from today. A later date keeps the current salary until then; payroll
+              splits the month it changes in by calendar days.
+              {hasUpcomingSalary && " A change dated ahead is already scheduled: see Salary history."}
+            </p>
           </div>
 
           {isSelf && (

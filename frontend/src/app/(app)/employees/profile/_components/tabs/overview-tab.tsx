@@ -1,5 +1,6 @@
 import { leaveTypeLabel } from "@/lib/leave-format";
-import type { EmployeeProfile } from "@/lib/actions/employees";
+import type { EmployeeProfile, SalaryHistory } from "@/lib/actions/employees";
+import { SalaryHistoryCard } from "../salary-history-card";
 
 const LEAVE_BAR_COLORS: Record<string, string> = {
   ANNUAL: "bg-primary-600",
@@ -13,11 +14,12 @@ const LEAVE_BAR_COLORS: Record<string, string> = {
 
 interface Props {
   employee: EmployeeProfile;
+  salaryHistory?: SalaryHistory | null;
   onGoToPerformance?: () => void;
   onGoToLeave: () => void;
 }
 
-export function OverviewTab({ employee, onGoToPerformance, onGoToLeave }: Readonly<Props>) {
+export function OverviewTab({ employee, salaryHistory, onGoToPerformance, onGoToLeave }: Readonly<Props>) {
   const joinDate = new Date(employee.startDate);
 
   const personalFields = [
@@ -132,6 +134,8 @@ export function OverviewTab({ employee, onGoToPerformance, onGoToLeave }: Readon
               </div>
             </dl>
           </div>
+
+          {salaryHistory && <SalaryHistoryCard history={salaryHistory} />}
         </div>
       </div>
     </div>

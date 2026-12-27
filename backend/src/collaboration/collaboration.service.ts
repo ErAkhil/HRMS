@@ -7,6 +7,7 @@ import { orgTimeZone } from '../meetings/org-time-zone';
 import { visibleChannels } from './channel-access';
 import { NEWEST_FIRST, olderThan } from './message-page.logic';
 import { createdEvent, emitToChannel } from './channel-events';
+import { channelSlug, publicNameFor } from './channel-name.logic';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 const NAME_TAKEN = 'That channel name is not available. Try another one.';
@@ -185,7 +186,7 @@ export class CollaborationService {
   }
 
   async createChannel(name: string, isPrivate: boolean, user: JwtPayload) {
-    const slug = name.trim().toLowerCase().replace(/\s+/g, '-');
+    const slug = channelSlug(name);
     if (!slug) throw new BadRequestException('Channel name is required');
 
     const channel = await this.prisma.channel
@@ -193,6 +194,7 @@ export class CollaborationService {
         data: {
           orgId: user.orgId,
           name: slug,
+          publicName: publicNameFor(slug, isPrivate),
           isPrivate,
           createdBy: user.sub,
           participants: { create: { userId: user.sub, lastReadAt: new Date() } },
@@ -200,7 +202,7 @@ export class CollaborationService {
       })
       .catch((err: unknown) => {
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-          // The same answer for any taken name, so trying names can't tell a hidden private channel from a public one.
+          // Only public names are unique, and those are visible anyway; a private channel never clashes.
           throw new ConflictException(NAME_TAKEN);
         }
         throw err;

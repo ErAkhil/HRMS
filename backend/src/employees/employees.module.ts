@@ -7,10 +7,12 @@ import { EmployeeManagersService } from './employee-managers.service';
 import { EmployeeAccountsService } from './employee-accounts.service';
 import { EmployeeImportService } from './employee-import.service';
 import { EmployeeImportController } from './employee-import.controller';
+import { SalaryHistoryService } from './salary-history.service';
+import { SalaryScheduler } from './salary.scheduler';
 
 @Module({
   imports: [LeaveModule, AuditModule],
-  providers: [EmployeesService, EmployeeManagersService, EmployeeAccountsService, EmployeeImportService],
+  providers: [EmployeesService, EmployeeManagersService, EmployeeAccountsService, EmployeeImportService, SalaryHistoryService, SalaryScheduler],
   controllers: [EmployeeImportController, EmployeesController],
   exports: [EmployeesService],
 })

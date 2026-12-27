@@ -5,13 +5,9 @@ import { exportPayrollCsv } from "@/lib/actions/payroll-export";
 import { runAction } from "@/lib/run-action";
 import { FIELD, LABEL } from "@/app/(app)/attendance/schedules/_components/field";
 
-const thisMonth = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-};
-
-export function PayrollExport() {
-  const [month, setMonth] = useState(thisMonth());
+/** `currentMonth` is YYYY-MM in the company's time zone, worked out on the server. */
+export function PayrollExport({ currentMonth }: Readonly<{ currentMonth: string }>) {
+  const [month, setMonth] = useState(currentMonth);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,7 +40,7 @@ export function PayrollExport() {
         <div className="flex items-end gap-2">
           <label className={LABEL}>
             Month
-            <input type="month" value={month} max={thisMonth()} onChange={(e) => setMonth(e.target.value)} className={FIELD} />
+            <input type="month" value={month} max={currentMonth} onChange={(e) => setMonth(e.target.value)} className={FIELD} />
           </label>
           <button type="button" onClick={handleExport} disabled={busy || !month} className="btn-primary disabled:opacity-50">
             {busy ? "Preparing…" : "Export payroll CSV"}

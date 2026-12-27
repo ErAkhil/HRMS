@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { resetEmployeePassword, type EmployeeProfile } from "@/lib/actions/employees";
+import { resetEmployeePassword, type EmployeeProfile, type SalaryHistory } from "@/lib/actions/employees";
 import { TempPasswordModal } from "../../_components/temp-password-modal";
 import { type SerializedReview } from "@/lib/actions/performance";
 import { ProfileHeroCard } from "./profile-hero-card";
@@ -27,6 +27,8 @@ interface Props {
   employee: EmployeeProfile;
   departments: { id: string; name: string }[];
   reviews: SerializedReview[];
+  /** Null when this viewer may not see it. */
+  salaryHistory: SalaryHistory | null;
   canManage: boolean;
   /** May reset this person's password and deactivate them. */
   canManageLogin: boolean;
@@ -34,7 +36,7 @@ interface Props {
   canSeeReviews: boolean;
 }
 
-export function ProfilePageClient({ employee, departments, reviews, canManage, canManageLogin, isSelf, canSeeReviews }: Readonly<Props>) {
+export function ProfilePageClient({ employee, departments, reviews, salaryHistory, canManage, canManageLogin, isSelf, canSeeReviews }: Readonly<Props>) {
   const [activeTab, setActiveTab] = useState<Tab>("overview");
   const [showEdit, setShowEdit] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
@@ -134,7 +136,7 @@ export function ProfilePageClient({ employee, departments, reviews, canManage, c
         </div>
         <div className="p-6">
           {activeTab === "overview" && (
-            <OverviewTab employee={employee} onGoToPerformance={canSeeReviews ? () => setActiveTab("performance") : undefined} onGoToLeave={() => setActiveTab("leave")} />
+            <OverviewTab employee={employee} salaryHistory={salaryHistory} onGoToPerformance={canSeeReviews ? () => setActiveTab("performance") : undefined} onGoToLeave={() => setActiveTab("leave")} />
           )}
           {activeTab === "performance" && <PerformanceTab reviews={reviews} />}
           {activeTab === "leave" && <LeaveTab leaveBalances={employee.leaveBalances} />}
@@ -144,7 +146,7 @@ export function ProfilePageClient({ employee, departments, reviews, canManage, c
 
       {showEdit && (
         <EditProfileModal
-          employee={employee} isSelf={isSelf}
+          employee={employee} isSelf={isSelf} hasUpcomingSalary={salaryHistory?.items.some((r) => r.status === "UPCOMING") ?? false}
           departments={departments}
           onClose={() => setShowEdit(false)}
         />

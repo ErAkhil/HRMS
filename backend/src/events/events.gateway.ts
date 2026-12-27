@@ -5,13 +5,15 @@ import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
-import { acceptsToken, SessionStateService } from '../auth/session-state.service';
+import { SessionStateService } from '../auth/session-state.service';
 import { PlanService } from '../plan/plan.service';
+import { RevokedSessionsService } from '../auth/revoked-sessions.service';
 import { endIfGone, socketCall, type SocketCall } from './call-drop';
 import { callerNameOf, channelCallAudience } from './call-people';
 import { callTypeOf, findConversation, writeCallStamp, type CallType } from './call-stamp';
 import { recordAnswer, recordEnd, recordRinging } from './call-record';
 import { dropRevoked } from './drop-revoked';
+import { dropSession, sessionAccepted } from './session-check';
 import { startSocketRecheck } from './socket-recheck';
 import { isId, SocketReach, type SignalTarget } from './socket-reach';
 import { verifySocketToken } from './socket-token';
@@ -43,12 +45,14 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
     private readonly prisma: PrismaService,
     private readonly sessions: SessionStateService,
     private readonly plans: PlanService,
+    private readonly revokedSessions: RevokedSessionsService,
   ) {}
 
   afterInit() {
     this.sessions.onInvalidate((userIds) => {
       for (const id of userIds) void dropRevoked(this.server, this.sessions, this.logger, id);
     });
+    this.revokedSessions.onRevoke((session) => void dropSession(this.server, this.logger, session));
     startSocketRecheck(this.server, this.sessions, this.logger);
     forgetOnLeave(this.server, (socket) => this.connections.get(socket));
   }
@@ -67,12 +71,12 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
 
   private async authenticate(client: Socket): Promise<SocketSession | null> {
     const user = verifySocketToken(client, this.jwt, this.config);
-    if (!user || !acceptsToken(await this.sessions.get(user.sub), user.tv)) return null;
+    if (!user || !(await sessionAccepted(this.sessions, this.revokedSessions, user))) return null;
 
-    client.data = { sub: user.sub, tv: user.tv };
+    client.data = { sub: user.sub, tv: user.tv, sid: user.sid };
     await client.join([`org:${user.orgId}`, `user:${user.sub}`]);
-    // A deactivation or password change during the lookup above found no socket in the user's room to disconnect.
-    if (!acceptsToken(await this.sessions.get(user.sub), user.tv)) return null;
+    // A deactivation, password change or sign-out during the lookup above found no socket in the user's room to disconnect.
+    if (!(await sessionAccepted(this.sessions, this.revokedSessions, user))) return null;
     return { user, reach: new SocketReach(this.prisma, user) };
   }
 

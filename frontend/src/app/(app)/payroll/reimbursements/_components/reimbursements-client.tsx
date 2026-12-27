@@ -19,6 +19,8 @@ interface Props {
   filters: ClaimFilters;
   canDecide: boolean;
   loadFailed: boolean;
+  /** YYYY-MM-DD in the company's time zone. */
+  today: string;
 }
 
 function PageHeading({ onSubmitClick }: Readonly<{ onSubmitClick: () => void }>) {
@@ -43,7 +45,7 @@ function emptyTextFor(loadFailed: boolean, filters: ClaimFilters) {
   return filters.search || filters.status || filters.category ? "No claims match your filters." : "No claims found.";
 }
 
-export function ReimbursementsClient({ claims, paging, summary, filters, canDecide, loadFailed }: Readonly<Props>) {
+export function ReimbursementsClient({ claims, paging, summary, filters, canDecide, loadFailed, today }: Readonly<Props>) {
   const router = useRouter();
   const { toast, setToast } = useToast();
   const [showModal, setShowModal] = useState(false);
@@ -114,8 +116,8 @@ export function ReimbursementsClient({ claims, paging, summary, filters, canDeci
         <div className="px-4"><Pagination {...paging} hrefFor={(page) => claimsListHref({ ...filters, page })} /></div>
       </div>
 
-      {showModal && <SubmitClaimModal onClose={() => setShowModal(false)} onSubmitted={handleSubmitted} onMessage={setToast} />}
-      {editing && <SubmitClaimModal key={editing.id} claim={editing} onClose={() => setEditing(null)} onSubmitted={handleSubmitted} onMessage={setToast} />}
+      {showModal && <SubmitClaimModal today={today} onClose={() => setShowModal(false)} onSubmitted={handleSubmitted} onMessage={setToast} />}
+      {editing && <SubmitClaimModal key={editing.id} claim={editing} today={today} onClose={() => setEditing(null)} onSubmitted={handleSubmitted} onMessage={setToast} />}
 
       <Toast message={toast} />
     </div>

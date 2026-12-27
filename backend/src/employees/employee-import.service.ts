@@ -84,7 +84,7 @@ export class EmployeeImportService {
           email: row.email, passwordHash, role: row.role,
           firstName: row.firstName, lastName: row.lastName, phone: row.phone, title: row.title,
           departmentId: row.department ? departmentIds.get(row.department.toLowerCase()) : null,
-          startDate: new Date(row.joinDate), salary: row.salary,
+          startDate: new Date(row.joinDate), salary: row.salary, changedById: user.sub,
           managerId: row.managerEmail ? employeeIds.get(row.managerEmail) : null,
         }, formatEmployeeCode(code++));
         employeeIds.set(row.email, employee.id);

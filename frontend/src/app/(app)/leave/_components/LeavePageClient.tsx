@@ -116,6 +116,7 @@ export function LeavePageClient({ tab: activeTab, balances, requests, calendarEv
             initialEvents={calendarEvents}
             initialMonth={calendarMonth}
             initialYear={calendarYear}
+            today={today}
           />
         )}
 

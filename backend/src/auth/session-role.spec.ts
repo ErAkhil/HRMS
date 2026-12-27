@@ -4,6 +4,7 @@ import type { UserRole } from '@prisma/client';
 import type { Request } from 'express';
 import { RedisService } from '../redis/redis.service';
 import type { PrismaService } from '../prisma/prisma.service';
+import type { RevokedSessionsService } from './revoked-sessions.service';
 import { SessionStateService } from './session-state.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import type { JwtPayload } from './types/jwt-payload.type';
@@ -13,7 +14,7 @@ const row = (role: UserRole, isActive = true) => ({ isActive, tokenVersion: 0, m
 function setup() {
   const findUnique = jest.fn();
   const sessions = new SessionStateService({ user: { findUnique } } as unknown as PrismaService, new RedisService());
-  const strategy = new JwtStrategy({ get: () => 'test' } as unknown as ConfigService, sessions);
+  const strategy = new JwtStrategy({ get: () => 'test' } as unknown as ConfigService, sessions, { isRevoked: () => Promise.resolve(false) } as unknown as RevokedSessionsService);
   const token = { sub: 'u1', orgId: 'o1', role: 'HR_ADMIN', tv: 0 } as JwtPayload;
   const validate = () => strategy.validate({ path: '/employees' } as Request, token);
   return { findUnique, sessions, validate };

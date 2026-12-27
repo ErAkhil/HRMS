@@ -84,6 +84,28 @@ describe('socket connections', () => {
   });
 });
 
+describe('sign-out', () => {
+  it('refuses a socket whose sign-in was signed out', async () => {
+    const { revoked, connect } = setup();
+    await revoked.revoke('me', 's1');
+    const { socket } = connect('me@s1');
+    await flush();
+    expect(socket.disconnect).toHaveBeenCalledWith(true);
+  });
+
+  it('drops only the sockets of the signed-out sign-in, and remembers the sign-in on each socket', async () => {
+    const { revoked, connect } = setup();
+    const [signedOut, otherTab, otherSignIn] = [connect('me@s1'), connect('me@s1'), connect('me@s2')];
+    await flush();
+    expect(signedOut.socket.data).toEqual({ sub: 'me', tv: undefined, sid: 's1' });
+    await revoked.revoke('me', 's1');
+    await flush();
+    expect(signedOut.socket.disconnect).toHaveBeenCalledWith(true);
+    expect(otherTab.socket.disconnect).toHaveBeenCalledWith(true);
+    expect(otherSignIn.socket.disconnect).not.toHaveBeenCalled();
+  });
+});
+
 describe('deactivation', () => {
   it('drops sockets with an old token version and keeps the ones with the current one', async () => {
     const { accounts, sessions, connect } = setup();

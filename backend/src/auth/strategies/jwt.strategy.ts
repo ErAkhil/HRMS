@@ -3,6 +3,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
+import { RevokedSessionsService } from '../revoked-sessions.service';
 import { SessionStateService } from '../session-state.service';
 import type { JwtPayload } from '../types/jwt-payload.type';
 
@@ -11,7 +12,11 @@ const ALLOWED_WHILE_MUST_CHANGE = ['/auth/change-password', '/auth/me'];
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
-  constructor(config: ConfigService, private readonly sessions: SessionStateService) {
+  constructor(
+    config: ConfigService,
+    private readonly sessions: SessionStateService,
+    private readonly revoked: RevokedSessionsService,
+  ) {
     const secret = config.get<string>('JWT_ACCESS_SECRET');
     if (!secret) throw new Error('JWT_ACCESS_SECRET is not set');
 
@@ -26,9 +31,9 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   async validate(req: Request, payload: JwtPayload): Promise<JwtPayload> {
     if (!payload.sub) throw new UnauthorizedException();
 
-    const state = await this.sessions.get(payload.sub);
+    const [state, signedOut] = await Promise.all([this.sessions.get(payload.sub), this.revoked.isRevoked(payload.sid)]);
     if (!state.active) throw new UnauthorizedException('Account is deactivated');
-    if ((payload.tv ?? 0) !== state.tokenVersion) throw new UnauthorizedException('Session has been signed out');
+    if (signedOut || (payload.tv ?? 0) !== state.tokenVersion) throw new UnauthorizedException('Session has been signed out');
 
     if (state.mustChangePassword) {
       const path = req.path.endsWith('/') ? req.path.slice(0, -1) : req.path;

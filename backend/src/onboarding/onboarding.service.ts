@@ -10,6 +10,10 @@ import {
   parseOnboardingTasks,
   toggleOnboardingTask,
 } from './onboarding.logic';
+import { companyToday, monthStartOf } from './company-today';
+import { addDays, toDate } from '../leave/leave-dates';
+import { zonedInstant } from '../attendance/attendance-time';
+import { storedDay } from '../attendance/settle-window.logic';
 
 const DEFAULT_TASKS = [
   { id: 1, title: 'IT Setup & Equipment', done: false },
@@ -34,7 +38,8 @@ export class OnboardingService {
   ) {}
 
   async getRecords(user: JwtPayload) {
-    const today = new Date();
+    const company = await companyToday(this.prisma, user.orgId);
+    const today = toDate(company.today);
     const scope = manageableEmployees(user);
     const where = { employee: { orgId: user.orgId, isActive: true }, ...OPEN } satisfies Prisma.OnboardingRecordWhereInput;
 
@@ -68,8 +73,8 @@ export class OnboardingService {
         avatarUrl: r.employee.avatarUrl,
         role: r.employee.title,
         department: r.employee.department?.name ?? '—',
-        startDate: r.employee.startDate.toLocaleDateString('en-US', {
-          month: 'short', day: 'numeric', year: 'numeric',
+        startDate: toDate(storedDay(r.employee.startDate, company.timezone)).toLocaleDateString('en-US', {
+          month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
         }),
         progress: summary.progress,
         pendingTasks: summary.pending,
@@ -82,10 +87,10 @@ export class OnboardingService {
   }
 
   async getStats(user: JwtPayload) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-    const weekEnd = new Date(today.getTime() + 7 * 86_400_000);
+    const { today: day, timezone } = await companyToday(this.prisma, user.orgId);
+    const today = toDate(day);
+    const monthStart = zonedInstant(monthStartOf(day), 0, timezone);
+    const weekEnd = toDate(addDays(day, 7));
 
     const [inProgress, completedThisMonth, completingThisWeek] = await Promise.all([
       this.prisma.onboardingRecord.count({

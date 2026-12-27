@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { getClaims, type Claim, type ClaimFilters, type ClaimsPage } from "@/lib/actions/reimbursements";
 import { lastPageOf, pageParam } from "@/lib/paging";
 import { orElse } from "@/lib/or-else";
+import { companyToday } from "@/lib/company-today";
 import { ReimbursementsClient } from "./_components/reimbursements-client";
 import { claimsListHref } from "./_components/claims-list-href";
 import { asCategory, asStatus } from "./_components/claim-options";
@@ -40,7 +41,7 @@ export default async function ReimbursementsPage({ searchParams }: Readonly<{ se
     category: asCategory(one(sp.category)),
   };
 
-  const loaded = await getClaims(filters).catch(orElse(null));
+  const [loaded, today] = await Promise.all([getClaims(filters).catch(orElse(null)), companyToday()]);
   const data = loaded ?? NOTHING;
   const lastPage = lastPageOf(data);
   if (data.page > lastPage) redirect(claimsListHref({ ...filters, page: lastPage }));
@@ -53,6 +54,7 @@ export default async function ReimbursementsPage({ searchParams }: Readonly<{ se
       filters={filters}
       canDecide={["SUPER_ADMIN", "HR_ADMIN", "MANAGER"].includes(role)}
       loadFailed={!loaded}
+      today={today.iso}
     />
   );
 }

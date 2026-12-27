@@ -5,6 +5,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { OnboardingService } from './onboarding.service';
 
 const as = (role: JwtPayload['role']) => ({ sub: 'u1', orgId: 'o1', employeeId: 'e1', role }) as JwtPayload;
+const organization = { findUnique: jest.fn().mockResolvedValue({ timezone: 'Asia/Kolkata' }) };
 const tasks = (...done: number[]) => [1, 2, 3].map((id) => ({ id, title: `Task ${id}`, done: done.includes(id) }));
 
 function setup(found: { id: string } | null, stored: unknown = []) {
@@ -22,7 +23,7 @@ function setup(found: { id: string } | null, stored: unknown = []) {
     }),
   };
   const record = { findFirst: jest.fn().mockResolvedValue(found), findMany: jest.fn() };
-  const prisma = { onboardingRecord: record, employee, $transaction: (run: (t: typeof tx) => unknown) => run(tx) };
+  const prisma = { onboardingRecord: record, employee, organization, $transaction: (run: (t: typeof tx) => unknown) => run(tx) };
   const service = new OnboardingService(prisma as unknown as PrismaService);
   return { service, record, employee, tx, calls };
 }
@@ -99,9 +100,20 @@ describe('OnboardingService.getRecords', () => {
 describe('OnboardingService.getStats', () => {
   it('leaves people who left out of the open checklists', async () => {
     const count = jest.fn().mockResolvedValue(0);
-    const service = new OnboardingService({ onboardingRecord: { count } } as unknown as PrismaService);
+    const service = new OnboardingService({ onboardingRecord: { count }, organization } as unknown as PrismaService);
     await service.getStats(as('HR_ADMIN'));
     const wheres = (count.mock.calls as [{ where: { employee: object } }][]).map(([a]) => a.where.employee);
     expect(wheres).toEqual([{ orgId: 'o1', isActive: true }, { orgId: 'o1' }, { orgId: 'o1', isActive: true }]);
+  });
+
+  it('counts the month and week on the company calendar, not the server clock', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-31T19:00:00Z') });
+    const count = jest.fn().mockResolvedValue(0);
+    const service = new OnboardingService({ onboardingRecord: { count }, organization } as unknown as PrismaService);
+    await service.getStats(as('HR_ADMIN'));
+    jest.useRealTimers();
+    const [, completed, dueSoon] = count.mock.calls as [{ where: { updatedAt?: { gte: Date }; dueDate?: { gte: Date; lte: Date } } }][];
+    expect(completed[0].where.updatedAt?.gte.toISOString()).toBe('2026-12-31T18:30:00.000Z');
+    expect(dueSoon[0].where.dueDate).toEqual({ gte: new Date('2027-01-01'), lte: new Date('2027-01-08') });
   });
 });

@@ -66,14 +66,14 @@ export function NotificationSettings({ notifications, saving, onToggleCategory }
   }, [notifications]);
 
   const current = notifications ?? localNotif;
-  const active = isSubscribed || current.pushEnabled;
+  const active = isSubscribed ?? current.pushEnabled;
 
   async function handleTogglePush() {
     setIsLoading(true);
     try {
       if (active) {
         const success = await unsubscribe();
-        if (success) setMessage({ type: "success", text: "Notifications disabled" });
+        setMessage(success ? { type: "success", text: "Notifications disabled" } : { type: "error", text: "Failed to disable notifications" });
       } else {
         setMessage(await enableNotifications(permission, requestPermission, subscribe));
       }

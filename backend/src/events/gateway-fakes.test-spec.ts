@@ -3,6 +3,7 @@ import type { ConfigService } from '@nestjs/config';
 import type { JwtService } from '@nestjs/jwt';
 import type { Server, Socket } from 'socket.io';
 import { SessionStateService } from '../auth/session-state.service';
+import { RevokedSessionsService } from '../auth/revoked-sessions.service';
 import type { PlanService } from '../plan/plan.service';
 import { RedisService } from '../redis/redis.service';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -92,8 +93,9 @@ export function setup() {
   const employee = { findFirst: jest.fn().mockResolvedValue({ firstName: 'Real', lastName: 'Name' }) };
   const { calls, videoCall } = fakeVideoCalls();
   const plans = { hasPlan: jest.fn().mockResolvedValue(true) };
+  const session = { findUnique: jest.fn().mockResolvedValue(null) };
   const prisma = {
-    user: account, channel, directConversation, directMessage, employee, videoCall,
+    user: account, session, channel, directConversation, directMessage, employee, videoCall,
   } as unknown as PrismaService;
 
   const sockets: FakeSocket[] = [];
@@ -113,14 +115,17 @@ export function setup() {
   };
 
   const sessions = new SessionStateService(prisma, new RedisService());
+  const revoked = new RevokedSessionsService({ get: () => undefined } as unknown as ConfigService, prisma, new RedisService());
   const jwt = {
     verify: (raw: string) => {
-      const [token, version] = raw.split('#');
+      // "me#1@s1": user, token version, sign-in id.
+      const [head, sid] = raw.split('@');
+      const [token, version] = head.split('#');
       if (token === 'bad') throw new Error('invalid token');
-      return { sub: token, email: `${token}@test.com`, orgId: accounts.get(token)?.orgId ?? 'o1', role: 'EMPLOYEE', ...(version && { tv: Number(version) }) };
+      return { sub: token, email: `${token}@test.com`, orgId: accounts.get(token)?.orgId ?? 'o1', role: 'EMPLOYEE', ...(version && { tv: Number(version) }), ...(sid && { sid }) };
     },
   };
-  const gateway = new EventsGateway(jwt as unknown as JwtService, { get: () => 'secret' } as unknown as ConfigService, prisma, sessions, plans as unknown as PlanService);
+  const gateway = new EventsGateway(jwt as unknown as JwtService, { get: () => 'secret' } as unknown as ConfigService, prisma, sessions, plans as unknown as PlanService, revoked);
   gateway.server = { ...server, local: server } as unknown as Server;
   gateway.afterInit();
 
@@ -139,5 +144,5 @@ export function setup() {
     gateway.handleConnection(client);
     return { socket, client };
   };
-  return { accounts, account, channel, directMessage, employee, plans, sessions, gateway, sent, connect, calls };
+  return { accounts, account, channel, directMessage, employee, plans, sessions, revoked, gateway, sent, connect, calls };
 }

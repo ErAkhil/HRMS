@@ -2,15 +2,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { closedBreak } from './break-periods.logic';
 import { addDays, eachDay, toDate, toKey, todayIn, type DayKey } from '../leave/leave-dates';
-import { TIME_OFF } from '../leave/leave-scope';
 import { AttendanceContextService, SCHEDULE_FIELDS, type AttendanceOrgContext } from './attendance-context.service';
 import { CompOffService } from './comp-off.service';
 import { AttendanceNotifier } from './attendance-notifier.service';
-import { checkOutStatus, dayLeaveOf, noShowOutcome } from './attendance-status.logic';
+import { checkOutStatus } from './attendance-status.logic';
 import { DAY_END_MINUTES, formatHHMM, minutesOfDay, zonedInstant } from './attendance-time';
-import { isOvernight, overnightClose, shiftIsOver } from './shift-day.logic';
-import { HALF_DAY_NO_SHOW, NO_SHOW } from './absence-notes';
-import { employmentWindow, firstSettledDay, settleFrom, withinWindow } from './settle-window.logic';
+import { overnightClose } from './shift-day.logic';
+import { firstSettledDay, settleFrom } from './settle-window.logic';
+import { settleDay } from './day-settlement';
 
 const MAX_CATCH_UP_DAYS = 31;
 /** Older forgotten sessions are still closed, but nobody is emailed about something that stale. */
@@ -129,45 +128,7 @@ export class AttendanceDayService {
     return closed;
   }
 
-  /** Records ABSENT or ON_LEAVE for active staff with no attendance on a past working day whose shift is over. */
-  private async settleDay(ctx: AttendanceOrgContext, day: DayKey, now: Date, overnightOnly = false) {
-    if (!(await this.context.isWorkingDay(ctx, day))) return { absent: 0, onLeave: 0 };
-    const date = toDate(day);
-    const [employees, records, leaves, fallback] = await Promise.all([
-      this.prisma.employee.findMany({
-        where: { orgId: ctx.orgId, isActive: true, startDate: { lt: toDate(addDays(day, 2)) } },
-        select: { id: true, startDate: true, endDate: true, createdAt: true, workSchedule: { select: SCHEDULE_FIELDS } },
-      }),
-      this.prisma.attendanceRecord.findMany({ where: { date, employee: { orgId: ctx.orgId } }, select: { employeeId: true } }),
-      this.prisma.leaveRequest.findMany({
-        where: { ...TIME_OFF, employee: { orgId: ctx.orgId }, status: { in: ['APPROVED', 'PENDING'] }, startDate: { lte: date }, endDate: { gte: date } },
-        select: { employeeId: true, status: true, halfDay: true, halfDayPeriod: true },
-      }),
-      this.context.defaultSchedule(ctx.orgId),
-    ]);
-
-    const seen = new Set(records.map((r) => r.employeeId));
-    const leaveOf = (employeeId: string) =>
-      dayLeaveOf(leaves.filter((l) => l.employeeId === employeeId).map((l) => ({ ...l, approved: l.status === 'APPROVED' })));
-
-    const rows = employees
-      .filter((e) => {
-        const rule = e.workSchedule ?? fallback;
-        if (!withinWindow(day, employmentWindow(e, ctx.timezone))) return false;
-        return !seen.has(e.id) && shiftIsOver(rule, day, now, ctx.timezone) && (!overnightOnly || isOvernight(rule));
-      })
-      .map((e) => {
-        const leave = leaveOf(e.id);
-        return { employeeId: e.id, leave, status: noShowOutcome(leave) };
-      })
-      .filter((r): r is typeof r & { status: 'ON_LEAVE' | 'ABSENT' } => r.status !== null)
-      .map((r) => ({
-        employeeId: r.employeeId,
-        date,
-        status: r.status,
-        notes: r.status === 'ABSENT' ? (r.leave.half ? HALF_DAY_NO_SHOW : NO_SHOW) : null,
-      }));
-    if (rows.length) await this.prisma.attendanceRecord.createMany({ data: rows, skipDuplicates: true });
-    return { absent: rows.filter((r) => r.status === 'ABSENT').length, onLeave: rows.filter((r) => r.status === 'ON_LEAVE').length };
+  private settleDay(ctx: AttendanceOrgContext, day: DayKey, now: Date, overnightOnly = false) {
+    return settleDay(this.prisma, ctx, day, now, overnightOnly);
   }
 }

@@ -1,6 +1,7 @@
 /**
- * Web Push Notification Service
- * Handles subscription management, permission requests, and notifications
+ * Browser notifications through the service worker's background sync.
+ * The server sends no Web Push, so there is no push subscription: turning notifications on stores
+ * pushEnabled and asks the browser to sync, and the service worker then shows unread bell items.
  */
 
 export interface PushNotificationOptions {
@@ -13,113 +14,57 @@ export interface PushNotificationOptions {
   readonly data?: Record<string, unknown>;
 }
 
+const SYNC_TAG = "sync-notifications";
+
+type SyncCapableRegistration = ServiceWorkerRegistration & {
+  readonly sync?: { register(tag: string): Promise<void> };
+};
+
 class PushNotificationService {
-  private registration: ServiceWorkerRegistration | null = null;
+  private registration: SyncCapableRegistration | null = null;
 
-  /**
-   * Initialize push notifications
-   */
+  isSupported(): boolean {
+    return typeof window !== "undefined" && "serviceWorker" in navigator && "Notification" in window;
+  }
+
   async init(): Promise<boolean> {
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-      console.warn("Push notifications not supported");
-      return false;
-    }
-
+    if (!this.isSupported()) return false;
     try {
       this.registration = await navigator.serviceWorker.register("/sw.js");
       return true;
-    } catch (error) {
-      console.error("Service Worker registration failed:", error);
+    } catch {
       return false;
     }
   }
 
-  /**
-   * Request push notification permission
-   */
   async requestPermission(): Promise<boolean> {
-    if (!("Notification" in window)) {
-      console.warn("Notifications not supported");
-      return false;
-    }
-
-    if (Notification.permission === "granted") {
-      return true;
-    }
-
+    if (!("Notification" in window)) return false;
+    if (Notification.permission === "granted") return true;
     if (Notification.permission !== "denied") {
-      const permission = await Notification.requestPermission();
-      return permission === "granted";
+      return (await Notification.requestPermission()) === "granted";
     }
-
     return false;
   }
 
-  /**
-   * Subscribe to push notifications
-   */
-  async subscribe(vapidKey: string): Promise<PushSubscription | null> {
-    if (!this.registration) {
-      await this.init();
-    }
-
-    if (!this.registration) return null;
-
-    try {
-      const subscription = await this.registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: this.urlBase64ToUint8Array(vapidKey),
-      });
-
-      // Send subscription to server
-      await fetch("/api/notifications/subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(subscription),
-      });
-
-      return subscription;
-    } catch (error) {
-      console.error("Push subscription failed:", error);
-      return null;
-    }
-  }
-
-  /**
-   * Unsubscribe from push notifications
-   */
-  async unsubscribe(): Promise<boolean> {
+  /** Turns the Settings switch on and asks the browser to replay unread items when it syncs. */
+  async enable(): Promise<boolean> {
+    if (!this.registration) await this.init();
     if (!this.registration) return false;
-
-    try {
-      const subscription = await this.registration.pushManager.getSubscription();
-      if (subscription) {
-        await subscription.unsubscribe();
-
-        // Notify server
-        await fetch("/api/notifications/unsubscribe", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(subscription),
-        });
-
-        return true;
-      }
-    } catch (error) {
-      console.error("Unsubscribe failed:", error);
-    }
-
-    return false;
+    const res = await fetch("/api/notifications/subscribe", { method: "POST" });
+    if (!res.ok) return false;
+    // Background Sync is not in every browser; without it the switch is stored but nothing is replayed.
+    await this.registration.sync?.register(SYNC_TAG).catch(() => undefined);
+    return true;
   }
 
-  /**
-   * Send local notification (no server push needed)
-   */
-  async sendNotification(options: Readonly<PushNotificationOptions>): Promise<void> {
-    if (!this.registration) {
-      await this.init();
-    }
+  async disable(): Promise<boolean> {
+    const res = await fetch("/api/notifications/unsubscribe", { method: "POST" });
+    return res.ok;
+  }
 
+  /** A notification from this page, no server involved. */
+  async sendNotification(options: Readonly<PushNotificationOptions>): Promise<void> {
+    if (!this.registration) await this.init();
     if (Notification.permission === "granted" && this.registration) {
       await this.registration.showNotification(options.title, {
         body: options.body,
@@ -130,36 +75,6 @@ class PushNotificationService {
         data: options.data,
       });
     }
-  }
-
-  /**
-   * Get current subscription status
-   */
-  async getSubscriptionStatus(): Promise<{
-    readonly isSubscribed: boolean;
-    readonly permission: NotificationPermission;
-  }> {
-    const permission = Notification.permission || "default";
-    const isSubscribed = !!(await this.registration?.pushManager.getSubscription());
-
-    return { isSubscribed, permission };
-  }
-
-  /**
-   * Convert VAPID key from base64 to Uint8Array
-   */
-  private urlBase64ToUint8Array(base64String: string): Uint8Array {
-    const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
-    const base64 = (base64String + padding).replace(/\-/g, "+").replace(/_/g, "/");
-
-    const rawData = window.atob(base64);
-    const outputArray = new Uint8Array(rawData.length);
-
-    for (let i = 0; i < rawData.length; ++i) {
-      outputArray[i] = rawData.charCodeAt(i);
-    }
-
-    return outputArray;
   }
 }
 

@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { eachDay, toDate, toKey, todayIn, weekday } from '../leave/leave-dates';
-import { monthlyPay, payDays, payrollTotals } from './payroll.logic';
+import { monthSalary, monthlyPay, payDays, payrollTotals } from './payroll.logic';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Injectable()
@@ -124,6 +124,8 @@ export class PayrollService {
         },
         select: {
           id: true, salary: true, startDate: true, endDate: true,
+          // The month is paid at the rates in force on its days, from the salary history.
+          salaryRevisions: { select: { annualSalary: true, effectiveFrom: true } },
           leaveRequests: {
             where: { status: 'APPROVED', leaveType: 'UNPAID', startDate: { lte: inMonth.lte }, endDate: { gte: inMonth.gte } },
             select: { startDate: true, endDate: true, halfDay: true },
@@ -136,10 +138,11 @@ export class PayrollService {
 
     const closed = new Set(holidays.map((h) => toKey(h.date)));
     const workingDays = [...eachDay(first, last)].filter((d) => org.workDays.includes(weekday(d)) && !closed.has(d));
-    const pay = employees.map((e) => ({
-      employeeId: e.id,
-      ...monthlyPay(Number(e.salary), payDays(workingDays, e, e.leaveRequests)),
-    }));
+    const pay = employees.map((e) => {
+      const revisions = e.salaryRevisions.map((r) => ({ annualSalary: Number(r.annualSalary), effectiveFrom: toKey(r.effectiveFrom) }));
+      const { annualSalary } = monthSalary(revisions, { first, last }, e, Number(e.salary));
+      return { employeeId: e.id, ...monthlyPay(annualSalary, payDays(workingDays, e, e.leaveRequests)) };
+    });
 
     return this.prisma.payrollRun.create({
       data: {

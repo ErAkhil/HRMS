@@ -86,7 +86,7 @@ export function AddEmployeeModal({ departments, formData, formError, invite, onI
               <input type="date" value={formData.startDate} onChange={(e) => onFieldChange("startDate", e.target.value)} className={inputClass} min="1950-01-01" />
             </div>
             <div>
-              <label className={labelClass}>Salary (Annual) <span className="text-rose-500">*</span></label>
+              <label className={labelClass}>Annual salary <span className="text-rose-500">*</span></label>
               <input type="number" placeholder="e.g. 80000" value={formData.salary} onChange={(e) => onFieldChange("salary", e.target.value)} className={inputClass} />
             </div>
             <div>

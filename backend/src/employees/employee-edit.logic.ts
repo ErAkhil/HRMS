@@ -43,7 +43,8 @@ export function managerAssignRefusal(people: { id: string; role: UserRole }[], c
 
 const money = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** The audit text for a salary change, or null when it stayed the same. */
-export function salaryChangeDetails(before: number, after: number): string | null {
-  return cents(before) === cents(after) ? null : `Annual salary ${money(before)} → ${money(after)}`;
+/** The audit text for a salary change, or null when it stayed the same. `from` is the day it takes effect, when not today. */
+export function salaryChangeDetails(before: number, after: number, from?: string): string | null {
+  if (cents(before) === cents(after)) return null;
+  return `Annual salary ${money(before)} → ${money(after)}${from ? ` from ${from}` : ''}`;
 }

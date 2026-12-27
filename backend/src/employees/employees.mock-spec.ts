@@ -57,6 +57,12 @@ export function setup(leaveBalances: object = {}) {
     && (where.isActive === undefined || p.isActive === where.isActive)
     && (where.email === undefined || where.email.in.includes(p.email));
   let created = 0;
+  const revisions: { annualSalary: number; effectiveFrom: string }[] = [];
+  type Revision = { annualSalary: number; effectiveFrom: Date };
+  const save = (r: Revision) => {
+    const effectiveFrom = r.effectiveFrom.toISOString().slice(0, 10);
+    revisions.splice(0, revisions.length, ...revisions.filter((x) => x.effectiveFrom !== effectiveFrom), { annualSalary: r.annualSalary, effectiveFrom });
+  };
   const employee = {
     findFirst: jest.fn(({ where }: { where: Where }): Promise<unknown> => Promise.resolve(rows().find((p) => matches(p, where)) ?? null)),
     findMany: jest.fn(({ where }: { where?: Where } = {}): Promise<unknown> => Promise.resolve(rows().filter((p) => matches(p, where)))),
@@ -81,6 +87,13 @@ export function setup(leaveBalances: object = {}) {
     },
     leaveRequest: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     claim: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    payrollRun: { findFirst: jest.fn().mockResolvedValue(null) },
+    // Salary history: none by default, so the current salary applies; upsert adds to `revisions`.
+    salaryRevision: {
+      findMany: jest.fn(() => Promise.resolve(revisions.map((r) => ({ annualSalary: r.annualSalary, effectiveFrom: new Date(`${r.effectiveFrom}T00:00:00.000Z`) })))),
+      upsert: jest.fn(({ create }: { create: Revision }) => Promise.resolve(save(create))),
+      create: jest.fn(({ data }: { data: Revision }) => Promise.resolve(save(data))),
+    },
     organization: {
       findUnique: jest.fn().mockResolvedValue({ id: 'o2' }),
       findUniqueOrThrow: jest.fn().mockResolvedValue({ timezone: 'Asia/Kolkata' }),
@@ -107,6 +120,7 @@ export function setup(leaveBalances: object = {}) {
         Promise.resolve(where.id === 'd1' && where.orgId === 'o1' ? { id: 'd1' } : null)),
     },
     organization: tx.organization,
+    salaryRevision: { findMany: tx.salaryRevision.findMany },
     passwordResetToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     invitation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     $transaction: jest.fn((work: ((client: typeof tx) => Promise<unknown>) | Promise<unknown>[]) => (Array.isArray(work) ? Promise.all(work) : work(tx))),
@@ -124,7 +138,7 @@ export function setup(leaveBalances: object = {}) {
     );
   const update = (departmentId?: string) =>
     accounts.update('e1', { firstName: 'A', lastName: 'B', title: 'T', salary: 1, departmentId }, as('HR_ADMIN'));
-  return { create, update, prisma, tx, service, accounts, managers, imports, as, audit, sessions, seats, table };
+  return { create, update, prisma, tx, service, accounts, managers, imports, as, audit, sessions, seats, table, revisions };
 }
 
 export type Setup = ReturnType<typeof setup>;

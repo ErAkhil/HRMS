@@ -163,7 +163,7 @@ async function seedMonja(hash: string) {
       data: { email: normalizedEmail, passwordHash: hash, role: role, orgId: org.id },
     });
     const emp = await db.employee.create({
-      data: { userId: user.id, orgId: org.id, employeeCode: `EMP-${String(i + 1).padStart(4, "0")}`, firstName, lastName, email: normalizedEmail, title, departmentId: deptMap.get(deptName)!, salary, avatarUrl: avatar, startDate: new Date(startDate), employmentType: "Full-time" },
+      data: { userId: user.id, orgId: org.id, employeeCode: `EMP-${String(i + 1).padStart(4, "0")}`, firstName, lastName, email: normalizedEmail, title, departmentId: deptMap.get(deptName)!, salary, avatarUrl: avatar, startDate: new Date(startDate), employmentType: "Full-time", salaryRevisions: { create: { orgId: org.id, annualSalary: salary, effectiveFrom: new Date(startDate) } } },
     });
     pairs.push({ userId: user.id, empId: emp.id, deptName, isHead });
   }
@@ -330,11 +330,11 @@ async function seedMonja(hash: string) {
 
   const adminUserId = getUid("admin@Monja.com");
   const [chGen, chEng, chProd, chSales, chRnd] = await Promise.all([
-    db.channel.create({ data: { orgId: org.id, name: "general",     isPrivate: false, createdBy: adminUserId } }),
-    db.channel.create({ data: { orgId: org.id, name: "engineering", isPrivate: false, createdBy: adminUserId } }),
-    db.channel.create({ data: { orgId: org.id, name: "product",     isPrivate: false, createdBy: adminUserId } }),
-    db.channel.create({ data: { orgId: org.id, name: "sales",       isPrivate: false, createdBy: adminUserId } }),
-    db.channel.create({ data: { orgId: org.id, name: "random",      isPrivate: false, createdBy: adminUserId } }),
+    db.channel.create({ data: { orgId: org.id, name: "general",     publicName: "general", isPrivate: false, createdBy: adminUserId } }),
+    db.channel.create({ data: { orgId: org.id, name: "engineering", publicName: "engineering", isPrivate: false, createdBy: adminUserId } }),
+    db.channel.create({ data: { orgId: org.id, name: "product",     publicName: "product", isPrivate: false, createdBy: adminUserId } }),
+    db.channel.create({ data: { orgId: org.id, name: "sales",       publicName: "sales", isPrivate: false, createdBy: adminUserId } }),
+    db.channel.create({ data: { orgId: org.id, name: "random",      publicName: "random", isPrivate: false, createdBy: adminUserId } }),
   ]);
   await db.message.createMany({ data: [
     { channelId: chGen.id,  senderId: getUid("admin@Monja.com"),           content: "Good morning everyone! Hope you had a great weekend.",                    createdAt: new Date("2026-05-04T09:00:00") },
@@ -406,7 +406,7 @@ async function seedMeridian(hash: string) {
     const e = MER_EMPS[i];
     const email = e.email.toLowerCase();
     const user = await db.user.create({ data: { email, passwordHash: hash, role: e.role as OrgUserRole, orgId: org.id } });
-    const emp  = await db.employee.create({ data: { userId: user.id, orgId: org.id, employeeCode: `EMP-${String(i + 1).padStart(4, "0")}`, firstName: e.first, lastName: e.last, email, title: e.title, departmentId: deptMap.get(e.dept)!, salary: e.salary, avatarUrl: e.avatar, startDate: new Date(e.start), employmentType: "Full-time" } });
+    const emp  = await db.employee.create({ data: { userId: user.id, orgId: org.id, employeeCode: `EMP-${String(i + 1).padStart(4, "0")}`, firstName: e.first, lastName: e.last, email, title: e.title, departmentId: deptMap.get(e.dept)!, salary: e.salary, avatarUrl: e.avatar, startDate: new Date(e.start), employmentType: "Full-time", salaryRevisions: { create: { orgId: org.id, annualSalary: e.salary, effectiveFrom: new Date(e.start) } } } });
     pairs.set(e.email, { empId: emp.id, userId: user.id });
     if (e.isHead) await db.department.update({ where: { name_orgId: { name: e.dept, orgId: org.id } }, data: { headId: emp.id } });
   }
@@ -502,9 +502,9 @@ async function seedMeridian(hash: string) {
   const mUids = new Map(MER_EMPS.map((e) => [e.email, g(e.email).userId]));
   const merAdminUserId = g("admin@meridian.com").userId;
   const [mGen, mClin, mAdmin] = await Promise.all([
-    db.channel.create({ data: { orgId: org.id, name: "general",    isPrivate: false, createdBy: merAdminUserId } }),
-    db.channel.create({ data: { orgId: org.id, name: "clinical",   isPrivate: false, createdBy: merAdminUserId } }),
-    db.channel.create({ data: { orgId: org.id, name: "it-helpdesk",isPrivate: false, createdBy: merAdminUserId } }),
+    db.channel.create({ data: { orgId: org.id, name: "general",    publicName: "general", isPrivate: false, createdBy: merAdminUserId } }),
+    db.channel.create({ data: { orgId: org.id, name: "clinical",   publicName: "clinical", isPrivate: false, createdBy: merAdminUserId } }),
+    db.channel.create({ data: { orgId: org.id, name: "it-helpdesk",publicName: "it-helpdesk", isPrivate: false, createdBy: merAdminUserId } }),
   ]);
   await db.message.createMany({ data: [
     { channelId: mGen.id,  senderId: mUids.get("admin@meridian.com")!,    content: "Good morning team! Busy week ahead â€” let's stay coordinated.",        createdAt: new Date("2026-05-04T08:30:00") },
@@ -564,7 +564,7 @@ async function seedApex(hash: string) {
     const e = APX_EMPS[i];
     const email = e.email.toLowerCase();
     const user = await db.user.create({ data: { email, passwordHash: hash, role: e.role as OrgUserRole, orgId: org.id } });
-    const emp  = await db.employee.create({ data: { userId: user.id, orgId: org.id, employeeCode: `EMP-${String(i + 1).padStart(4, "0")}`, firstName: e.first, lastName: e.last, email, title: e.title, departmentId: deptMap.get(e.dept)!, salary: e.salary, avatarUrl: e.avatar, startDate: new Date(e.start), employmentType: "Full-time" } });
+    const emp  = await db.employee.create({ data: { userId: user.id, orgId: org.id, employeeCode: `EMP-${String(i + 1).padStart(4, "0")}`, firstName: e.first, lastName: e.last, email, title: e.title, departmentId: deptMap.get(e.dept)!, salary: e.salary, avatarUrl: e.avatar, startDate: new Date(e.start), employmentType: "Full-time", salaryRevisions: { create: { orgId: org.id, annualSalary: e.salary, effectiveFrom: new Date(e.start) } } } });
     pairs.set(e.email, { empId: emp.id, userId: user.id });
     if (e.isHead) await db.department.update({ where: { name_orgId: { name: e.dept, orgId: org.id } }, data: { headId: emp.id } });
   }
@@ -659,9 +659,9 @@ async function seedApex(hash: string) {
   const aUids = new Map(APX_EMPS.map((e) => [e.email, g(e.email).userId]));
   const apxAdminUserId = g("admin@apex.com").userId;
   const [aGen, aTrade, aComp] = await Promise.all([
-    db.channel.create({ data: { orgId: org.id, name: "general",    isPrivate: false, createdBy: apxAdminUserId } }),
-    db.channel.create({ data: { orgId: org.id, name: "trading",    isPrivate: false, createdBy: apxAdminUserId } }),
-    db.channel.create({ data: { orgId: org.id, name: "compliance", isPrivate: false, createdBy: apxAdminUserId } }),
+    db.channel.create({ data: { orgId: org.id, name: "general",    publicName: "general", isPrivate: false, createdBy: apxAdminUserId } }),
+    db.channel.create({ data: { orgId: org.id, name: "trading",    publicName: "trading", isPrivate: false, createdBy: apxAdminUserId } }),
+    db.channel.create({ data: { orgId: org.id, name: "compliance", publicName: "compliance", isPrivate: false, createdBy: apxAdminUserId } }),
   ]);
   await db.message.createMany({ data: [
     { channelId: aGen.id,   senderId: aUids.get("admin@apex.com")!,     content: "Q2 all-hands is Thursday at 5 PM. Attendance mandatory.",                  createdAt: new Date("2026-05-04T09:00:00") },

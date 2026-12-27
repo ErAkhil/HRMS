@@ -57,4 +57,8 @@ describe('salaryChangeDetails', () => {
     expect(salaryChangeDetails(50_000, 60_000)).toBe('Annual salary 50,000.00 → 60,000.00');
     expect(salaryChangeDetails(50_000, 50_000)).toBeNull();
   });
+
+  it('names the day a change dated ahead or back takes effect', () => {
+    expect(salaryChangeDetails(50_000, 60_000, '2027-01-01')).toBe('Annual salary 50,000.00 → 60,000.00 from 2027-01-01');
+  });
 });

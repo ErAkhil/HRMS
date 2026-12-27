@@ -5,7 +5,10 @@ import { PayrollService } from './payroll.service';
 
 const hr = { sub: 'u', orgId: 'o1', employeeId: 'hr', role: 'HR_ADMIN' } as JwtPayload;
 
-type Staff = { id: string; orgId: string; salary: number; startDate: Date; endDate: Date | null; isActive: boolean };
+type Staff = {
+  id: string; orgId: string; salary: number; startDate: Date; endDate: Date | null; isActive: boolean;
+  salaryRevisions?: { annualSalary: number; effectiveFrom: Date }[];
+};
 type EmployeeWhere = { orgId: string; startDate: { lte: Date }; OR: ({ isActive: true; endDate: null } | { endDate: { gte: Date } })[] };
 
 const d = (key: string) => new Date(`${key}T00:00:00.000Z`);
@@ -15,7 +18,7 @@ function setup(staff: Staff[], existingRun: { id: string } | null = null) {
     staff
       .filter((e) => e.orgId === where.orgId && e.startDate <= where.startDate.lte)
       .filter((e) => (e.isActive && !e.endDate) || (!!e.endDate && e.endDate >= (where.OR[1] as { endDate: { gte: Date } }).endDate.gte))
-      .map((e) => ({ ...e, leaveRequests: [] })),
+      .map((e) => ({ ...e, salaryRevisions: e.salaryRevisions ?? [], leaveRequests: [] })),
   ));
   const create = jest.fn((args: { data: object }) => Promise.resolve(args.data));
   const findRun = jest.fn().mockResolvedValue(existingRun);
@@ -70,6 +73,27 @@ describe('PayrollService.runPayroll', () => {
     const may = setup(staff);
     await may.service.runPayroll(5, 2025, hr);
     expect(may.paidIds()).toEqual(['a', 'gone']);
+  });
+
+  it('pays a past month at the salary of that month, and splits a month around a raise', async () => {
+    const kavya: Staff = {
+      id: 'k', orgId: 'o1', salary: 900_000, startDate: d('2024-01-01'), endDate: null, isActive: true,
+      salaryRevisions: [{ annualSalary: 600_000, effectiveFrom: d('2024-01-01') }, { annualSalary: 900_000, effectiveFrom: d('2025-12-15') }],
+    };
+    const slip = async (month: number) => {
+      const { service, create } = setup([kavya]);
+      await service.runPayroll(month, 2025, hr);
+      return (create.mock.calls[0][0].data as { payslips: { create: { grossPay: number }[] } }).payslips.create[0].grossPay;
+    };
+    expect(await slip(3)).toBe(50_000);
+    // 14 days at 50,000 a month and 17 at 75,000, of 31.
+    expect(await slip(12)).toBe(63_709.68);
+  });
+
+  it('falls back to the current salary for someone with no salary history', async () => {
+    const { service, create } = setup([staff[0]]);
+    await service.runPayroll(3, 2025, hr);
+    expect(create.mock.calls[0][0].data).toMatchObject({ totalGross: 10_000 });
   });
 
   it('refuses a month in which nobody was employed', async () => {

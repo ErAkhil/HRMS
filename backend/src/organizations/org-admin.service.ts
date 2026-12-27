@@ -8,6 +8,7 @@ import { SessionStateService } from '../auth/session-state.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import { generateTempPassword } from '../common/utils/temp-password';
 import { nextEmployeeCode } from '../employees/employee-code';
+import { firstRevision } from '../employees/salary-revisions';
 import { reassignmentAudit, type Reassignment } from '../employees/reassign-reports';
 import { InvitationsService } from '../invitations/invitations.service';
 import { SeatLimitService } from '../plan/seat-limit.service';
@@ -68,11 +69,13 @@ export class OrgAdminService {
       }
 
       const created = await tx.user.create({ data: { email, passwordHash, mustChangePassword: true, role: 'HR_ADMIN', orgId } });
+      const startDate = new Date();
       await tx.employee.create({
         data: {
           userId: created.id, orgId, email, ...splitName(dto.name),
           employeeCode: await nextEmployeeCode(tx, orgId),
-          title: 'HR Administrator', startDate: new Date(), salary: 0,
+          title: 'HR Administrator', startDate, salary: 0,
+          salaryRevisions: firstRevision(orgId, 0, startDate, user.sub),
         },
       });
       return { promotedId: null, neverSignedIn: true, ...replaced };

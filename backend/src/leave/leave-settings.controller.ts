@@ -42,7 +42,7 @@ export class LeaveSettingsController {
 
   @Get('holidays')
   listHolidays(@CurrentUser() user: JwtPayload, @Query('year', new DefaultValuePipe(0), ParseIntPipe) year: number) {
-    return this.holidays.list(user.orgId, year >= 2000 && year <= 2100 ? year : new Date().getUTCFullYear());
+    return this.holidays.list(user.orgId, year >= 2000 && year <= 2100 ? year : null);
   }
 
   @Post('holidays')

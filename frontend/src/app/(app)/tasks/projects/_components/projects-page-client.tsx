@@ -145,11 +145,11 @@ export function ProjectsPageClient({ projects }: Readonly<Props>) {
             <form onSubmit={handleCreate} className="space-y-4">
               <div>
                 <label className="label-field mb-1.5">Project Name <span className="text-rose-dark">*</span></label>
-                <input name="name" type="text" required placeholder="Enter project name" className="input-field w-full" />
+                <input name="name" type="text" required maxLength={200} placeholder="Enter project name" className="input-field w-full" />
               </div>
               <div>
                 <label className="label-field mb-1.5">Description</label>
-                <textarea name="description" placeholder="Brief project description" rows={3} className="input-field w-full resize-none" />
+                <textarea name="description" maxLength={5000} placeholder="Brief project description" rows={3} className="input-field w-full resize-none" />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>

@@ -3,6 +3,7 @@ import type { Plan, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { refuseOwnerEmail } from '../auth/owner-account';
 import { nextEmployeeCode } from '../employees/employee-code';
+import { firstRevision } from '../employees/salary-revisions';
 
 export const DEFAULT_TIMEZONE = 'Asia/Kolkata';
 export const DEFAULT_WORK_DAYS = [1, 2, 3, 4, 5];
@@ -73,6 +74,7 @@ export class CompanyProvisioner {
         data: { email, passwordHash: input.admin.passwordHash, mustChangePassword: input.admin.mustChangePassword, role: 'HR_ADMIN', orgId: org.id },
       });
       const department = await tx.department.create({ data: { name: 'General', orgId: org.id } });
+      const startDate = new Date();
       const employee = await tx.employee.create({
         data: {
           userId: user.id,
@@ -84,11 +86,12 @@ export class CompanyProvisioner {
           email,
           title: input.admin.title,
           salary: 0,
-          startDate: new Date(),
+          startDate,
+          salaryRevisions: firstRevision(org.id, 0, startDate),
         },
       });
       await tx.channel.create({
-        data: { orgId: org.id, name: 'general', isPrivate: false, createdBy: user.id, participants: { create: { userId: user.id } } },
+        data: { orgId: org.id, name: 'general', publicName: 'general', isPrivate: false, createdBy: user.id, participants: { create: { userId: user.id } } },
       });
       return { org, user, employee };
     });

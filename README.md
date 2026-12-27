@@ -105,10 +105,11 @@ npm ci
 | `signup_requests` | Company sign-up fails |
 | `invitations` | Inviting people by email fails |
 | `talent_introductions` | The careers form and Talent introductions fail |
+| `salary_revisions` | Salary changes and payroll fail. After adding it, give each employee a first row: their current salary from their start date |
 
 Then put the same `INTERNAL_API_KEY` in `backend/.env` and `frontend/.env` (generate one with `openssl rand -base64 32`). Without it, sign-in limits count every visitor as one. See [Sign-in limits](#sign-in-limits).
 
-A hosted database such as Supabase needs the same `prisma db push`. Only run it there with the owner's approval.
+A hosted database such as Supabase needs the same `prisma db push` and the same data backfill. The owner keeps the local database and Supabase in step: apply every schema change to both, with a backup of each first.
 
 ## Running on several servers
 
@@ -129,7 +130,7 @@ One API server needs nothing new. To run several side by side, give them all the
 **Without Redis**, or while it is down, everything still works on one server. With several servers and no Redis:
 
 - Rate limits count on each server separately, so they are looser.
-- A sign-out or deactivation takes up to 30 seconds to stop requests on the other servers, and up to a minute to close their open live connections. A plan change takes up to a minute.
+- A deactivation takes up to 30 seconds to stop requests on the other servers, and up to a minute to close their open live connections. A sign-out is seen by the other servers within 3 seconds. A plan change takes up to a minute.
 - Chat and calls only reach people connected to the same server.
 
 `GET /api/v1/health` answers 503 when the database is unreachable, so a load balancer stops sending people there. When Redis is down it still answers, with `"status": "degraded"`. If Redis hangs instead of stopping, commands give up after half a second and limits are counted on each server for five seconds before trying again.
@@ -154,7 +155,6 @@ One API server needs nothing new. To run several side by side, give them all the
 | `DATABASE_URL` | The database as seen from a container. Never `localhost` or `127.0.0.1`. For PostgreSQL on the same server, use `host.docker.internal` and let it accept connections from the Docker network |
 | `DIRECT_URL` | Only if schema changes need another address (Supabase's direct port 5432). Default `DATABASE_URL` |
 | `API_REPLICAS` | Number of API containers. Default 2 |
-| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Optional push key. Built into the web image |
 
 Fill in `backend/.env` and `frontend/.env` for the secrets (JWT, `INTERNAL_API_KEY`, `AUTH_SECRET`, SMTP, AI keys). Compose replaces their database, Redis and localhost addresses, so leave those as they are. `DOMAIN` and the push key are built into the web image: run `docker compose build web` after changing either.
 
@@ -244,13 +244,13 @@ Deleting a company removes everything it owns, with no way back. Every super adm
 
 **Exits** can be cancelled by HR from the exit details (Cancel exit); a manager can start an exit for a report but not withdraw it; to move a date, cancel and start again. Two HR admins starting the same exit at once get one exit. Starting an exit lists the company assets the person still holds. The job that closes exits whose last day has passed runs every hour, so each company's own midnight counts.
 
-**Signing out** ends that sign-in on the API too: its refresh token stops working (other devices stay signed in), recorded in the `sessions` table. An access token already issued still works for up to 15 minutes. Changing or resetting a password closes every open reset link and invitation.
+**Signing out** ends that sign-in on the API too: its refresh token stops working (other devices stay signed in), recorded in the `sessions` table. Its access token stops working at once on every server, and its open live connections (chat, calls) are dropped; with Redis down, other servers notice within 3 seconds. Changing or resetting a password closes every open reset link and invitation.
 
 **Show me in the directory**, when switched off, hides the person from the employee list, the org chart, search and their profile page for colleagues; HR, super admins and their own manager still see them. Search results can take 30 seconds to catch up.
 
 **Notification settings** work: switching off leave, overdue tasks or performance reviews removes them from the bell, and leave off also stops leave emails to that person (the company HR inbox still gets new requests). Browser notifications show unread bell items when the browser syncs; nothing is sent while it is closed.
 
-**Private channels** are visible only to their creator and members. Any member can add a colleague. Reading a public channel doesn't make someone a member: they join it, or become one by posting, and can leave any channel except a private one they created. People can delete their own messages. Direct messages to someone who has left are refused; the old chat stays readable.
+**Private channels** are visible only to their creator and members. Only public channel names must be unique, so creating a channel never reveals that a private one has the same name. Any member can add a colleague. Reading a public channel doesn't make someone a member: they join it, or become one by posting, and can leave any channel except a private one they created. People can delete their own messages. Direct messages to someone who has left are refused; the old chat stays readable.
 
 **Meetings** take only http(s) links. Nobody invited can be booked into two meetings at the same time (the organiser counts only if they invited themselves), and a meeting can't start in the past or have a blank title.
 
@@ -258,7 +258,7 @@ Deleting a company removes everything it owns, with no way back. Every super adm
 
 **Candidates**: a job takes each email once (case ignored), so a double click or two recruiters at once add one row. The same person may apply to other jobs. A closed job takes no new candidates.
 
-**Calls** ring on every page and in every open tab; answering or declining in one stops the others. An unanswered call stops after 45 seconds. If one side loses the connection for more than about 6 seconds, the call ends for both.
+**Calls** ring on every page and in every open tab; answering or declining in one stops the others. An unanswered call stops after 45 seconds. If one side loses the connection for more than about 6 seconds, the call ends for both. Every 2 minutes a job closes calls nobody ended: one still ringing after 2 minutes becomes missed, an answered one with nobody connected for 3 minutes ends, and any call ends at 12 hours.
 
 ### Plans
 
@@ -331,7 +331,7 @@ There are no open roles, so `/careers/introduce` lets anyone introduce themselve
 ## How attendance works
 
 - The day-end job never marks someone absent before the company existed or outside their employment.
-- Status changed by hand: past days within the person's employment only, marked "Set manually" and audited. Adding a holiday removes that day's automatic absences, not ones set by hand.
+- Status changed by hand: past days within the person's employment only, marked "Set manually" and audited. Adding a holiday removes that day's automatic absences, not ones set by hand or with a note.
 - Check-in and status events reach only the person, their manager and HR.
 - The payroll export counts present and half days on working days only; work on weekends and holidays is in its own column.
 
@@ -342,7 +342,7 @@ There are no open roles, so `/careers/introduce` lets anyone introduce themselve
 - Each level of an approval chain is decided by its own approver. A level that names a person is decided only by them or their active stand-in; HR steps in only if that person left or lost their approver role. Nobody decides two levels of one request while someone else could. A stand-in who is demoted or deactivated stops approving.
 - A chain is the company default only when HR ticks Default; otherwise people without a chain go to their manager, then HR.
 - HR admins and super admins can't approve their own leave unless nobody else could.
-- Removing, moving or making optional a holiday that would push someone's balance below zero is refused. Removing a past holiday doesn't mark anyone absent for it afterwards.
+- Removing, moving or making optional a holiday that would push someone's balance below zero is refused. Removing, moving or making optional a past holiday settles that day again at once, as the nightly job would: people who didn't clock in and weren't on leave are marked absent, and the reply says how many.
 
 - Someone marked absent can still clock in. Their status becomes present or late.
 - A work schedule that ends before it starts is an overnight shift, up to 16 hours. All of it counts on the day it starts.
@@ -377,7 +377,10 @@ Example: 180,000 a year gives 15,000 gross and 12,300 net for a full month.
 **Limits to know about:**
 
 - Tax and PF are flat rates, not real tax rules.
-- Every run uses today's annual salary, also for a missed earlier month, and a raise counts for the whole month. Salary history comes with the statutory payroll work.
+- Each month is paid at the annual salaries in force on its days, from the salary history (`salary_revisions`). A salary change can be dated (`salaryEffectiveFrom`): by default today in the company's time zone, never before the start date, at most a year ahead, and never in or before the latest month payroll has run, because those payslips can't be redone (the reply names the first day allowed). The same day twice replaces that entry.
+- A change in the middle of a month splits it by calendar days: the sum of (annual / 12) × days at that rate / days in the month. The joining or leaving share of working days and unpaid leave then apply as before.
+- A future-dated change becomes the current salary on its day (hourly job `salary-revisions-due`). Someone with no history is paid their current salary.
+- HR and the person see the history on the profile (`GET /employees/:id/salary-history`).
 - Absences are not deducted. The monthly attendance export lists them.
 - Unpaid leave approved after a run isn't picked up, and a run can't be redone.
 - Runs processed before December 2026 treated the annual salary as monthly pay, so their amounts are far too high.
@@ -443,7 +446,6 @@ bash scripts/backup-db.sh [--verify] [postgres-url]
 - Departments, the org chart and the meeting participant picker still load the whole list. That is fine at about 50 people per company.
 - The pending count on the leave approvals list includes requests the viewer can see but not decide, such as ones waiting on another approver.
 - Managers can offboard their direct reports through the API, but the menu shows the Offboarding page only to HR and super admins.
-- Channel names are unique per company. A taken name gets the same "not available" answer whether the channel is public or private, but it still shows the name is in use.
 - If a company has only one HR or super admin and they have no manager, nobody can score their review.
 - A call covers the whole page, so moving to another page during one needs the keyboard or the browser's back button.
 - Roster shifts saved before 23 December 2026 on a server set to Indian time are stored one day early.

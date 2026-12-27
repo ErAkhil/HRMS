@@ -65,11 +65,11 @@ export function TaskFormModal({ heading, submitLabel, task, canReassign, assigne
         <form onSubmit={(e) => { e.preventDefault(); onSubmit(values); }} className="space-y-4">
           <div>
             <label htmlFor="task-title" className="label-field mb-1">Task Title <span className="text-rose-500">*</span></label>
-            <input id="task-title" type="text" required value={values.title} onChange={(e) => set("title", e.target.value)} className="input-field" />
+            <input id="task-title" type="text" required maxLength={200} value={values.title} onChange={(e) => set("title", e.target.value)} className="input-field" />
           </div>
           <div>
             <label htmlFor="task-description" className="label-field mb-1">Description</label>
-            <textarea id="task-description" rows={3} value={values.description} onChange={(e) => set("description", e.target.value)} className="input-field resize-none" />
+            <textarea id="task-description" rows={3} maxLength={5000} value={values.description} onChange={(e) => set("description", e.target.value)} className="input-field resize-none" />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>

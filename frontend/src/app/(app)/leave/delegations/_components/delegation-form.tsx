@@ -5,17 +5,12 @@ import { createDelegation, type ApproverPerson } from "@/lib/actions/approval-ro
 import { runAction } from "@/lib/run-action";
 import { FIELD, LABEL } from "@/app/(app)/attendance/schedules/_components/field";
 
-type Props = { people: ApproverPerson[]; me: string; isAdmin: boolean; onDone: (message: string) => void };
+type Props = { people: ApproverPerson[]; me: string; isAdmin: boolean; /** YYYY-MM-DD in the company's time zone. */ today: string; onDone: (message: string) => void };
 
-const todayKey = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
-
-export function DelegationForm({ people, me, isAdmin, onDone }: Readonly<Props>) {
+export function DelegationForm({ people, me, isAdmin, today, onDone }: Readonly<Props>) {
   const [fromUserId, setFromUserId] = useState(me);
   const [toUserId, setToUserId] = useState("");
-  const [startDate, setStartDate] = useState(todayKey());
+  const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
@@ -69,7 +64,7 @@ export function DelegationForm({ people, me, isAdmin, onDone }: Readonly<Props>)
         </label>
         <label className={LABEL}>
           From
-          <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={FIELD} />
+          <input type="date" value={startDate} min={today} onChange={(e) => setStartDate(e.target.value)} className={FIELD} />
         </label>
         <label className={LABEL}>
           To

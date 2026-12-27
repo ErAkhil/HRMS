@@ -10,7 +10,7 @@ import { Toast } from "@/components/ui/toast";
 import { runAction } from "@/lib/run-action";
 import { DelegationForm } from "./delegation-form";
 
-type Props = { delegations: Delegation[]; people: ApproverPerson[]; me: string; isAdmin: boolean };
+type Props = { delegations: Delegation[]; people: ApproverPerson[]; me: string; isAdmin: boolean; today: string };
 
 const STATE_BADGE: Record<Delegation["state"], { cls: string; label: string }> = {
   active: { cls: "badge-success", label: "Active" },
@@ -19,7 +19,7 @@ const STATE_BADGE: Record<Delegation["state"], { cls: string; label: string }> =
   cancelled: { cls: "badge-gray", label: "Cancelled" },
 };
 
-export function DelegationsClient({ delegations, people, me, isAdmin }: Readonly<Props>) {
+export function DelegationsClient({ delegations, people, me, isAdmin, today }: Readonly<Props>) {
   const router = useRouter();
   const { toast, setToast } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
@@ -53,7 +53,7 @@ export function DelegationsClient({ delegations, people, me, isAdmin }: Readonly
         </div>
       </div>
 
-      <DelegationForm people={people} me={me} isAdmin={isAdmin} onDone={done} />
+      <DelegationForm people={people} me={me} isAdmin={isAdmin} today={today} onDone={done} />
 
       <section className="card-p overflow-x-auto" aria-labelledby="handovers-title">
         <h2 id="handovers-title" className="section-title mb-3">{isAdmin ? "All handovers" : "Your handovers"}</h2>

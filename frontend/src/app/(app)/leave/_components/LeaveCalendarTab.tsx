@@ -37,9 +37,11 @@ interface Props {
   initialEvents: LeaveCalendarEvent[];
   initialMonth: number;
   initialYear: number;
+  /** YYYY-MM-DD in the company's time zone. */
+  today: string;
 }
 
-export function LeaveCalendarTab({ initialEvents, initialMonth, initialYear }: Readonly<Props>) {
+export function LeaveCalendarTab({ initialEvents, initialMonth, initialYear, today }: Readonly<Props>) {
   const [month, setMonth] = useState(initialMonth);
   const [year, setYear] = useState(initialYear);
   const [events, setEvents] = useState<LeaveCalendarEvent[]>(initialEvents);
@@ -47,7 +49,6 @@ export function LeaveCalendarTab({ initialEvents, initialMonth, initialYear }: R
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const calDays = buildCalendarDays(month, year);
-  const today = new Date();
 
   async function navigateMonth(dir: -1 | 1) {
     let newMonth = month + dir;
@@ -118,11 +119,7 @@ export function LeaveCalendarTab({ initialEvents, initialMonth, initialYear }: R
       <div className="grid grid-cols-7 gap-px overflow-hidden rounded-lg border border-gray-3 bg-gray-3 dark:border-dark-3 dark:bg-dark-3">
         {calDays.map((day, idx) => {
           const dayEvents = day ? getEventsForDay(events, day, month, year) : [];
-          const isToday =
-            day !== null &&
-            today.getDate() === day &&
-            today.getMonth() === month &&
-            today.getFullYear() === year;
+          const isToday = day !== null && today === `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
           const week = Math.floor(idx / 7);
           const dow = idx % 7;
 

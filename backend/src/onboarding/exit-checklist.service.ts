@@ -6,14 +6,15 @@ import { manageableEmployees } from '../attendance/attendance-scope';
 import { countExits, EXIT_TASKS, parseExitTasks } from './exit-checklist.logic';
 import { offboardableEmployees } from './offboarding-scope';
 import { computeOnboardingSummary, toggleOnboardingTask } from './onboarding.logic';
+import { companyToday, monthStartOf, nextMonthStartOf } from './company-today';
+import { addDays, toDate, type DayKey } from '../leave/leave-dates';
+import { storedDay } from '../attendance/settle-window.logic';
 
 const VISIBLE_DAYS = 90;
 
 /** Exits shown on the offboarding page: upcoming ones and those of the last 90 days. */
-function recentExits(orgId: string): Prisma.EmployeeWhereInput {
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - VISIBLE_DAYS);
-  return { orgId, exitReason: { not: null }, endDate: { gte: cutoff } };
+function recentExits(orgId: string, today: DayKey): Prisma.EmployeeWhereInput {
+  return { orgId, exitReason: { not: null }, endDate: { gte: toDate(addDays(today, -VISIBLE_DAYS)) } };
 }
 
 @Injectable()
@@ -24,7 +25,8 @@ export class ExitChecklistService {
     const scope = offboardableEmployees(user);
     const remindScope = manageableEmployees(user);
     if (!scope || !remindScope) throw new ForbiddenException();
-    const where = recentExits(user.orgId);
+    const company = await companyToday(this.prisma, user.orgId);
+    const where = recentExits(user.orgId, company.today);
     const [employees, editable, remindable] = await Promise.all([
       this.prisma.employee.findMany({
         where,
@@ -48,8 +50,8 @@ export class ExitChecklistService {
       avatarUrl: emp.avatarUrl,
       role: emp.title,
       department: emp.department?.name ?? '—',
-      lastDay: emp.endDate!.toLocaleDateString('en-US', {
-        month: 'short', day: 'numeric', year: 'numeric',
+      lastDay: toDate(storedDay(emp.endDate!, company.timezone)).toLocaleDateString('en-US', {
+        month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
       }),
       // Why someone leaves is between them, their manager and HR; other managers only see that they are leaving.
       reason: remindableIds.has(emp.id) ? emp.exitReason ?? 'Resignation' : null,
@@ -62,16 +64,16 @@ export class ExitChecklistService {
   }
 
   async getStats(user: JwtPayload) {
-    const today = new Date();
-    const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-    const nextMonth = new Date(today.getFullYear(), today.getMonth() + 1, 1);
+    const { today } = await companyToday(this.prisma, user.orgId);
+    const monthStart = toDate(monthStartOf(today));
+    const nextMonth = toDate(nextMonthStartOf(today));
 
     const [exitingThisMonth, exits] = await Promise.all([
       this.prisma.employee.count({
         where: { orgId: user.orgId, exitReason: { not: null }, endDate: { gte: monthStart, lt: nextMonth } },
       }),
       this.prisma.employee.findMany({
-        where: recentExits(user.orgId),
+        where: recentExits(user.orgId, today),
         select: { exitChecklist: { select: { tasks: true } } },
       }),
     ]);

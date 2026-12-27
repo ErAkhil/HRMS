@@ -8,6 +8,7 @@ import { requireAuth, hasPlanAccess } from "@/lib/session";
 import { getIdleConfig, getMyIdleDay } from "@/lib/actions/idle";
 import { AttendancePageClient } from "./_components/AttendancePageClient";
 import { orElse } from "@/lib/or-else";
+import { companyToday } from "@/lib/company-today";
 
 async function myIdleToday() {
   const user = await requireAuth();
@@ -19,9 +20,8 @@ async function myIdleToday() {
 export const metadata = { title: "Attendance" };
 
 export default async function AttendancePage() {
-  const now = new Date();
-  const month = now.getMonth() + 1;
-  const year = now.getFullYear();
+  // The month in the company's time zone, not on the web server's clock.
+  const { month, year } = await companyToday();
 
   // Each part loads on its own, so one failed call doesn't take the clock card down with it.
   const [records, myStatus, stats, heatmap, idle] = await Promise.all([

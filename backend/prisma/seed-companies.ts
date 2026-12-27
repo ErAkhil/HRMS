@@ -97,6 +97,7 @@ async function seedCompany(db: PrismaClient, c: Company, hash: string, year: num
         userId: user.id, orgId: org.id, employeeCode: `EMP-${String(n).padStart(4, "0")}`,
         firstName: p[0], lastName: p[1], email, title: p[2], salary: p[3], employmentType: "Full-time",
         departmentId: dept[department], managerId, startDate: new Date(Date.UTC(2024, (n * 2) % 12, 1 + n)),
+        salaryRevisions: { create: { orgId: org.id, annualSalary: p[3], effectiveFrom: new Date(Date.UTC(2024, (n * 2) % 12, 1 + n)) } },
       },
     });
     await db.leaveBalance.createMany({ data: LEAVE.map((l) => ({ employeeId: employee.id, leaveType: l.type, year, total: l.total, used: 0 })) });

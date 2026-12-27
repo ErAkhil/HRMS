@@ -85,7 +85,7 @@ describe('the owner account', () => {
   const owned = () => {
     const s = setup();
     const user = { role: 'SUPER_ADMIN', email: 'admin@monja.com', isActive: true };
-    s.prisma.employee.findFirst.mockResolvedValue({ id: 'e1', salary: 1, user });
+    s.prisma.employee.findFirst.mockResolvedValue({ id: 'e1', salary: 1, startDate: new Date('2026-01-01'), user });
     return s;
   };
 
