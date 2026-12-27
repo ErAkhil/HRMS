@@ -8,7 +8,7 @@ import { isDayKey, toDate, todayIn, toKey, yearOf, type DayKey } from './leave-d
 import type { CreateHolidayDto, UpdateHolidayDto } from './dto/holiday.dto';
 import { LeaveBalanceService } from './leave-balance.service';
 import { LeaveSettingsService } from './leave-settings.service';
-import { clearAutoAbsences, keptNote, resettleFreedDays, settledNote, type DaySettled } from './holiday-attendance';
+import { clearAutoAbsences, clearedNote, keptNote, resettleFreedDays, settledNote, type DaySettled } from './holiday-attendance';
 import { lockLeaveOf } from './leave-attendance.service';
 
 const serialize = (h: { id: string; date: Date; name: string; optional: boolean }) => ({
@@ -41,10 +41,11 @@ export class HolidaysService {
 
   async create(dto: CreateHolidayDto, user: JwtPayload, ip: string) {
     if (!isDayKey(dto.date)) throw new BadRequestException('Invalid date');
-    const { saved: h, kept } = await this.write(user, [dto.date], [], (tx) =>
+    const { saved: h, cleared, kept } = await this.write(user, [dto.date], [], (tx) =>
       tx.holiday.create({ data: { orgId: user.orgId, date: toDate(dto.date), name: dto.name.trim(), optional: dto.optional ?? false } }));
     await this.audit.log(user, { action: 'leave.holiday_added', resource: 'Holiday calendar', details: `${dto.name} on ${dto.date}${h.optional ? ' (optional)' : ''}`, ipAddress: ip });
-    return { ...serialize(h), note: keptNote(kept, h.date) };
+    const notes = [clearedNote(cleared, h.date), keptNote(kept, h.date)].filter(Boolean);
+    return { ...serialize(h), note: notes.length ? notes.join(' ') : null };
   }
 
   async update(id: string, dto: UpdateHolidayDto, user: JwtPayload, ip: string) {
@@ -54,12 +55,12 @@ export class HolidaysService {
     const moved = !!dto.date && dto.date !== toKey(current.date);
     // The old date stops being a holiday (moved, or made optional): it is settled again like any working day.
     const freed = !current.optional && (moved || dto.optional === true) ? [toKey(current.date)] : [];
-    const { saved: h, kept, settled } = await this.write(user, [toKey(current.date), dto.date ?? toKey(current.date)], freed, (tx) => tx.holiday.update({
+    const { saved: h, cleared, kept, settled } = await this.write(user, [toKey(current.date), dto.date ?? toKey(current.date)], freed, (tx) => tx.holiday.update({
       where: { id },
       data: { ...(dto.date && { date: toDate(dto.date) }), ...(dto.name && { name: dto.name.trim() }), ...(dto.optional !== undefined && { optional: dto.optional }) },
     }));
     await this.audit.log(user, { action: 'leave.holiday_updated', resource: 'Holiday calendar', details: `${h.name} on ${toKey(h.date)}`, ipAddress: ip });
-    const notes = [keptNote(kept, h.date), settledNote(settled)].filter(Boolean);
+    const notes = [clearedNote(cleared, h.date), keptNote(kept, h.date), settledNote(settled)].filter(Boolean);
     return { ...serialize(h), note: notes.length ? notes.join(' ') : null };
   }
 
@@ -75,21 +76,21 @@ export class HolidaysService {
    * Saves the holiday, recounts the leave it touches and tidies attendance in one transaction, so a failure leaves
    * nothing half done. A change that makes approved or pending leave use more days than the balance has is refused.
    * Days in `freed` stopped being a holiday and are settled again if the day-end job already passed them.
-   * Returns how many absences on the new holiday were kept (see clearAutoAbsences) and what the re-settlement did.
+   * Returns how many absences on the new holiday were removed and kept (see clearAutoAbsences) and what the re-settlement did.
    */
   private async write<T extends Saved | null>(
     user: JwtPayload, dates: DayKey[], freed: DayKey[], save: (tx: Tx) => Promise<T>,
-  ): Promise<{ saved: T; kept: number; settled: DaySettled[] }> {
+  ): Promise<{ saved: T; cleared: number; kept: number; settled: DaySettled[] }> {
     const ctx = await this.settings.context(user.orgId);
     try {
       return await this.prisma.$transaction(async (tx) => {
         await this.lockPeople(tx, user.orgId, dates);
         const saved = await save(tx);
-        const kept = saved && !saved.optional ? (await clearAutoAbsences(tx, user.orgId, saved.date)).kept : 0;
+        const { cleared, kept } = saved && !saved.optional ? await clearAutoAbsences(tx, user.orgId, saved.date) : { cleared: 0, kept: 0 };
         const settled = await resettleFreedDays(tx, { orgId: user.orgId, timezone: ctx.timezone, workDays: ctx.workDays }, freed);
         const grown = await recountLeave(tx, user.orgId, { OR: dates.map((d) => ({ startDate: { lte: toDate(d) }, endDate: { gte: toDate(d) } })) });
         await this.assertBalances(tx, user.orgId, ctx, grown);
-        return { saved, kept, settled };
+        return { saved, cleared, kept, settled };
       }, { maxWait: 10_000, timeout: 20_000 });
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new ConflictException('There is already a holiday on that date');

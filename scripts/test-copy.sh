@@ -78,7 +78,7 @@ up() {
     docker exec "$CONTAINER" sh -c "pg_dump -U postgres -Fc hrms | pg_restore -U postgres --no-owner -d $DB"
   fi
   # The code may be ahead of the local database.
-  (cd "$ROOT/backend" && DATABASE_URL="$url" DIRECT_URL="$url" npx prisma db push)
+  (cd "$ROOT/backend" && DATABASE_URL="$url" DIRECT_URL="$url" npx prisma db push ${TEST_COPY_PUSH_ARGS:-})
   hash="$(cd "$ROOT/backend" && node -p 'require("bcryptjs").hashSync("password123", 10)')"
   sql "update users set \"passwordHash\" = '$hash', \"mustChangePassword\" = false" >/dev/null
 

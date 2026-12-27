@@ -62,6 +62,10 @@ export async function resettleFreedDays(
   return result;
 }
 
+export const clearedNote = (cleared: number, date: Date) => cleared
+  ? `${cleared} automatic ${cleared === 1 ? 'absence' : 'absences'} on ${toKey(date)} removed.`
+  : null;
+
 export const keptNote = (kept: number, date: Date) => kept
   ? `${kept} absence(s) on ${toKey(date)} were set by hand or carry a note, so they were kept. Remove any the holiday should excuse.`
   : null;

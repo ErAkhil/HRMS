@@ -331,7 +331,7 @@ There are no open roles, so `/careers/introduce` lets anyone introduce themselve
 ## How attendance works
 
 - The day-end job never marks someone absent before the company existed or outside their employment.
-- Status changed by hand: past days within the person's employment only, marked "Set manually" and audited. Adding a holiday removes that day's automatic absences, not ones set by hand or with a note.
+- Status changed by hand: past days within the person's employment only, marked "Set manually" and audited. Adding a holiday removes that day's automatic absences, not ones set by hand or with a note, and the reply says how many it removed and kept.
 - Check-in and status events reach only the person, their manager and HR.
 - The payroll export counts present and half days on working days only; work on weekends and holidays is in its own column.
 

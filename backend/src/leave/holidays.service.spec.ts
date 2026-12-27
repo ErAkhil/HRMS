@@ -64,7 +64,7 @@ describe('holiday changes', () => {
 
   it('clear automatic absences on a new holiday: automatic notes and note-less ones', async () => {
     const { service, deleteMany, createMany } = setup(5);
-    await expect(service.create({ date: '2027-01-01', name: 'New Year' }, hr, 'ip')).resolves.toMatchObject({ note: null });
+    await expect(service.create({ date: '2027-01-01', name: 'New Year' }, hr, 'ip')).resolves.toMatchObject({ note: expect.stringMatching(/^\d+ automatic absences? on 2027-01-01 removed\.$/) as unknown });
     expect(deleteMany).toHaveBeenCalledTimes(1);
     expect(deleteMany).toHaveBeenCalledWith({
       where: expect.objectContaining({
@@ -124,7 +124,7 @@ describe('holiday changes', () => {
     const { service, createMany } = setup(5, { holidayLeft: true });
     const saved = await service.update('h1', { name: 'New Year Day' }, hr, 'ip');
     expect(createMany).not.toHaveBeenCalled();
-    expect(saved.note).toBeNull();
+    expect(saved.note ?? '').not.toContain('marked absent');
   });
 
   it('refuse a removal that would push a leave balance below zero', async () => {
