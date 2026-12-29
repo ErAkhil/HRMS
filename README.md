@@ -74,7 +74,33 @@ CONFIRM_WIPE=hrms DATABASE_URL=<url> npx tsx prisma/seed-companies.ts
 
 Netsmartz LLP and IBM follow the same pattern. Everyone else's email is `first.last@<company domain>`.
 
-The local database and Supabase hold the five-company data. The browser tests expect the older `seed.ts` data, so run them on the test copy restored from a backup (`TEST_COPY_DUMP`, see [CLAUDE.md](CLAUDE.md)).
+**Data for every feature.** `backend/prisma/demo/fill.ts` adds about three months of history (from 1 Oct 2026) on top of the five-company data:
+- **People:** grows each company to about 26 people with new departments, joiners, leavers and an upcoming exit.
+- **Three more companies, one per smaller plan:**
+  - Saffron Leaf Studio, Basic: `devika.rathore@saffronleaf.in`
+  - Vayu Logistics, Pro: `kunal.malik@vayulogistics.in`
+  - Kalpa Health Systems, Pro+ on trial: `aparna.gokhale@kalpahealth.in`
+- **Every feature the plan allows:**
+  - attendance, breaks, idle time and corrections
+  - leave and approvals
+  - timesheets, projects and tasks
+  - payroll for October and November, computed with `payroll.logic.ts`
+  - claims, reviews, goals, courses, jobs and candidates
+  - surveys and kudos
+  - channels, chats, calls and meetings
+  - announcements and tickets
+  - letters, documents and assets
+  - audit, email and activity logs
+
+The fill only adds rows, each with a fixed `demo_` id, so a second run adds nothing. The one exception: it replaces the day-end job's automatic absences ("No clock-in recorded") with real days. It also turns idle tracking on for Pro Max companies. December payroll is left for HR to run. It refuses to run unless `CONFIRM_FILL` names the database:
+
+```bash
+cd backend
+CONFIRM_FILL=hrms DATABASE_URL=<url> npx ts-node --transpile-only prisma/demo/fill.ts   # or name modules: people setup time money growth comms
+DATABASE_URL=<url> npx ts-node --transpile-only prisma/demo/coverage.ts                 # read-only: rows per table per company, flags empty features
+```
+
+The local database and Supabase hold the five-company data plus this fill (run on 29 Dec 2026). The browser tests expect the older `seed.ts` data, so run them on the test copy restored from a backup (`TEST_COPY_DUMP`, see [CLAUDE.md](CLAUDE.md)).
 
 ### AI assistant keys
 
@@ -451,6 +477,8 @@ bash scripts/backup-db.sh [--verify] [postgres-url]
 - Roster shifts saved before 23 December 2026 on a server set to Indian time are stored one day early.
 - The audit page shows and exports the newest 500 events and says so when there are more. Choose shorter dates to get the rest.
 - `npm audit --omit=dev` in `backend/` still lists 4 warnings. They come from Prisma's command-line tools and need Prisma 8, which is not a stable release yet.
+- On Basic, Pro and Pro+ plans the personal dashboard still shows a Channels card ("No channels yet"), though chat is a Pro Max feature.
+- One API server on a busy 16 GB laptop serves about 40–60 requests a second. More servers behind a load balancer with Redis work correctly (sign-out, plan changes, limits, live events and jobs all checked), but extra throughput needs extra machines, not extra processes on the same one.
 
 ## More
 

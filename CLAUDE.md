@@ -265,7 +265,7 @@ HR_ADMIN:  jyotika@infosys.com (Infosys), neha.kapoor@unikove.com (Unikove Techn
 Others:    first.last@<domain> — monja.com, infosys.com, unikove.com, netsmartz.com, ibm.com
 ```
 
-The local database and Supabase both hold this five-company data (`backend/prisma/seed-companies.ts`). The browser tests and probes expect the older demo data: run them with `TEST_COPY_DUMP=<backup .dump>` so the copy is restored from a backup instead.
+The local database and Supabase both hold this five-company data (`backend/prisma/seed-companies.ts`) plus `backend/prisma/demo/fill.ts`: about 26 people per company, three more companies (Basic `devika.rathore@saffronleaf.in`, Pro `kunal.malik@vayulogistics.in`, Pro+ `aparna.gokhale@kalpahealth.in`) and three months of data in every feature. Check with `prisma/demo/coverage.ts`. The browser tests and probes expect the older demo data: run them with `TEST_COPY_DUMP=<backup .dump>` so the copy is restored from a backup instead.
 
 ## Dev Setup
 
