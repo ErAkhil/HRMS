@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { updateEmployee, type EmployeeProfile } from "@/lib/actions/employees";
 import { PersonPicker, type PickedPerson } from "../../_components/person-picker";
 import { runAction } from "@/lib/run-action";
+import { PayrollIdFields, type PayrollIds } from "./payroll-id-fields";
 
 const EMPLOYMENT_TYPES = ["Full-time", "Part-time", "Contract", "Intern"];
 
@@ -15,10 +16,12 @@ interface Props {
   isSelf: boolean;
   /** A salary change dated ahead is already waiting for its day. */
   hasUpcomingSalary?: boolean;
+  /** Offices for the payroll IDs section (Pro, HR); null hides it and leaves those fields unchanged. */
+  offices?: { id: string; name: string }[] | null;
   onClose: () => void;
 }
 
-export function EditProfileModal({ employee, departments, isSelf, hasUpcomingSalary = false, onClose }: Readonly<Props>) {
+export function EditProfileModal({ employee, departments, isSelf, hasUpcomingSalary = false, offices = null, onClose }: Readonly<Props>) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState("");
@@ -34,6 +37,12 @@ export function EditProfileModal({ employee, departments, isSelf, hasUpcomingSal
     employmentType: employee.employmentType,
     salary: employee.salary == null ? "" : String(employee.salary),
     salaryEffectiveFrom: "",
+  });
+  const [ids, setIds] = useState<PayrollIds>({
+    pan: employee.pan ?? "",
+    uan: employee.uan ?? "",
+    esiNumber: employee.esiNumber ?? "",
+    officeLocationId: employee.officeLocation?.id ?? "",
   });
 
   function set(field: keyof typeof form, value: string) {
@@ -54,6 +63,9 @@ export function EditProfileModal({ employee, departments, isSelf, hasUpcomingSal
         salary: Number(form.salary),
         salaryEffectiveFrom: form.salaryEffectiveFrom || undefined,
         managerId: manager?.id ?? null,
+        ...(offices
+          ? { pan: ids.pan || null, uan: ids.uan || null, esiNumber: ids.esiNumber || null, officeLocationId: ids.officeLocationId || null }
+          : {}),
       }));
       if (!result.ok) {
         setError(result.message);
@@ -135,6 +147,8 @@ export function EditProfileModal({ employee, departments, isSelf, hasUpcomingSal
               {hasUpcomingSalary && " A change dated ahead is already scheduled: see Salary history."}
             </p>
           </div>
+
+          {offices && <PayrollIdFields ids={ids} offices={offices} onChange={setIds} inputCls={inputCls} />}
 
           {isSelf && (
             <p className="text-xs text-dark-5 dark:text-dark-6">

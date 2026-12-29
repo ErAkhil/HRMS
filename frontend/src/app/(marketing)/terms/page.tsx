@@ -28,9 +28,9 @@ Each organization account (workspace) is separate. You may not share credentials
   },
   {
     title: "4. Subscription and payment",
-    content: `The Basic plan is free. Paid plans (Pro, Pro+ and Pro Max) are set up with our team by email until online billing is available; we will confirm the price and billing period in writing before you are charged.
+    content: `The Basic plan is free. Paid plans (Pro, Pro+ and Pro Max) are paid in advance from the Upgrade page by card, UPI or netbanking through Razorpay, for 1, 3 or 12 months at a time, and the amount is shown before you pay. You can also set up a plan with our team by email, in which case we will confirm the price and billing period in writing before you are charged.
 
-- All fees are exclusive of applicable taxes (including GST)
+- All fees include GST at 18%; the payment receipt shows the GST part
 - Fees are non-refundable except as required by law or as agreed in writing
 - You may cancel a paid plan at any time; it ends at the end of the period you have paid for
 - We will give 30 days' notice of any price change

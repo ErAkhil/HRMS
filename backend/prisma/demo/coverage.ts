@@ -11,7 +11,7 @@ type Counts = Map<string, number> | string;
 const short = (name: string) => name.split(/\s+/)[0].slice(0, 10);
 
 async function countByOrg(db: PrismaClient, spec: TableSpec): Promise<Counts> {
-  const sql = `SELECT ${spec.org} AS org, count(*)::int AS n FROM "${spec.table}" t ${spec.join ?? ""} GROUP BY 1`;
+  const sql = `SELECT ${spec.org} AS org, count(*)::int AS n FROM "${spec.table}" t ${spec.join ?? ""} ${spec.where ? `WHERE ${spec.where}` : ""} GROUP BY 1`;
   try {
     const rows = await db.$queryRawUnsafe<{ org: string | null; n: number }[]>(sql);
     return new Map(rows.map((r) => [r.org ?? "", Number(r.n)]));
@@ -39,7 +39,8 @@ async function main() {
     console.log(`Coverage on ${target.hostname}${target.pathname}, ${companies.length} companies\n`);
     console.log(companies.map((c, i) => `  [${i + 1}] ${c.name} (${c.plan})`).join("\n") + "\n");
 
-    const width = Math.max(...ORG_TABLES.map((s) => s.table.length)) + 2;
+    const name = (s: TableSpec) => s.label ?? s.table;
+    const width = Math.max(...ORG_TABLES.map((s) => name(s).length)) + 2;
     const header = "table".padEnd(width) + "plan      " + companies.map((c, i) => `${i + 1}:${short(c.name)}`.padStart(13)).join("");
     console.log(header);
     console.log("-".repeat(header.length));
@@ -49,16 +50,16 @@ async function main() {
     for (const spec of ORG_TABLES) {
       const counts = await countByOrg(db, spec);
       if (typeof counts === "string") {
-        failed.push(`${spec.table}: ${counts}`);
+        failed.push(`${name(spec)}: ${counts}`);
         continue;
       }
       const cells = companies.map((c) => {
         const n = counts.get(c.id) ?? 0;
         const flag = n === 0 && expected(spec, c.plan);
-        if (flag) empty.get(c.id)?.push(spec.table);
+        if (flag) empty.get(c.id)?.push(name(spec));
         return `${flag ? "!" : ""}${n}`.padStart(13);
       });
-      console.log(spec.table.padEnd(width) + (spec.plan ?? "-").padEnd(10) + cells.join(""));
+      console.log(name(spec).padEnd(width) + (spec.plan ?? "-").padEnd(10) + cells.join(""));
     }
     console.log(`\n"!" = empty although the company's plan includes the feature; plan "-" = fine to leave empty.`);
 

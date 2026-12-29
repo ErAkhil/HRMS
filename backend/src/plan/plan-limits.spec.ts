@@ -22,6 +22,7 @@ import { HelpdeskController } from '../helpdesk/helpdesk.controller';
 import { RecognitionController } from '../recognition/recognition.controller';
 import { SurveysController } from '../recognition/surveys.controller';
 import { TimesheetsController } from '../timesheets/timesheets.controller';
+import { TaxController } from '../tax/tax.controller';
 import { MIN_PLAN_KEY, PlanGuard } from './plan.guard';
 
 type Expected = { controller: Type<unknown>; base?: Plan; overrides?: Record<string, Plan> };
@@ -48,6 +49,7 @@ const LIMITS: Expected[] = [
   { controller: RecognitionController, base: 'PRO' },
   { controller: SurveysController, base: 'PRO' },
   { controller: TimesheetsController, base: 'PRO' },
+  { controller: TaxController, base: 'PRO' },
 ];
 
 const metadata = (key: string, target: object): unknown => Reflect.getMetadata(key, target);

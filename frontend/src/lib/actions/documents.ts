@@ -8,7 +8,7 @@ import type { Page } from "@/lib/paging";
 import type { ActionResult } from "./approval-routing";
 import { actionFailure } from "./utils";
 
-export type DocumentCategory = "ID_PROOF" | "ADDRESS_PROOF" | "EDUCATION" | "EXPERIENCE" | "BANK" | "POLICY" | "OTHER";
+export type DocumentCategory = "ID_PROOF" | "ADDRESS_PROOF" | "EDUCATION" | "EXPERIENCE" | "BANK" | "POLICY" | "TAX_PROOF" | "OTHER";
 export type LetterKind = "OFFER" | "APPOINTMENT" | "EXPERIENCE" | "RELIEVING" | "SALARY_CERTIFICATE" | "CUSTOM";
 
 export type DocumentItem = {
@@ -28,7 +28,7 @@ export type MyDocuments = { mine: DocumentItem[]; company: DocumentItem[]; hasPr
 export type DocumentFilters = { page?: number; employeeId?: string; category?: DocumentCategory; status?: "verified" | "unverified" };
 export type DocumentsPage = Page<DocumentItem> & { unverified: number };
 
-const CATEGORIES = ["ID_PROOF", "ADDRESS_PROOF", "EDUCATION", "EXPERIENCE", "BANK", "POLICY", "OTHER"] as const;
+const CATEGORIES = ["ID_PROOF", "ADDRESS_PROOF", "EDUCATION", "EXPERIENCE", "BANK", "POLICY", "TAX_PROOF", "OTHER"] as const;
 const KINDS = ["OFFER", "APPOINTMENT", "EXPERIENCE", "RELIEVING", "SALARY_CERTIFICATE", "CUSTOM"] as const;
 const HR = ["SUPER_ADMIN", "HR_ADMIN"] as const;
 // Base64 of a 2 MB file; the backend checks the decoded size and content again.

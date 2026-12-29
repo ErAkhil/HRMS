@@ -50,6 +50,11 @@ export type EmployeeProfile = {
   startDate: string;
   /** null when the viewer isn't allowed to see compensation */
   salary: number | null;
+  /** Null unless the viewer is HR or the person. */
+  pan: string | null;
+  uan: string | null;
+  esiNumber: string | null;
+  officeLocation: { id: string; name: string } | null;
   avatarUrl: string | null;
   isOwner: boolean;
   /** null unless the viewer is HR or a super admin */
@@ -114,7 +119,14 @@ export async function getEmployees(filters: EmployeeFilters = {}): Promise<Page<
 }
 
 export type EmployeeOverview = {
+  /** Active people. */
   total: number;
+  onLeaveToday: number;
+  joinedLast30Days: number;
+  /** People who have left. */
+  inactive: number;
+  /** Null when the plan has no recruitment. */
+  openPositions: number | null;
   /** Largest first; a null name counts people without a department. */
   departments: { name: string | null; count: number }[];
   employmentTypes: { name: string; count: number }[];
@@ -156,6 +168,11 @@ const updateEmployeeSchema = z.object({
   salaryEffectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Effective from must be a date").optional(),
   /** Left out keeps the current manager; null removes it. */
   managerId: z.string().min(1).max(64).nullable().optional(),
+  /** Tax ids and office: left out keeps them; null clears. */
+  pan: z.string().trim().toUpperCase().regex(/^[A-Z]{5}\d{4}[A-Z]$/, "PAN must look like ABCDE1234F").nullable().optional(),
+  uan: z.string().trim().regex(/^\d{12}$/, "UAN must be 12 digits").nullable().optional(),
+  esiNumber: z.string().trim().regex(/^\d{10}$/, "ESI number must be 10 digits").nullable().optional(),
+  officeLocationId: z.string().min(1).max(64).nullable().optional(),
 });
 
 export async function updateEmployee(id: string, data: z.infer<typeof updateEmployeeSchema>): Promise<ActionResult> {

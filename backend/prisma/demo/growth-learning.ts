@@ -1,6 +1,6 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { COURSE_LEVELS } from "../../src/learning/learning.logic";
-import { addDays, demoId, rng, toDate, type Org } from "./context";
+import { addDays, demoId, isSignInAccount, rng, toDate, type Org } from "./context";
 import { dayBetween, later, maxDay, minDay, officeTime, startKey, type Rng } from "./growth-text";
 
 type Level = (typeof COURSE_LEVELS)[number];
@@ -80,8 +80,8 @@ export async function fillLearning(db: PrismaClient, org: Org, today: string) {
       }
     }
     if (r.chance(0.3)) certs.push(externalCert(r, e.id, "external", today));
-    // The original sign-in accounts are what people demo with, so each gets something on both learning pages.
-    if (e.id.startsWith("demo_")) continue;
+    // Sign-in accounts are what people demo with, so each gets something on both learning pages.
+    if (!isSignInAccount(e.id)) continue;
     const sure = rng(`learning-ensure:${e.id}`);
     if (!enrollments.some((x) => x.employeeId === e.id)) {
       const day = dayBetween(sure, maxDay(startKey(e), created.get("posh") ?? "2026-10-01"), today) ?? today;

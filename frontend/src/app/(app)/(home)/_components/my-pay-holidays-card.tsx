@@ -7,14 +7,14 @@ interface Props {
   holidays: MyDashboard["holidaysAhead"];
 }
 
-function LatestPayslip({ payslip }: Readonly<{ payslip: Props["payslip"] }>) {
+function LatestPayslip({ payslip, payrollAvailable }: Readonly<{ payslip: Props["payslip"]; payrollAvailable: boolean }>) {
   return (
     <div>
       <div className="flex items-center justify-between">
         <h3 className="section-title">Latest payslip</h3>
-        <Link href="/payroll/payslips" className="text-xs font-semibold text-primary-600 hover:underline dark:text-primary-400">
+        {payrollAvailable && <Link href="/payroll/payslips" className="text-xs font-semibold text-primary-600 hover:underline dark:text-primary-400">
           All payslips
-        </Link>
+        </Link>}
       </div>
       {payslip ? (
         <div className="mt-3 rounded-lg bg-gradient-ai-soft px-3 py-2.5">
@@ -56,11 +56,13 @@ function NextHolidays({ holidays }: Readonly<{ holidays: Props["holidays"] }>) {
   );
 }
 
-export function MyPayHolidaysCard({ payslip, holidays }: Readonly<Props>) {
+/** payrollAvailable: payroll is a Pro feature, so a Basic company sees a payslip only if one was issued before a downgrade. */
+export function MyPayHolidaysCard({ payslip, holidays, payrollAvailable }: Readonly<Props & { payrollAvailable: boolean }>) {
+  const showPay = payrollAvailable || !!payslip;
   return (
     <div className="flex h-full flex-col gap-5 card-p">
-      <LatestPayslip payslip={payslip} />
-      <div className="border-t border-stroke pt-4 dark:border-dark-3">
+      {showPay && <LatestPayslip payslip={payslip} payrollAvailable={payrollAvailable} />}
+      <div className={showPay ? "border-t border-stroke pt-4 dark:border-dark-3" : ""}>
         <NextHolidays holidays={holidays} />
       </div>
     </div>

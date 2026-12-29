@@ -35,6 +35,12 @@ const IST_OFFSET_MIN = 330;
 
 export const demoId = (...parts: (string | number)[]) => "demo_" + parts.map((p) => String(p).replace(/[^A-Za-z0-9-]/g, "")).join("_");
 
+/**
+ * Accounts people sign in with to try the demo: the original people (ids without "demo_") and the admin and HR
+ * account of each company this fill created. Top-ups make sure their pages are never empty.
+ */
+export const isSignInAccount = (employeeId: string) => !employeeId.startsWith("demo_") || /^demo_emp_[a-z0-9-]+_(admin|hr)$/.test(employeeId);
+
 /** A repeatable random source, so a second run makes the same choices and skips what exists. */
 export function rng(seed: string) {
   let h = 1779033703 ^ seed.length;

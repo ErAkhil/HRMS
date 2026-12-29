@@ -16,11 +16,11 @@ const FAQS = [
   },
   {
     q: "Can I switch plans later?",
-    a: "Yes. An admin can request a different plan from the Upgrade page inside Monja, or email sales@monja.app, and we'll switch your plan.",
+    a: "Yes. An admin can pay for a higher plan online from the Upgrade page inside Monja, and it applies straight away. To move to a lower plan, email sales@monja.app and we'll switch it.",
   },
   {
     q: "What payment methods are accepted?",
-    a: "Online payment is coming soon. For now, email sales@monja.app and we'll set up your paid plan.",
+    a: "An admin pays from the Upgrade page inside Monja by card, UPI or netbanking through Razorpay, for 1, 3 or 12 months at a time. You can also email sales@monja.app and we'll set up your plan.",
   },
   {
     q: "How does the employee count work?",
@@ -70,7 +70,7 @@ export default function PricingPage() {
           <PlanCards showMissing />
 
           <p className="mt-6 text-center text-sm text-slate-500">
-            Prices are per month and exclude GST. Basic stays free with no time limit.
+            Prices are per month and include 18% GST. Basic stays free with no time limit.
           </p>
         </div>
       </section>

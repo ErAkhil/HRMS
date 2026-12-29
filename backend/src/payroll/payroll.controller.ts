@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { PayrollService } from './payroll.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -7,14 +7,20 @@ import { MinPlan, PlanGuard } from '../plan/plan.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RunPayrollDto } from './dto/run-payroll.dto';
+import { UpdatePayrollSettingsDto } from './dto/payroll-settings.dto';
+import { PayrollSettingsService } from './payroll-settings.service';
+import { PayrollStatutoryService } from './payroll-statutory.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Controller('payroll')
 @UseGuards(JwtAuthGuard, RolesGuard, PlanGuard)
 @MinPlan('PRO')
 export class PayrollController {
-  private readonly payroll: PayrollService;
-  constructor(payroll: PayrollService) { this.payroll = payroll; }
+  constructor(
+    private readonly payroll: PayrollService,
+    private readonly settings: PayrollSettingsService,
+    private readonly statutory: PayrollStatutoryService,
+  ) {}
 
   @Get('runs')
   @Roles('HR_ADMIN', 'SUPER_ADMIN')
@@ -28,6 +34,27 @@ export class PayrollController {
   @Throttle({ default: { ttl: 60_000, limit: 20 } })
   getLatestRunPayslips(@CurrentUser() user: JwtPayload) {
     return this.payroll.getLatestRunPayslips(user);
+  }
+
+  @Get('settings')
+  @Roles('HR_ADMIN', 'SUPER_ADMIN')
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  getSettings(@CurrentUser() user: JwtPayload) {
+    return this.settings.get(user.orgId);
+  }
+
+  @Patch('settings')
+  @Roles('HR_ADMIN', 'SUPER_ADMIN')
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  updateSettings(@Body() dto: UpdatePayrollSettingsDto, @CurrentUser() user: JwtPayload) {
+    return this.settings.update(user.orgId, dto);
+  }
+
+  @Get('runs/:id/statutory')
+  @Roles('HR_ADMIN', 'SUPER_ADMIN')
+  @Throttle({ default: { ttl: 60_000, limit: 20 } })
+  getRunStatutory(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.statutory.forRun(id, user.orgId);
   }
 
   @Get('insights')

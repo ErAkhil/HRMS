@@ -1,4 +1,5 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import type { OfficeLocation } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateOfficeLocationDto,
@@ -6,15 +7,25 @@ import {
   OfficeLocationResponseDto,
 } from './dto/office-location.dto';
 
+/** Professional tax amounts are Decimal in the database; the API sends numbers. */
+function toResponse(location: OfficeLocation): OfficeLocationResponseDto {
+  return {
+    ...location,
+    ptMonthly: Number(location.ptMonthly),
+    ptFebruary: location.ptFebruary === null ? null : Number(location.ptFebruary),
+  };
+}
+
 @Injectable()
 export class OfficeLocationService {
   constructor(private readonly prisma: PrismaService) {}
 
   async getOfficeLocations(orgId: string): Promise<OfficeLocationResponseDto[]> {
-    return this.prisma.officeLocation.findMany({
+    const rows = await this.prisma.officeLocation.findMany({
       where: { orgId },
       orderBy: { createdAt: 'desc' },
     });
+    return rows.map(toResponse);
   }
 
   async getOfficeLocation(id: string, orgId: string): Promise<OfficeLocationResponseDto> {
@@ -26,7 +37,7 @@ export class OfficeLocationService {
       throw new NotFoundException('Office location not found');
     }
 
-    return location;
+    return toResponse(location);
   }
 
   async createOfficeLocation(
@@ -42,7 +53,7 @@ export class OfficeLocationService {
       throw new BadRequestException('Office location with this name already exists');
     }
 
-    return this.prisma.officeLocation.create({
+    const created = await this.prisma.officeLocation.create({
       data: {
         orgId,
         name: dto.name,
@@ -51,8 +62,12 @@ export class OfficeLocationService {
         longitude: dto.longitude,
         radiusMeters: dto.radiusMeters ?? 500,
         isActive: true,
+        state: dto.state ?? null,
+        ptMonthly: dto.ptMonthly ?? 0,
+        ptFebruary: dto.ptFebruary ?? null,
       },
     });
+    return toResponse(created);
   }
 
   async updateOfficeLocation(
@@ -79,7 +94,7 @@ export class OfficeLocationService {
       }
     }
 
-    return this.prisma.officeLocation.update({
+    const updated = await this.prisma.officeLocation.update({
       where: { id },
       data: {
         name: dto.name ?? location.name,
@@ -88,8 +103,13 @@ export class OfficeLocationService {
         longitude: dto.longitude ?? location.longitude,
         radiusMeters: dto.radiusMeters ?? location.radiusMeters,
         isActive: dto.isActive ?? location.isActive,
+        // undefined leaves a field alone; null clears state and the February amount.
+        state: dto.state,
+        ptMonthly: dto.ptMonthly ?? undefined,
+        ptFebruary: dto.ptFebruary,
       },
     });
+    return toResponse(updated);
   }
 
   async deleteOfficeLocation(id: string, orgId: string): Promise<void> {

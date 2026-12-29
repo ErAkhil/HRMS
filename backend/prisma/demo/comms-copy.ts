@@ -76,7 +76,7 @@ export const AI_CHATS: AiCopy[] = [
     ["Can I take leave between Christmas and New Year?", "Yes. Apply from the Leave page and pick the dates; weekends and company holidays inside the range aren't counted. Your manager gets the request for approval right away."]] },
   { title: "Understanding my payslip", turns: [
     ["Why is my net pay lower than last month?", "The usual reasons are a higher TDS deduction, unpaid leave or a change in allowances. Open the payslip on the Payroll page to compare earnings and deductions line by line. If something still looks wrong, raise a Payroll ticket in the Helpdesk."],
-    ["What is the PF deduction based on?", "Provident fund is 12% of your basic salary, matched by the company. It appears under deductions on every payslip."]] },
+    ["What is the PF deduction based on?", "Provident fund is 12% of your PF wage: basic pay, capped at 15,000 a month unless the company pays PF on the full basic. The company adds 12% too (part of it goes to your pension, EPS). Your share is under deductions on every payslip; the company's share is under employer costs."]] },
   { title: "Team attendance summary", turns: [
     ["Who in my team was late most often this month?", "The Attendance reports page lists late arrivals per person for any date range. Filter by your team and this month to see the counts and the days."],
     ["How do I approve an attendance correction?", "Go to Attendance, then Corrections. Pending requests from your team appear there; open one, check the times and approve or reject it with a note."]] },

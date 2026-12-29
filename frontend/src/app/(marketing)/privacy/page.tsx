@@ -12,7 +12,7 @@ const SECTIONS = [
 - **Usage data**: The IP address and time of key actions, such as sign-ins and changes recorded in your company's audit log.
 - **Attendance location**: When you clock in or out and your browser shares your location, we store it with the attendance record. Your company can require this.
 - **Idle tracking (Pro Max only)**: If your company turns it on, time away from the portal while clocked in. It stays off for you until you acknowledge a notice.
-- **Payment information**: Online payment is not live yet. When it is, payments will be handled by a payment provider and we will not store card numbers.`,
+- **Payment information**: Online payments are handled by Razorpay. We keep a record of each payment (plan, amount, date and Razorpay's payment reference) but never see or store card numbers, UPI PINs or bank logins.`,
   },
   {
     title: "2. How we use your information",

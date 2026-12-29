@@ -4,6 +4,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { isOwnerAccount } from '../auth/owner-account';
 import { LeaveBalanceService } from '../leave/leave-balance.service';
 import { paging, type Page } from '../common/utils/paging';
+import { addDays, toDate, todayIn } from '../leave/leave-dates';
+import { PLAN_RANK } from '../plan/plan.service';
 import { MANAGER } from './manager-check';
 import { hiddenFromDirectory } from './directory-visibility';
 import { withoutHidden } from './directory-visibility.logic';
@@ -73,14 +75,29 @@ export class EmployeesService {
   /** Headcounts for the whole company, whatever page or filter the list shows. */
   async getOverview(user: JwtPayload) {
     const where = { orgId: user.orgId, isActive: true };
-    const [byDepartment, byType, departments] = await Promise.all([
+    const org = await this.prisma.organization.findUniqueOrThrow({ where: { id: user.orgId }, select: { timezone: true, plan: true } });
+    const todayKey = todayIn(org.timezone);
+    const today = toDate(todayKey);
+    const hasRecruitment = PLAN_RANK[org.plan] >= PLAN_RANK.PRO_PLUS;
+    const [byDepartment, byType, departments, onLeaveToday, joinedLast30Days, inactive, openPositions] = await Promise.all([
       this.prisma.employee.groupBy({ by: ['departmentId'], where, _count: { _all: true } }),
       this.prisma.employee.groupBy({ by: ['employmentType'], where, _count: { _all: true } }),
       this.prisma.department.findMany({ where: { orgId: user.orgId }, select: { id: true, name: true } }),
+      this.prisma.employee.count({
+        where: { ...where, leaveRequests: { some: { status: 'APPROVED', startDate: { lte: today }, endDate: { gte: today } } } },
+      }),
+      this.prisma.employee.count({ where: { ...where, startDate: { gt: toDate(addDays(todayKey, -30)), lt: toDate(addDays(todayKey, 1)) } } }),
+      this.prisma.employee.count({ where: { orgId: user.orgId, isActive: false } }),
+      hasRecruitment ? this.prisma.jobPosting.count({ where: { orgId: user.orgId, isActive: true } }) : Promise.resolve(null),
     ]);
     const names = new Map(departments.map((d) => [d.id, d.name]));
     return {
       total: byType.reduce((sum, row) => sum + row._count._all, 0),
+      onLeaveToday,
+      joinedLast30Days,
+      inactive,
+      /** Null when the plan has no recruitment. */
+      openPositions,
       departments: byDepartment
         .map((row) => ({ name: (row.departmentId && names.get(row.departmentId)) || null, count: row._count._all }))
         .sort((a, b) => b.count - a.count),
@@ -96,6 +113,7 @@ export class EmployeesService {
         manager: { select: { ...MANAGER, title: true } },
         goals: { where: { status: { not: 'COMPLETED' } }, take: 5 },
         user: { select: { role: true, email: true } },
+        officeLocation: { select: { id: true, name: true } },
       },
     });
 
@@ -109,6 +127,8 @@ export class EmployeesService {
     const canSeePrivate =
       isHr ||
       emp.id === user.employeeId || (!!user.employeeId && emp.managerId === user.employeeId);
+    // Tax ids are for the person and HR only, not their manager.
+    const canSeeTaxIds = isHr || emp.id === user.employeeId;
 
     const activeReports = isHr ? await this.prisma.employee.count({ where: { orgId: user.orgId, managerId: emp.id, isActive: true } }) : 0;
     const balances = canSeePrivate
@@ -126,6 +146,10 @@ export class EmployeesService {
       employmentType: emp.employmentType,
       startDate: emp.startDate.toISOString(),
       salary: canSeePrivate ? Number(emp.salary) : null,
+      pan: canSeeTaxIds ? emp.pan : null,
+      uan: canSeeTaxIds ? emp.uan : null,
+      esiNumber: canSeeTaxIds ? emp.esiNumber : null,
+      officeLocation: emp.officeLocation,
       avatarUrl: emp.avatarUrl,
       isActive: emp.isActive,
       isOwner: isOwnerAccount(emp.user),

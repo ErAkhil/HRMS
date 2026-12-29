@@ -43,6 +43,12 @@ async function bootstrap() {
   app.use('/api/v1/documents', (req: Request, res: Response, next: NextFunction) =>
     req.method === 'POST' && (req.path === '/' || req.path === '') ? uploadJson(req, res, next) : next(),
   );
+  // Razorpay signs the exact bytes it sends, so the webhook keeps them beside the parsed body.
+  const webhookJson = json({
+    limit: '1mb',
+    verify: (req, _res, buf) => { (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf); },
+  });
+  app.use('/api/v1/billing/webhook', (req: Request, res: Response, next: NextFunction) => webhookJson(req, res, next));
 
   // Gzip responses
   app.use(compression());

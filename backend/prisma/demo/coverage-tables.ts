@@ -4,7 +4,7 @@ import type { Plan } from "@prisma/client";
  * How each table reaches a company, and the lowest plan whose pages show it (from @MinPlan on the controllers).
  * `plan: null` marks tables that are fine to leave empty: sign-in plumbing, opt-in settings, one-off events.
  */
-export type TableSpec = { table: string; org: string; join?: string; plan: Plan | null };
+export type TableSpec = { table: string; org: string; join?: string; plan: Plan | null; label?: string; where?: string };
 
 const direct = (table: string, plan: Plan | null): TableSpec => ({ table, org: 't."orgId"', plan });
 const byEmployee = (table: string, plan: Plan | null, column = "employeeId"): TableSpec =>
@@ -54,6 +54,18 @@ export const ORG_TABLES: TableSpec[] = [
   direct("payroll_runs", "PRO"),
   byEmployee("payslips", "PRO"),
   byEmployee("claims", "PRO"),
+  // Statutory payroll (tax/ and payroll settings are PRO, like payroll)
+  direct("payroll_settings", "PRO"),
+  direct("tax_regime_choices", "PRO"),
+  direct("tax_declarations", "PRO"),
+  direct("prior_incomes", "PRO"),
+  { ...direct("employees", "PRO"), label: "employees with PAN", where: 't.pan IS NOT NULL' },
+  { ...direct("employees", "PRO"), label: "employees with office", where: 't."officeLocationId" IS NOT NULL' },
+  { ...direct("employees", null), label: "employees with ESI no.", where: 't."esiNumber" IS NOT NULL' },
+  { ...direct("office_locations", "PRO"), label: "offices with state", where: "t.state IS NOT NULL" },
+  { ...byEmployee("payslips", "PRO"), label: "payslips statutory", where: 't."taxRegime" IS NOT NULL' },
+  { ...byEmployee("payslips", null), label: "payslips with ESI", where: 't."esiDeduction" > 0' },
+  { ...byEmployee("payslips", null), label: "payslips with PT", where: 't."professionalTax" > 0' },
   // Work
   direct("projects", "PRO"),
   direct("tasks", "PRO"),

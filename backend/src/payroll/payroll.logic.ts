@@ -19,14 +19,21 @@ export type PayDays = {
 
 const FULL_MONTH: PayDays = { working: 1, employed: 1, unpaid: 0 };
 
+/** The share of the month employed (joiners, leavers) and the share of that on unpaid leave. */
+export function payShares(days: PayDays): { share: number; unpaidShare: number } {
+  return {
+    share: days.working > 0 ? days.employed / days.working : 1,
+    unpaidShare: days.employed > 0 ? Math.min(1, days.unpaid / days.employed) : 0,
+  };
+}
+
 /**
  * One month's pay from an employee's annual gross salary. HRA and allowances are parts of that
  * salary (40% and 10% of basic), not additions to it, so twelve full payslips add up to the annual figure.
  * Joiners and leavers earn the share of the month they were employed; unpaid leave is an "other" deduction.
  */
 export function monthlyPay(annualSalary: number, days: PayDays = FULL_MONTH) {
-  const share = days.working > 0 ? days.employed / days.working : 1;
-  const unpaidShare = days.employed > 0 ? Math.min(1, days.unpaid / days.employed) : 0;
+  const { share, unpaidShare } = payShares(days);
   const grossPay = round2((annualSalary / 12) * share);
   const basic = grossPay / (1 + HRA_RATE + ALLOWANCE_RATE);
   const hra = round2(basic * HRA_RATE);
@@ -89,13 +96,14 @@ export function monthSalary(
   return { annualSalary: segments.length === 1 ? segments[0].annualSalary : weighted / days, segments };
 }
 
-type Pay = ReturnType<typeof monthlyPay>;
+type Pay = Pick<ReturnType<typeof monthlyPay>, 'grossPay' | 'taxDeduction' | 'pfDeduction' | 'otherDeductions' | 'netPay'>
+  & { esiDeduction?: number; professionalTax?: number };
 
 export function payrollTotals(slips: Pay[]) {
   const sum = (pick: (p: Pay) => number) => round2(slips.reduce((t, p) => t + pick(p), 0));
   return {
     totalGross: sum((p) => p.grossPay),
-    totalDeductions: sum((p) => p.taxDeduction + p.pfDeduction + p.otherDeductions),
+    totalDeductions: sum((p) => p.taxDeduction + p.pfDeduction + (p.esiDeduction ?? 0) + (p.professionalTax ?? 0) + p.otherDeductions),
     totalNet: sum((p) => p.netPay),
   };
 }

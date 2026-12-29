@@ -27,7 +27,8 @@ async function main() {
   const unknown = wanted.filter((w) => !MODULES.some((m) => m.name === w));
   if (unknown.length) throw new Error(`Unknown module ${unknown.join(", ")}; choose from ${MODULES.map((m) => m.name).join(", ")}`);
 
-  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+  // A month of payslips is one transaction; over the network to a hosted database it takes longer than Prisma's 5 s default.
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }), transactionOptions: { timeout: 120_000, maxWait: 30_000 } });
   try {
     for (const m of MODULES.filter((m) => !wanted.length || wanted.includes(m.name))) {
       const started = Date.now();

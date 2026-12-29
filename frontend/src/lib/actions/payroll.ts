@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { api } from "@/lib/api-client";
 import type { ActionResult } from "./approval-routing";
+import type { TaxBreakdown, TaxRegime } from "./tax-types";
 
 export type SerializedPayrollRun = {
   id: string;
@@ -68,8 +69,35 @@ export type MyPayslip = {
   pfDeduction: number;
   otherDeductions: number;
   netPay: number;
+  esiDeduction: number;
+  professionalTax: number;
+  pfEmployer: number;
+  epsEmployer: number;
+  esiEmployer: number;
+  /** gross + pfEmployer + epsEmployer + esiEmployer */
+  employerCost: number;
+  /** null on payslips from before statutory payroll; they keep their old numbers. */
+  taxRegime: TaxRegime | null;
+  taxDetail: PayslipTaxDetail | null;
   createdAt: string;
   payrollRun: { month: number; year: number; status: string };
+};
+
+/** How the month's TDS was worked out, stored with statutory payslips (backend TaxDetail in statutory-pay.logic.ts). */
+export type PayslipTaxDetail = {
+  fy: number;
+  regime: TaxRegime;
+  pfWage: number;
+  esiCovered: boolean;
+  paidBefore: { gross: number; tds: number };
+  thisMonthGross: number;
+  monthlyGross: number;
+  futureMonths: number;
+  monthsLeft: number;
+  projected: { gross: number; basic: number; hra: number; employeePf: number; professionalTax: number };
+  breakdown: TaxBreakdown;
+  /** TDS the spread asked for; the payslip deducts less only when pay after other deductions cannot cover it. */
+  tdsDue: number;
 };
 
 export async function getPayrollInsights(): Promise<PayrollInsights> {

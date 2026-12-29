@@ -195,7 +195,7 @@ A list that grows with the company is paged: extend `PageQueryDto`, use `paging(
 
 ### Payroll
 
-`Employee.salary` is **annual gross**. Calculate pay only with `monthlyPay()` in `payroll/payroll.logic.ts`, and label salary fields as annual.
+`Employee.salary` is **annual gross**; label salary fields as annual. A payroll month is worked out only by `statutoryPay()` in `payroll/statutory-pay.logic.ts` (structure, PF, ESI, professional tax, TDS); its rules live in `payroll/statutory/`, and every rate in `payroll/statutory/rules-fy2026.ts` alone, marked for a CA to confirm. Never copy a rate elsewhere: the tax pages and Form 16 (`tax/`) import the engine. `monthlyPay()` is the old flat-rate split, kept for old payslips and seeds.
 
 ---
 

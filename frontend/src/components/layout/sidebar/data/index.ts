@@ -63,7 +63,12 @@ export const NAV_DATA: { label: string; items: NavEntry[] }[] = [
         items: [
           { title: "Overview",          url: "/payroll",                roles: ["SUPER_ADMIN","HR_ADMIN"],            minPlan: "PRO" },
           { title: "Payslips",          url: "/payroll/payslips",       roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"], minPlan: "BASIC" },
+          { title: "My Tax",            url: "/tax",                    roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"], minPlan: "PRO" },
           { title: "Reimbursements",    url: "/payroll/reimbursements", roles: ["SUPER_ADMIN","HR_ADMIN","MANAGER","EMPLOYEE"], minPlan: "PRO" },
+          { title: "PF, ESI & TDS",     url: "/payroll/statutory",      roles: ["SUPER_ADMIN","HR_ADMIN"],            minPlan: "PRO" },
+          { title: "Tax Declarations",  url: "/payroll/declarations",   roles: ["SUPER_ADMIN","HR_ADMIN"],            minPlan: "PRO" },
+          { title: "Tax by Person",     url: "/payroll/tax-people",     roles: ["SUPER_ADMIN","HR_ADMIN"],            minPlan: "PRO" },
+          { title: "Payroll Settings",  url: "/payroll/settings",       roles: ["SUPER_ADMIN","HR_ADMIN"],            minPlan: "PRO" },
         ],
       },
       {

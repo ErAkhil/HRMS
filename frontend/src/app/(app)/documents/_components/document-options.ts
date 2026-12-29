@@ -7,6 +7,7 @@ export const CATEGORY_LABELS: Record<DocumentCategory, string> = {
   EXPERIENCE: "Experience",
   BANK: "Bank",
   POLICY: "Policy",
+  TAX_PROOF: "Tax proof",
   OTHER: "Other",
 };
 

@@ -1,4 +1,4 @@
-import { IsString, IsNumber, IsBoolean, IsOptional, Min, Max } from 'class-validator';
+import { IsString, IsNumber, IsBoolean, IsOptional, Min, Max, MaxLength } from 'class-validator';
 
 export class CreateOfficeLocationDto {
   @IsString()
@@ -20,6 +20,26 @@ export class CreateOfficeLocationDto {
   @IsNumber()
   @IsOptional()
   radiusMeters?: number; // Default: 500
+
+  /** State, for professional tax. null clears it. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  state?: string | null;
+
+  /** Professional tax a month for people in this office; 0 = none. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(10_000)
+  ptMonthly?: number;
+
+  /** February amount where the state charges more; null = same as ptMonthly. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(10_000)
+  ptFebruary?: number | null;
 }
 
 export class UpdateOfficeLocationDto {
@@ -50,6 +70,26 @@ export class UpdateOfficeLocationDto {
   @IsBoolean()
   @IsOptional()
   isActive?: boolean;
+
+  /** State, for professional tax. null clears it. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  state?: string | null;
+
+  /** Professional tax a month for people in this office; 0 = none. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(10_000)
+  ptMonthly?: number;
+
+  /** February amount where the state charges more; null = same as ptMonthly. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(10_000)
+  ptFebruary?: number | null;
 }
 
 export class OfficeLocationResponseDto {
@@ -61,6 +101,9 @@ export class OfficeLocationResponseDto {
   longitude: number;
   radiusMeters: number;
   isActive: boolean;
+  state: string | null;
+  ptMonthly: number;
+  ptFebruary: number | null;
   createdAt: Date;
   updatedAt: Date;
 }

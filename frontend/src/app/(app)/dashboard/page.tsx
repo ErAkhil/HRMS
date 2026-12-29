@@ -29,6 +29,8 @@ export default async function EmployeeDashboard() {
   const user = await requireAuth();
   const now = new Date();
   const isAdmin = user.role === "HR_ADMIN" || user.role === "SUPER_ADMIN";
+  // Channels, meetings and the AI assistant are Pro Max features.
+  const proMax = hasPlanAccess(user.plan, "PRO_MAX");
   const [me, leaveBalances, rawAttendance, celebrations, notifications, calendarData, channels, live, setup, seats] = await Promise.all([
     getMyDashboard().catch(orElse(null)),
     getMyLeaveBalances().catch(orElse([])),
@@ -36,8 +38,8 @@ export default async function EmployeeDashboard() {
     getUpcomingCelebrations().catch(orElse([])),
     getNotifications().catch(orElse([])),
     getCalendarData(now.getMonth(), now.getFullYear()).catch(orElse({ leaveEvents: [], taskEvents: [] })),
-    getChannels().catch(orElse([])),
-    hasPlanAccess(user.plan, "PRO_MAX") ? getMeetings({ when: "live", pageSize: LIVE_SHOWN }).catch(orElse(null)) : null,
+    proMax ? getChannels().catch(orElse([])) : [],
+    proMax ? getMeetings({ when: "live", pageSize: LIVE_SHOWN }).catch(orElse(null)) : null,
     isAdmin ? getSetupProgress() : null,
     isAdmin ? getPlanSeats() : null,
   ]);
@@ -57,7 +59,7 @@ export default async function EmployeeDashboard() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3 md:gap-6">
         <AttendanceWidget day={rawAttendance} />
         <LeaveBalanceCard balances={leaveBalances} />
-        <AIInsightsCard />
+        <AIInsightsCard canAskAi={proMax} />
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-12 md:gap-6">
         <div className="md:col-span-3">
@@ -70,8 +72,8 @@ export default async function EmployeeDashboard() {
           <CalendarPreview calendarData={calendarData} />
         </div>
       </div>
-      <CollaborationPreview channels={channels} liveMeetings={live?.items ?? []} liveCount={live?.counts.live ?? 0} />
-      <BirthdayStrip celebrations={celebrations} canMessage={hasPlanAccess(user.plan, "PRO_MAX")} />
+      {proMax && <CollaborationPreview channels={channels} liveMeetings={live?.items ?? []} liveCount={live?.counts.live ?? 0} />}
+      <BirthdayStrip celebrations={celebrations} canMessage={proMax} />
     </div>
   );
 }

@@ -13,6 +13,7 @@ import { PerformanceTab } from "./tabs/performance-tab";
 import { LeaveTab } from "./tabs/leave-tab";
 import { DocumentsTab } from "./tabs/documents-tab";
 import { runAction } from "@/lib/run-action";
+import { StatutoryIdsCard } from "./statutory-ids-card";
 
 type Tab = "overview" | "performance" | "leave" | "documents";
 
@@ -34,9 +35,11 @@ interface Props {
   canManageLogin: boolean;
   isSelf: boolean;
   canSeeReviews: boolean;
+  /** Office locations for the payroll details card; null hides the card. */
+  offices: { id: string; name: string }[] | null;
 }
 
-export function ProfilePageClient({ employee, departments, reviews, salaryHistory, canManage, canManageLogin, isSelf, canSeeReviews }: Readonly<Props>) {
+export function ProfilePageClient({ employee, departments, reviews, salaryHistory, canManage, canManageLogin, isSelf, canSeeReviews, offices }: Readonly<Props>) {
   const [activeTab, setActiveTab] = useState<Tab>("overview");
   const [showEdit, setShowEdit] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
@@ -118,6 +121,8 @@ export function ProfilePageClient({ employee, departments, reviews, salaryHistor
 
       <ProfileHeroCard employee={employee} />
 
+      {offices && <StatutoryIdsCard employee={employee} />}
+
       <div className="rounded-xl bg-white shadow-card dark:bg-dark-2 dark:border dark:border-dark-3">
         <div className="flex gap-6 overflow-x-auto border-b border-gray-3 px-6 dark:border-dark-3">
           {TABS.filter((tab) => canSeeReviews || tab.key !== "performance").map(({ key, label }) => (
@@ -148,6 +153,7 @@ export function ProfilePageClient({ employee, departments, reviews, salaryHistor
         <EditProfileModal
           employee={employee} isSelf={isSelf} hasUpcomingSalary={salaryHistory?.items.some((r) => r.status === "UPCOMING") ?? false}
           departments={departments}
+          offices={offices}
           onClose={() => setShowEdit(false)}
         />
       )}

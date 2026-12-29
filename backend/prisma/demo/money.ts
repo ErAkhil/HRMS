@@ -2,8 +2,12 @@ import type { FillModule } from "./fill";
 import { planAtLeast } from "./growth-text";
 import { fillClaims } from "./money-claims";
 import { fillPayroll } from "./money-payroll";
+import { fillStatutory } from "./money-statutory";
 
-/** Payroll and claims are PRO features (payroll.controller.ts, reimbursements.controller.ts); BASIC companies get neither. */
+/**
+ * Payroll, tax and claims are PRO features (payroll.controller.ts, tax/, reimbursements.controller.ts); BASIC companies get
+ * none. Statutory data (tax ids, regimes, declarations) comes first, because payroll reads it.
+ */
 export const money: FillModule = {
   name: "money",
   run: async (ctx) => {
@@ -13,9 +17,10 @@ export const money: FillModule = {
         notes.push(`${org.name}: skipped (${org.plan})`);
         continue;
       }
+      const st = await fillStatutory(ctx, org);
       const pay = await fillPayroll(ctx.db, org);
       const claims = await fillClaims(ctx.db, org, ctx.today);
-      notes.push(`${org.name}: ${pay.runs} runs, ${pay.slips} payslips, ${claims.claims} claims, ${claims.audits} audit entries`);
+      notes.push(`${org.name}: ${st.offices} office states, ${st.people} people with tax ids, ${st.regimes} regimes, ${st.declarations} declarations (${st.proofs} proofs), ${st.prior.created} prior incomes added and ${st.prior.updated} recomputed, ${pay.runs} runs and ${pay.slips} payslips computed, ${claims.claims} claims, ${claims.audits} audit entries`);
     }
     return notes.join("; ");
   },

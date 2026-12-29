@@ -16,7 +16,7 @@ const MODULES: Module[] = [
       "Interactive org chart",
       "Four roles: Employee, Manager, HR admin, Super admin",
       "Onboarding & offboarding checklists (Pro Max)",
-      "Document storage (coming soon)",
+      "Employee documents and HR letters (Pro)",
     ],
   },
   {
@@ -36,7 +36,8 @@ const MODULES: Module[] = [
     color: "from-emerald-500/20 to-emerald-600/10", border: "border-emerald-500/30", tag: "text-emerald-400",
     features: [
       "Monthly payroll runs from annual CTC",
-      "PF and income tax deductions worked out",
+      "PF, ESI, professional tax and TDS under both tax regimes",
+      "Tax-saving declarations with proof, and Form 16 Part B",
       "Prorated pay for joiners, leavers and unpaid leave",
       "Downloadable payslips for employees",
       "Expense claims and reimbursements",
@@ -98,7 +99,7 @@ const MODULES: Module[] = [
 ];
 
 const INDIA = [
-  { title: "Salaries as annual CTC", desc: "Enter the yearly figure your offer letters use; Monja works out monthly pay and PF." },
+  { title: "Salaries as annual CTC", desc: "Enter the yearly figure your offer letters use; Monja works out monthly pay, PF, ESI and TDS." },
   { title: "Your time zone, your work week", desc: "Attendance cut-offs, leave day counts and reminders follow your company's own settings." },
   { title: "Leave types Indian teams use", desc: "Annual, sick and casual leave, work from home, restricted holidays and comp-off out of the box." },
   { title: "Holidays that count", desc: "Leave requests skip your weekends and company holidays, so balances stay right." },

@@ -25,7 +25,7 @@ const STAGES: { name: string; label: string; labelColor: string; cardColor: stri
     labelColor: "bg-amber-500/20 text-amber-300 border-amber-500/30",
     cardColor: "border-amber-500/30 bg-amber-500/5",
     items: [
-      { icon: "💳", title: "Online billing", desc: "Pay for your plan online and download invoices, instead of setting it up with our team by email." },
+      { icon: "💳", title: "Payment invoices", desc: "Download an invoice for each plan payment. Paying online by card, UPI or netbanking already works from the Upgrade page." },
       { icon: "🗂️", title: "Document storage", desc: "Keep offer letters, contracts and ID proofs on each employee's profile." },
       { icon: "📊", title: "Custom reports", desc: "Choose the columns and filters you need and export them, beyond today's built-in reports." },
     ],
@@ -37,7 +37,7 @@ const STAGES: { name: string; label: string; labelColor: string; cardColor: stri
     cardColor: "border-violet-500/30 bg-violet-500/5",
     items: [
       { icon: "📱", title: "Mobile apps", desc: "Clock in, apply for leave and see payslips from an iOS or Android app." },
-      { icon: "🧾", title: "More statutory payroll", desc: "ESI, professional tax and compliance reminders on top of today's PF and income tax." },
+      { icon: "🧾", title: "Payroll filings", desc: "Ready-to-upload PF ECR and ESI files, TDS returns (Form 24Q) and filing reminders, on top of today's PF, ESI, professional tax and TDS." },
       { icon: "🔗", title: "Integrations", desc: "Connect Monja to the accounting and chat tools your team already uses." },
       { icon: "🤖", title: "AI help with hiring", desc: "Help screening candidates and scheduling interviews, with people making the decisions." },
     ],

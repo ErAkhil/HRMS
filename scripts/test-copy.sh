@@ -17,7 +17,8 @@ WORK="$ROOT/.test-copy"
 CONTAINER=hrms-postgres
 DB=hrms_test_copy
 API_PORT=3101
-WEB_PORT=3100
+# TEST_COPY_WEB_PORT moves the web build when another program holds 3100.
+WEB_PORT=${TEST_COPY_WEB_PORT:-3100}
 mkdir -p "$WORK"
 
 sql() { docker exec -i "$CONTAINER" psql -U postgres -d "$DB" -v ON_ERROR_STOP=1 -tAc "$1"; }

@@ -1,7 +1,12 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { eachDay, toDate, toKey, todayIn, weekday } from '../leave/leave-dates';
-import { monthSalary, monthlyPay, payDays, payrollTotals } from './payroll.logic';
+import { monthSalary, payDays, payrollTotals } from './payroll.logic';
+import { statutoryPay } from './statutory-pay.logic';
+import { fyOfMonth } from './statutory/fy.logic';
+import { settingsFrom } from './payroll-settings.logic';
+import { payslipAmounts } from './payslip-json';
+import { earlierByEmployee, earlierSlipSelect, fyRunsWhere, statutoryInputs, statutorySelect } from './payroll-run.inputs';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 
 @Injectable()
@@ -45,14 +50,7 @@ export class PayrollService {
       employeeName: `${p.employee.firstName} ${p.employee.lastName}`,
       employeeTitle: p.employee.title ?? '—',
       avatarUrl: p.employee.avatarUrl,
-      basicSalary: Number(p.basicSalary),
-      hra: Number(p.hra),
-      allowances: Number(p.allowances),
-      grossPay: Number(p.grossPay),
-      taxDeduction: Number(p.taxDeduction),
-      pfDeduction: Number(p.pfDeduction),
-      otherDeductions: Number(p.otherDeductions),
-      netPay: Number(p.netPay),
+      ...payslipAmounts(p),
       status: latestRun.status,
     }));
   }
@@ -66,17 +64,7 @@ export class PayrollService {
       orderBy: [{ payrollRun: { year: 'desc' } }, { payrollRun: { month: 'desc' } }],
     });
     // Decimal serializes to a JSON string; payslip pages do arithmetic on these.
-    return rows.map((p) => ({
-      ...p,
-      basicSalary: Number(p.basicSalary),
-      hra: Number(p.hra),
-      allowances: Number(p.allowances),
-      grossPay: Number(p.grossPay),
-      taxDeduction: Number(p.taxDeduction),
-      pfDeduction: Number(p.pfDeduction),
-      otherDeductions: Number(p.otherDeductions),
-      netPay: Number(p.netPay),
-    }));
+    return rows.map((p) => ({ ...p, ...payslipAmounts(p) }));
   }
 
   async getPayslip(id: string, user: JwtPayload) {
@@ -86,9 +74,9 @@ export class PayrollService {
         employee: {
           select: {
             firstName: true, lastName: true, employeeCode: true,
-            email: true, title: true,
+            email: true, title: true, pan: true, uan: true, esiNumber: true,
             department: { select: { name: true } },
-            org: { select: { name: true, address: true, taxId: true } },
+            org: { select: { name: true, address: true, taxId: true, tan: true } },
           },
         },
         payrollRun: true,
@@ -101,7 +89,12 @@ export class PayrollService {
     const isHr = ['SUPER_ADMIN', 'HR_ADMIN'].includes(user.role);
     if (!isOwner && !isHr) throw new ForbiddenException();
 
-    return payslip;
+    const run = payslip.payrollRun;
+    return {
+      ...payslip,
+      ...payslipAmounts(payslip),
+      payrollRun: { ...run, totalGross: Number(run.totalGross), totalNet: Number(run.totalNet), totalDeductions: Number(run.totalDeductions) },
+    };
   }
 
   async runPayroll(month: number, year: number, user: JwtPayload) {
@@ -115,7 +108,8 @@ export class PayrollService {
     if (existing) throw new ConflictException('Payroll has already been run for this month');
 
     const inMonth = { gte: toDate(first), lte: toDate(last) };
-    const [employees, holidays] = await Promise.all([
+    const fy = fyOfMonth(year, month);
+    const [employees, holidays, settingsRow] = await Promise.all([
       this.prisma.employee.findMany({
         where: {
           orgId,
@@ -130,20 +124,32 @@ export class PayrollService {
             where: { status: 'APPROVED', leaveType: 'UNPAID', startDate: { lte: inMonth.lte }, endDate: { gte: inMonth.gte } },
             select: { startDate: true, endDate: true, halfDay: true },
           },
+          ...statutorySelect(fy),
         },
       }),
       this.prisma.holiday.findMany({ where: { orgId, optional: false, date: inMonth }, select: { date: true } }),
+      this.prisma.payrollSettings.findUnique({ where: { orgId } }),
     ]);
     if (!employees.length) throw new BadRequestException('Nobody was employed in this month');
+
+    const settings = settingsFrom(settingsRow);
+    const earlier = await this.earlierPayslips(orgId, fy, month, employees.map((e) => e.id));
 
     const closed = new Set(holidays.map((h) => toKey(h.date)));
     const workingDays = [...eachDay(first, last)].filter((d) => org.workDays.includes(weekday(d)) && !closed.has(d));
     const pay = employees.map((e) => {
       const revisions = e.salaryRevisions.map((r) => ({ annualSalary: Number(r.annualSalary), effectiveFrom: toKey(r.effectiveFrom) }));
-      const { annualSalary } = monthSalary(revisions, { first, last }, e, Number(e.salary));
-      return { employeeId: e.id, ...monthlyPay(annualSalary, payDays(workingDays, e, e.leaveRequests)) };
+      const { annualSalary, segments } = monthSalary(revisions, { first, last }, e, Number(e.salary));
+      return {
+        employeeId: e.id,
+        ...statutoryPay({
+          year, month, annualSalary, currentAnnualSalary: segments.at(-1)?.annualSalary ?? annualSalary,
+          days: payDays(workingDays, e, e.leaveRequests), settings, earlier: earlier.get(e.id) ?? [], ...statutoryInputs(e),
+        }),
+      };
     });
 
+    // One nested create: the run and all its payslips are saved together or not at all.
     return this.prisma.payrollRun.create({
       data: {
         orgId, month, year,
@@ -153,6 +159,15 @@ export class PayrollService {
         payslips: { create: pay },
       },
     });
+  }
+
+  /** Payslips of this company earlier in the financial year, for the tax projection and ESI coverage. */
+  private async earlierPayslips(orgId: string, fy: number, month: number, employeeIds: string[]) {
+    const rows = await this.prisma.payslip.findMany({
+      where: { employeeId: { in: employeeIds }, payrollRun: fyRunsWhere(orgId, fy) },
+      select: earlierSlipSelect,
+    });
+    return earlierByEmployee(rows, month);
   }
 
   async getInsights(user: JwtPayload) {

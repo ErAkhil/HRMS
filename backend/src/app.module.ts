@@ -51,6 +51,8 @@ import { DocumentsModule } from './documents/documents.module';
 import { AnnouncementsModule } from './announcements/announcements.module';
 import { RecognitionModule } from './recognition/recognition.module';
 import { TimesheetsModule } from './timesheets/timesheets.module';
+import { TaxModule } from './tax/tax.module';
+import { BillingModule } from './billing/billing.module';
 
 @Module({
   providers: [
@@ -125,6 +127,8 @@ import { TimesheetsModule } from './timesheets/timesheets.module';
     AnnouncementsModule,
     RecognitionModule,
     TimesheetsModule,
+    TaxModule,
+    BillingModule,
       AiConversationsModule,
   ],
 })

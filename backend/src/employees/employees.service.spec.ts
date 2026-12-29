@@ -65,12 +65,31 @@ describe('EmployeesService.getOverview', () => {
       ? [{ departmentId: null, _count: { _all: 2 } }, { departmentId: 'd1', _count: { _all: 40 } }]
       : [{ employmentType: 'Full-time', _count: { _all: 41 } }, { employmentType: 'Intern', _count: { _all: 1 } }]));
     prisma.department.findMany.mockResolvedValue([{ id: 'd1', name: 'Sales' }]);
+    prisma.organization.findUniqueOrThrow.mockResolvedValue({ timezone: 'Asia/Kolkata', plan: 'PRO_PLUS' });
+    prisma.employee.count.mockResolvedValueOnce(3).mockResolvedValueOnce(2).mockResolvedValueOnce(5);
+    prisma.jobPosting.count.mockResolvedValue(4);
     await expect(service.getOverview(as('MANAGER'))).resolves.toEqual({
       total: 42,
+      onLeaveToday: 3,
+      joinedLast30Days: 2,
+      inactive: 5,
+      openPositions: 4,
       departments: [{ name: 'Sales', count: 40 }, { name: null, count: 2 }],
       employmentTypes: [{ name: 'Full-time', count: 41 }, { name: 'Intern', count: 1 }],
     });
     for (const [args] of prisma.employee.groupBy.mock.calls as [object][]) expect(args).toMatchObject({ where: { orgId: 'o1', isActive: true } });
+    for (const [args] of prisma.employee.count.mock.calls as [object][]) expect(args).toMatchObject({ where: { orgId: 'o1' } });
+    expect(prisma.jobPosting.count).toHaveBeenCalledWith({ where: { orgId: 'o1', isActive: true } });
+  });
+
+  it('gives no open positions on a plan without recruitment', async () => {
+    const { service, prisma, as } = setup();
+    prisma.employee.groupBy.mockResolvedValue([]);
+    prisma.department.findMany.mockResolvedValue([]);
+    prisma.organization.findUniqueOrThrow.mockResolvedValue({ timezone: 'Asia/Kolkata', plan: 'PRO' });
+    prisma.employee.count.mockResolvedValue(0);
+    await expect(service.getOverview(as('HR_ADMIN'))).resolves.toMatchObject({ openPositions: null });
+    expect(prisma.jobPosting.count).not.toHaveBeenCalled();
   });
 });
 

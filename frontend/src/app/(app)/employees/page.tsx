@@ -82,11 +82,7 @@ export default async function EmployeesPage({ searchParams }: Readonly<{ searchP
         </div>
       </div>
 
-      <EmployeesKpiRow
-        totalEmployees={totalEmployees}
-        activeEmployees={totalEmployees}
-        deptCount={deptBreakdown.length}
-      />
+      <EmployeesKpiRow overview={overview} deptCount={deptBreakdown.length} />
 
       <EmployeesDeptBreakdown
         totalEmployees={totalEmployees}

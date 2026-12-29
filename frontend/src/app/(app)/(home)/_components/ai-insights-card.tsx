@@ -133,7 +133,8 @@ function InsightsFooter() {
   );
 }
 
-export async function AIInsightsCard() {
+/** canAskAi: the AI assistant is a Pro Max feature, so lower plans get the figures without the link. */
+export async function AIInsightsCard({ canAskAi }: Readonly<{ canAskAi: boolean }>) {
   const { overdueTasks, pendingTasks, annualLeaveRemaining, checkedIn } =
     await getInsightsData().catch(orElse({
       overdueTasks: 0,
@@ -147,7 +148,7 @@ export async function AIInsightsCard() {
     <div className="flex h-full flex-col card overflow-hidden">
       <InsightsHeader />
       <InsightsBody insights={insights} />
-      <InsightsFooter />
+      {canAskAi && <InsightsFooter />}
     </div>
   );
 }

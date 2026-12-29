@@ -2,7 +2,8 @@ import type { LeaveType, PrismaClient } from "@prisma/client";
 import { compOffDaysFor } from "../../src/attendance/attendance-status.logic";
 import { entitlementFor } from "../../src/leave/leave-entitlement";
 import { leaveDays } from "../../src/leave/leave-dates";
-import { addDays, demoId, HISTORY_START, rng, weekday } from "./context";
+import { addDays, demoId, HISTORY_START, isSignInAccount, rng, weekday } from "./context";
+import { NEW_COMPANIES } from "./people-data";
 import type { TimeOrg } from "./time-data";
 import { FUTURE_END, place, type PlannedCredit, type PlannedLeave } from "./time-leave-plan";
 import { REASONS } from "./time-leave-text";
@@ -11,8 +12,9 @@ import { employment, hoursLater, maxDay, minDay, workingDays } from "./time-util
 const JAN = { from: "2027-01-01", to: "2027-01-31" };
 
 /**
- * The original sign-in accounts (ids without "demo_") in PRO and up get at least one valid comp-off credit and, most
- * of them, leave booked in January, so the pages people try first are never empty. Skipped once they have both.
+ * Sign-in accounts (isSignInAccount) in PRO and up get at least one valid comp-off credit and, most of them, leave
+ * booked in January, so the pages people try first are never empty. In the companies this fill created, managers get
+ * the same, so their comp-off pages are not thin. Skipped once they have both.
  */
 export async function topUpOriginals(db: PrismaClient, t: TimeOrg, today: string, now: Date, plan: { leaves: PlannedLeave[]; credits: PlannedCredit[] }) {
   const leaves: PlannedLeave[] = [];
@@ -22,8 +24,9 @@ export async function topUpOriginals(db: PrismaClient, t: TimeOrg, today: string
   const hasCredit = new Set([...earned.map((c) => c.employeeId), ...plan.credits.filter((c) => !c.revoked).map((c) => c.employeeId)]);
   const live = [...t.leave, ...plan.leaves].filter((l) => l.status === "APPROVED" || l.status === "PENDING");
 
+  const created = NEW_COMPANIES.some((c) => c.slug === t.org.slug);
   for (const e of t.emps) {
-    if (!e.isActive || e.id.startsWith("demo_")) continue;
+    if (!e.isActive || !(isSignInAccount(e.id) || (created && e.role === "MANAGER"))) continue;
     const r = rng(`topup:${e.id}`);
     const span = employment(e, HISTORY_START);
     const blocked = new Set(t.recordedDays.get(e.id));

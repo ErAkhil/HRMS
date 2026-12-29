@@ -122,6 +122,11 @@ export function setup(leaveBalances: object = {}) {
     organization: tx.organization,
     salaryRevision: { findMany: tx.salaryRevision.findMany },
     passwordResetToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    jobPosting: { count: jest.fn().mockResolvedValue(0) },
+    officeLocation: {
+      findFirst: jest.fn(({ where }: { where: { id: string; orgId: string } }) =>
+        Promise.resolve(where.id === 'loc1' && where.orgId === 'o1' ? { id: 'loc1' } : null)),
+    },
     invitation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     $transaction: jest.fn((work: ((client: typeof tx) => Promise<unknown>) | Promise<unknown>[]) => (Array.isArray(work) ? Promise.all(work) : work(tx))),
   };

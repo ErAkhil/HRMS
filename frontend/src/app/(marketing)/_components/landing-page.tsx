@@ -182,7 +182,7 @@ export function LandingPage() {
           <div className="grid gap-8 md:grid-cols-3">
             {[
               { step: "01", title: "Register your company", desc: "Create your organization account with your company name and admin email — takes under 2 minutes." },
-              { step: "02", title: "Add your team", desc: "Add employees, departments and managers. Each person gets their own login, and a Get started checklist shows what is left. CSV import is coming soon." },
+              { step: "02", title: "Add your team", desc: "Add employees, departments and managers. Each person gets their own login, and a Get started checklist shows what is left. Bring everyone in at once with a CSV import." },
               { step: "03", title: "Run everyday HR", desc: "Track attendance and leave from day one, then add payroll, reviews, hiring and the AI assistant as you grow." },
             ].map((s) => (
               <div key={s.step} className="relative pl-16">

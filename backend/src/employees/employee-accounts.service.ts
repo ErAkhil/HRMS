@@ -107,6 +107,12 @@ export class EmployeeAccountsService {
     if (!department) throw new BadRequestException('Department not found in your organization');
   }
 
+  private async assertOfficeInOrg(officeLocationId: string | null | undefined, user: JwtPayload) {
+    if (officeLocationId == null) return;
+    const office = await this.prisma.officeLocation.findFirst({ where: { id: officeLocationId, orgId: user.orgId }, select: { id: true } });
+    if (!office) throw new BadRequestException('Office not found in your organization');
+  }
+
   async update(id: string, dto: UpdateEmployeeDto, user: JwtPayload, ipAddress?: string) {
     const employee = await this.prisma.employee.findFirst({
       where: { id, orgId: user.orgId },
@@ -130,6 +136,7 @@ export class EmployeeAccountsService {
     const refusal = editRefusal({ id, managerId: employee.managerId, salary: before, role: employee.user.role }, user, dto, soleAdmin);
     if (refusal) throw new ForbiddenException(refusal);
     await this.assertDepartmentInOrg(dto.departmentId, user);
+    await this.assertOfficeInOrg(dto.officeLocationId, user);
     const managerChanges = dto.managerId !== undefined && dto.managerId !== employee.managerId;
     const departmentId = dto.departmentId ?? null;
 
@@ -155,6 +162,10 @@ export class EmployeeAccountsService {
             }, today, { salary: current, startDate }),
           }),
           ...(manager !== undefined && { managerId: manager?.id ?? null }),
+          ...(dto.pan !== undefined && { pan: dto.pan }),
+          ...(dto.uan !== undefined && { uan: dto.uan }),
+          ...(dto.esiNumber !== undefined && { esiNumber: dto.esiNumber }),
+          ...(dto.officeLocationId !== undefined && { officeLocationId: dto.officeLocationId }),
         },
       });
       return { updated, manager };

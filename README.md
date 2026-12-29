@@ -293,7 +293,7 @@ The API refuses features outside the company's plan. The limits match the sideba
 | Plan | Adds |
 |---|---|
 | Basic | Employees, attendance, leave, calendars, announcements, reading one's own payslips from earlier runs |
-| Pro | Payroll, claims, tasks, timesheets, performance, documents and HR letters, helpdesk, recognition, pulse surveys |
+| Pro | Payroll with PF, ESI, professional tax and TDS, tax declarations and Form 16, claims, tasks, timesheets, performance, documents and HR letters, helpdesk, recognition, pulse surveys |
 | Pro Plus | Recruitment, learning, reports, payroll and performance analytics, company assets |
 | Pro Max | Onboarding and offboarding, channels, direct messages, meetings, AI assistant |
 
@@ -352,7 +352,6 @@ There are no open roles, so `/careers/introduce` lets anyone introduce themselve
 - **Recognition**: anyone can thank an active colleague with a badge, up to 10 times a company day. The leaderboard lists the top 8 and says how many people were recognised.
 - **Pulse surveys** store who answered apart from what they answered, with no link between the two. Results appear at 5 answers and then change only in steps of 5 while the survey is open, so comparing two views never singles out one answer.
 - **Timesheets** run Monday to Sunday in the company's time zone. A week can be edited while it is a draft or was sent back; once submitted it is locked. Hours can be logged against open company projects and one's own tasks (a task logged before it was reassigned stays usable), only for days the person was employed. A task with hours on a submitted or approved week can't be deleted. The person's manager or HR approves; nobody approves their own.
-- Indian statutory payroll (PF, ESI, professional tax, TDS, Form 16) is planned in [docs/statutory-payroll-plan.md](docs/statutory-payroll-plan.md) and waits on the owner's decisions.
 
 ## How attendance works
 
@@ -387,22 +386,32 @@ There are no open roles, so `/careers/introduce` lets anyone introduce themselve
 
 ## How payroll works
 
-Salaries are stored as **annual gross**. The calculation is in `backend/src/payroll/payroll.logic.ts`.
+Salaries are stored as **annual gross**. A month is worked out by `statutoryPay()` in `backend/src/payroll/statutory-pay.logic.ts`; the rules are in `backend/src/payroll/statutory/`, and every rate is in `rules-fy2026.ts` alone. Decisions and reasons: [docs/statutory-payroll-plan.md](docs/statutory-payroll-plan.md).
+
+**A chartered accountant has not reviewed these rules yet.** Check them, and a few sample payslips, before a real company runs payroll on them.
 
 - Gross pay for a full month is one twelfth of the annual salary.
-- Gross is split into basic, HRA (40% of basic) and allowances (10% of basic).
+- Gross is split into basic, HRA and allowances. By default basic is gross ÷ 1.5 and HRA 40% of basic (Payroll Settings can set basic as 50–90% of gross and the HRA share).
+- **PF**: 12% from the employee on the PF wage; the employer's 12% is EPS (8.33% of up to ₹15,000) and EPF (the rest). The PF wage is the labour-code wage (basic, plus anything over 50% of gross that sits outside basic), capped at ₹15,000 unless the company pays on the full basic. Sources disagree on whether the ceiling rose to ₹25,000 in September 2026, so the ceiling is a setting.
+- **ESI**: 0.75% from the employee and 3.25% from the employer, when the labour-code wage is up to ₹21,000. Cover is fixed for each April–September and October–March period by the first month of it.
+- **Professional tax** comes from the office the person is linked to (state, monthly amount, and a February amount where the state charges more). No office, or an office in Chandigarh or Delhi, means none.
+- **Income tax (TDS)**: each person is on the new regime unless they chose the old one. They may change once a financial year, until the company's cut-off day (30 April by default); HR may set it any time. The year's tax is projected from pay already received this financial year (earlier payslips, plus pay from before Monja that HR enters as earlier income), this month, and the current salary for the months left. TDS is what is still owed, spread over the months left including this one. New regime: ₹75,000 standard deduction, slabs from 4 lakh, no tax up to 12 lakh of taxable income (with marginal relief above it). Old regime: ₹50,000 standard deduction, professional tax, HRA exemption on rent, and approved declarations (80C including employee PF up to ₹1.5 lakh, 80D, home-loan interest, NPS, education loan, donations). Surcharge above 50 lakh and 4% cess in both.
+- **Declarations**: employees on the old regime declare savings with proof (a document of type Tax proof) on My Tax. HR approves (possibly a lower amount) or rejects with a note; nobody reviews their own. Only approved amounts count.
+- **Form 16 Part B** and a yearly statement print from My Tax and, for HR, from Tax by Person. HR sees the PF, ESI, professional tax and TDS totals of each run, with a CSV, on "PF, ESI & TDS".
+- Each deduction is rounded to the nearest rupee. TDS never takes net pay below zero; the full amount owed is kept on the payslip.
 - Joiners and leavers are paid for the working days they were employed. Working days follow the company's work week and holidays.
 - Approved unpaid leave appears under "Other deductions".
 - Claims: the owner can edit or withdraw a pending one. The same claim twice within 2 minutes is refused, and dates must be within the last year and after the start date.
-- Tax is 10% of gross after unpaid leave. PF is 12% of basic after unpaid leave.
+- PF, ESI and professional tax are worked out on what was earned after unpaid leave.
 - Someone deactivated without a planned exit is paid up to that day. People deactivated before 23 December 2026 may have no last day, and a run leaves them out: check them first.
 - Payroll runs once per month and can't be run for a month that hasn't started in the company's time zone. A failed run saves nothing.
 
-Example: 180,000 a year gives 15,000 gross and 12,300 net for a full month.
+Example: 180,000 a year gives 15,000 gross for a full month: basic 10,000, HRA 4,000, allowances 1,000; PF 1,200, ESI 113, no TDS on the new regime and no professional tax, so 13,687 net. The employer also pays EPF 367, EPS 833 and ESI 488.
 
 **Limits to know about:**
 
-- Tax and PF are flat rates, not real tax rules.
+- Payslips from runs before statutory payroll (October and November 2026 on databases filled before it) used a flat 10% tax and 12% PF of basic; they keep those amounts and show no regime.
+- Not built: PF ECR and ESI return files, TDS returns (Form 24Q), Form 16 Part A (it comes from TRACES), rounding of taxable income to ₹10, senior-citizen slabs, the 80G and 80D sub-limits, and professional tax by state slab (HR enters each office's amount).
 - Each month is paid at the annual salaries in force on its days, from the salary history (`salary_revisions`). A salary change can be dated (`salaryEffectiveFrom`): by default today in the company's time zone, never before the start date, at most a year ahead, and never in or before the latest month payroll has run, because those payslips can't be redone (the reply names the first day allowed). The same day twice replaces that entry.
 - A change in the middle of a month splits it by calendar days: the sum of (annual / 12) × days at that rate / days in the month. The joining or leaving share of working days and unpaid leave then apply as before.
 - A future-dated change becomes the current salary on its day (hourly job `salary-revisions-due`). Someone with no history is paid their current salary.
@@ -410,6 +419,17 @@ Example: 180,000 a year gives 15,000 gross and 12,300 net for a full month.
 - Absences are not deducted. The monthly attendance export lists them.
 - Unpaid leave approved after a run isn't picked up, and a run can't be redone.
 - Runs processed before December 2026 treated the annual salary as monthly pay, so their amounts are far too high.
+
+## Billing
+
+Companies pay for a plan online with Razorpay (cards, UPI, netbanking) on the Upgrade page, for 1, 3 or 12 months. Prices include 18% GST: ₹2,499 is ₹2,117.80 plus ₹381.20 GST. Prices and the GST rate live only in `backend/src/billing/billing.logic.ts`, and the payment history shows the GST part of each payment. A payment is applied once, whether the browser or Razorpay's webhook reports it first, and every server sees the new plan. Downgrades aren't sold, nor a plan with fewer seats than the company's active people. When a paid period ends and 3 days of grace pass, the company returns to Basic; the Upgrade page warns from 7 days before. Companies whose plan a super admin set by hand are never changed by this.
+
+To go live:
+
+1. Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in the API's environment (test keys start `rzp_test_`; live keys need Razorpay's approval).
+2. In the Razorpay dashboard add a webhook to `https://<api-domain>/api/v1/billing/webhook` for `payment.captured`, `payment.failed` and `order.paid`, and put its secret in `RAZORPAY_WEBHOOK_SECRET`.
+3. Turn on automatic capture in Razorpay's payment settings.
+4. Restart the API and pay once with a test card or test UPI.
 
 ## Long lists
 
@@ -465,7 +485,7 @@ bash scripts/backup-db.sh [--verify] [postgres-url]
 
 - Channel calls connect two people only. The first person to accept takes the call.
 - Calls between different networks may fail, because there is no TURN relay server.
-- There is no online billing yet. A company that wants a paid plan writes to sales, and a super admin sets the plan.
+- Online payment needs Razorpay keys (see Billing). Without them, a company that wants a paid plan writes to sales and a super admin sets the plan. An upgrade during a paid period isn't prorated, and there are no GST invoices yet (only the GST part on the Upgrade page).
 - The Email Log stores only subjects, so invitation links and sign-up codes can be read only in the API console while SMTP is off.
 - The careers form has no file upload; people share a LinkedIn or portfolio link instead.
 - Approving or rejecting a claim and its audit log entry are saved separately. If the audit entry fails, the decision still stands.
@@ -477,7 +497,6 @@ bash scripts/backup-db.sh [--verify] [postgres-url]
 - Roster shifts saved before 23 December 2026 on a server set to Indian time are stored one day early.
 - The audit page shows and exports the newest 500 events and says so when there are more. Choose shorter dates to get the rest.
 - `npm audit --omit=dev` in `backend/` still lists 4 warnings. They come from Prisma's command-line tools and need Prisma 8, which is not a stable release yet.
-- On Basic, Pro and Pro+ plans the personal dashboard still shows a Channels card ("No channels yet"), though chat is a Pro Max feature.
 - One API server on a busy 16 GB laptop serves about 40–60 requests a second. More servers behind a load balancer with Redis work correctly (sign-out, plan changes, limits, live events and jobs all checked), but extra throughput needs extra machines, not extra processes on the same one.
 
 ## More

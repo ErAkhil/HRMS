@@ -5,29 +5,14 @@ import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import Link from "next/link";
 import { buildPayslipHtml, fmt } from "./payslip-print";
+import { deductions, earnings, isStatutory, totalDeductions, type PayslipData } from "./payslip-lines";
+import { LinesTable, StatutorySection } from "./payslip-tables";
+import { regimeLabel } from "@/app/(app)/tax/_components/tax-breakdown";
 
 const MONTH_NAMES = [
   "", "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
 ];
-
-export interface PayslipData {
-  id: string;
-  basicSalary: number;
-  hra: number;
-  allowances: number;
-  grossPay: number;
-  taxDeduction: number;
-  pfDeduction: number;
-  otherDeductions: number;
-  netPay: number;
-  payrollRun: {
-    month: number;
-    year: number;
-    status: string;
-  };
-  createdAt: string;
-}
 
 interface PayslipsClientProps {
   payslips: PayslipData[];
@@ -73,8 +58,6 @@ export function PayslipsClient({ payslips, orgName, employeeName }: Readonly<Pay
       </div>
     );
   }
-
-  const totalDeductions = active.taxDeduction + active.pfDeduction + active.otherDeductions;
 
   return (
     <div className="page-container">
@@ -149,6 +132,7 @@ export function PayslipsClient({ payslips, orgName, employeeName }: Readonly<Pay
                     Status:{" "}
                     <span className="font-semibold capitalize">{active.payrollRun.status.toLowerCase()}</span>
                   </p>
+                  {active.taxRegime && <p className="text-muted">Tax: {regimeLabel(active.taxRegime)}</p>}
                 </div>
               </div>
             </div>
@@ -164,75 +148,9 @@ export function PayslipsClient({ payslips, orgName, employeeName }: Readonly<Pay
                 </p>
               </div>
 
-              {/* Earnings & Deductions side by side */}
               <div className="grid gap-5 md:grid-cols-2">
-                {/* Earnings */}
-                <div>
-                  <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">Earnings</p>
-                  <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="thead-row">
-                        <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">Component</th>
-                        <th className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">Amount</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr className="tr-body">
-                        <td className="px-3 py-2 text-dark dark:text-white">Basic Salary</td>
-                        <td className="px-3 py-2 text-right font-medium text-emerald-dark dark:text-emerald">{fmt(active.basicSalary)}</td>
-                      </tr>
-                      <tr className="tr-body">
-                        <td className="px-3 py-2 text-dark dark:text-white">HRA</td>
-                        <td className="px-3 py-2 text-right font-medium text-emerald-dark dark:text-emerald">{fmt(active.hra)}</td>
-                      </tr>
-                      <tr className="tr-body">
-                        <td className="px-3 py-2 text-dark dark:text-white">Allowances</td>
-                        <td className="px-3 py-2 text-right font-medium text-emerald-dark dark:text-emerald">{fmt(active.allowances)}</td>
-                      </tr>
-                      <tr className="thead-row">
-                        <td className="px-3 py-2 text-sm font-bold text-dark dark:text-white">Gross Earnings</td>
-                        <td className="px-3 py-2 text-right text-sm font-bold text-dark dark:text-white">{fmt(active.grossPay)}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                  </div>
-                </div>
-
-                {/* Deductions */}
-                <div>
-                  <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">Deductions</p>
-                  <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="thead-row">
-                        <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">Component</th>
-                        <th className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-dark-5 dark:text-dark-6">Amount</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr className="tr-body">
-                        <td className="px-3 py-2 text-dark dark:text-white">Provident Fund</td>
-                        <td className="px-3 py-2 text-right font-medium text-rose-dark dark:text-rose">{fmt(active.pfDeduction)}</td>
-                      </tr>
-                      <tr className="tr-body">
-                        <td className="px-3 py-2 text-dark dark:text-white">Income Tax (TDS)</td>
-                        <td className="px-3 py-2 text-right font-medium text-rose-dark dark:text-rose">{fmt(active.taxDeduction)}</td>
-                      </tr>
-                      {active.otherDeductions > 0 && (
-                        <tr className="tr-body">
-                          <td className="px-3 py-2 text-dark dark:text-white">Other Deductions</td>
-                          <td className="px-3 py-2 text-right font-medium text-rose-dark dark:text-rose">{fmt(active.otherDeductions)}</td>
-                        </tr>
-                      )}
-                      <tr className="thead-row">
-                        <td className="px-3 py-2 text-sm font-bold text-dark dark:text-white">Total Deductions</td>
-                        <td className="px-3 py-2 text-right text-sm font-bold text-rose-dark dark:text-rose">{fmt(totalDeductions)}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                  </div>
-                </div>
+                <LinesTable title="Earnings" lines={earnings(active)} totalLabel="Gross Earnings" total={active.grossPay} tone="earn" />
+                <LinesTable title="Deductions" lines={deductions(active)} totalLabel="Total Deductions" total={totalDeductions(active)} tone="deduct" />
               </div>
 
               {/* Net Pay */}
@@ -250,6 +168,8 @@ export function PayslipsClient({ payslips, orgName, employeeName }: Readonly<Pay
                   </div>
                 </div>
               </div>
+
+              {isStatutory(active) && <StatutorySection payslip={active} />}
 
               {/* Actions */}
               <div className="flex flex-wrap gap-3 divider pt-4">

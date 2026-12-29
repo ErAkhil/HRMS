@@ -1,6 +1,6 @@
 # Indian statutory payroll: plan and decisions
 
-Status: decisions made (25 Dec 2026), not built yet. Nothing here changes pay until it is built and checked.
+Status: decisions made 25 Dec 2026; steps 1–5 built 29 Dec 2026 (see README, How payroll works). Still open: the chartered accountant review (decision 6), and filing files (PF ECR, ESI, Form 24Q).
 
 ## Why
 

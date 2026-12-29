@@ -5,6 +5,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { AssignManagerDto, MAX_BULK_MANAGER } from './dto/assign-manager.dto';
+import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { EmployeesController } from './employees.controller';
 import { setup, type Setup } from './employees.mock-spec';
 
@@ -67,6 +68,45 @@ describe('EmployeesService.create', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
     await create('HR_ADMIN', { departmentId: 'd1' });
     expect(tx.employee.create).toHaveBeenCalledWith({ data: expect.objectContaining({ departmentId: 'd1' }) as unknown });
+  });
+});
+
+describe('tax ids and office', () => {
+  const base = { firstName: 'A', lastName: 'B', title: 'T', salary: 1 };
+
+  it('saves PAN, UAN, ESI number and an office of the same company', async () => {
+    const { accounts, prisma, as } = setup();
+    await accounts.update('e1', { ...base, pan: 'ABCPE1234F', uan: '100123456789', esiNumber: '1234567890', officeLocationId: 'loc1' }, as('HR_ADMIN'));
+    const [[{ data }]] = prisma.employee.update.mock.calls as [[{ data: object }]];
+    expect(data).toMatchObject({ pan: 'ABCPE1234F', uan: '100123456789', esiNumber: '1234567890', officeLocationId: 'loc1' });
+  });
+
+  it("refuses another company's office and leaves the record alone", async () => {
+    const { accounts, prisma, as } = setup();
+    await expect(accounts.update('e1', { ...base, officeLocationId: 'loc-other' }, as('HR_ADMIN'))).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.employee.update).not.toHaveBeenCalled();
+  });
+
+  it('keeps tax ids that are left out', async () => {
+    const { accounts, prisma, as } = setup();
+    await accounts.update('e1', base, as('HR_ADMIN'));
+    const [[{ data }]] = prisma.employee.update.mock.calls as [[{ data: object }]];
+    expect(data).not.toHaveProperty('pan');
+    expect(data).not.toHaveProperty('officeLocationId');
+  });
+
+  it('checks the formats, upper-cases PAN and treats blank as clear', async () => {
+    const check = async (fields: object) => {
+      const dto = plainToInstance(UpdateEmployeeDto, { ...base, ...fields });
+      return { dto, errors: (await validate(dto)).map((e) => e.property) };
+    };
+    expect((await check({ pan: 'abcpe1234f' })).dto.pan).toBe('ABCPE1234F');
+    expect((await check({ pan: 'ABC1234' })).errors).toContain('pan');
+    expect((await check({ uan: '12345' })).errors).toContain('uan');
+    expect((await check({ esiNumber: '12ab' })).errors).toContain('esiNumber');
+    const blank = await check({ pan: '  ', uan: '' });
+    expect(blank.dto.pan).toBeNull();
+    expect(blank.errors).toEqual([]);
   });
 });
 
