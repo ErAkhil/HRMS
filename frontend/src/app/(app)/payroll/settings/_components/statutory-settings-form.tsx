@@ -6,6 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Toast } from "@/components/ui/toast";
 import { runAction } from "@/lib/run-action";
 import { savePayrollSettings, type PayrollSettings } from "@/lib/actions/payroll-settings";
+import { TaxNumbersSection } from "./tax-numbers-section";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -19,6 +20,8 @@ type Form = {
   hraPercent: string;
   cutoffMonth: string;
   cutoffDay: string;
+  tan: string;
+  pan: string;
 };
 
 function toForm(s: PayrollSettings): Form {
@@ -33,6 +36,8 @@ function toForm(s: PayrollSettings): Form {
     hraPercent: String(s.hraPercent),
     cutoffMonth: month ?? "04",
     cutoffDay: String(Number(day ?? 30)),
+    tan: s.tan ?? "",
+    pan: s.pan ?? "",
   };
 }
 
@@ -63,6 +68,8 @@ export function StatutorySettingsForm({ settings }: Readonly<{ settings: Payroll
       basicPercent: form.customStructure ? Number(form.basicPercent) : null,
       hraPercent: Number(form.hraPercent),
       regimeCutoff: `${form.cutoffMonth}-${form.cutoffDay.padStart(2, "0")}`,
+      tan: form.tan.trim().toUpperCase() || null,
+      pan: form.pan.trim().toUpperCase() || null,
     };
     startTransition(async () => {
       const result = await runAction(() => savePayrollSettings(data));
@@ -137,6 +144,8 @@ export function StatutorySettingsForm({ settings }: Readonly<{ settings: Payroll
             </div>
           </div>
         </Section>
+
+        <TaxNumbersSection tan={form.tan} pan={form.pan} onChange={set} />
       </div>
       <div className="flex justify-end">
         <button type="submit" disabled={isPending} className="btn-primary disabled:opacity-60">{isPending ? "Saving…" : "Save settings"}</button>

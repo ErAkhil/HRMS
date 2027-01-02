@@ -1,13 +1,10 @@
 "use client";
 
 import { cn } from "@/lib/utils";
+import { formatPaise } from "./format-paise";
 import type { BillingMonths, BillingStatus, PaidPlanName } from "@/lib/actions/billing";
 
 export const MONTH_LABELS: Record<BillingMonths, string> = { 1: "1 month", 3: "3 months", 12: "12 months" };
-
-export function formatPaise(paise: number): string {
-  return `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-}
 
 export function MonthsPicker({ months, options, onChange }: Readonly<{ months: BillingMonths; options: BillingMonths[]; onChange: (m: BillingMonths) => void }>) {
   return (

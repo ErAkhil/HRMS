@@ -8,6 +8,7 @@ import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import { BillingService } from './billing.service';
 import { BillingApplyService } from './billing-apply.service';
 import { RazorpayClient } from './razorpay.client';
+import { InvoiceService } from './invoice.service';
 import { addMonths } from './billing.logic';
 
 const SECRET = 'key_secret';
@@ -24,7 +25,9 @@ function setup(opts: { orgPlan?: Plan; subStatus?: string; active?: number; rows
   const rows: Row[] = opts.rows ?? [];
   const sub = opts.subStatus ? { plan: org.plan, status: opts.subStatus, currentPeriodEnd: NOW } : null;
   const byOrder = (id: string) => rows.find((r) => r.razorpayOrderId === id);
+  const invoices: { paymentId: string; fy: number; seq: number; number: string }[] = [];
   const db = {
+    $executeRaw: jest.fn().mockResolvedValue(1),
     $queryRaw: jest.fn((sql: TemplateStringsArray, id: string) => Promise.resolve(sql.join('').includes('billing_payments') ? [byOrder(id)].filter(Boolean).map((r) => ({ ...r })) : [{ id }])),
     organization: {
       findUnique: jest.fn().mockResolvedValue(org),
@@ -34,6 +37,10 @@ function setup(opts: { orgPlan?: Plan; subStatus?: string; active?: number; rows
     employee: { count: jest.fn().mockResolvedValue(opts.active ?? 5), findFirst: jest.fn().mockResolvedValue({ firstName: 'Hema', lastName: 'Rao', phone: '9999999999' }) },
     user: { findUnique: jest.fn().mockResolvedValue({ email: 'hr@acme.com' }) },
     auditLog: { create: jest.fn().mockResolvedValue({}) },
+    billingInvoice: {
+      aggregate: jest.fn(() => Promise.resolve({ _max: { seq: invoices.length ? Math.max(...invoices.map((i) => i.seq)) : null } })),
+      create: jest.fn((a: { data: (typeof invoices)[number] }) => { invoices.push(a.data); return Promise.resolve(a.data); }),
+    },
     billingPayment: {
       findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn().mockResolvedValue(rows.length),
@@ -52,9 +59,10 @@ function setup(opts: { orgPlan?: Plan; subStatus?: string; active?: number; rows
   const prisma = { ...db, $transaction: jest.fn((fn: (tx: typeof db) => Promise<unknown>) => fn(db)) };
   const plans = { invalidate: jest.fn() };
   const events = { emitToOrg: jest.fn() };
-  const apply = new BillingApplyService(prisma as unknown as PrismaService, plans as unknown as PlanService, events as unknown as EventsGateway);
+  const invoiceService = new InvoiceService(prisma as unknown as PrismaService);
+  const apply = new BillingApplyService(prisma as unknown as PrismaService, plans as unknown as PlanService, events as unknown as EventsGateway, invoiceService);
   const service = new BillingService(prisma as unknown as PrismaService, new RazorpayClient(), apply);
-  return { service, apply, prisma, rows, org, plans, events };
+  return { service, apply, prisma, rows, org, plans, events, invoices };
 }
 
 const row = (over: Partial<Row> = {}): Row => ({
@@ -130,6 +138,27 @@ describe('verify and apply', () => {
     expect(prisma.billingPayment.update).toHaveBeenCalledTimes(1);
     expect(prisma.auditLog.create).toHaveBeenCalledTimes(1);
     expect(plans.invalidate).toHaveBeenCalledTimes(1);
+  });
+
+  it('issues one invoice in the same transaction, and none on a repeat', async () => {
+    const { apply, prisma, invoices } = setup({ rows: [row({ months: 3, amount: 749_700 })] });
+    await apply.markPaid('order_A', 'pay_1', 'checkout', 'org1', NOW);
+    expect(invoices).toEqual([expect.objectContaining({ paymentId: 'bp1', orgId: 'org1', fy: 2026, seq: 1, number: 'MJ/26-27/00001', issuedAt: NOW, total: 749_700 })]);
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    await apply.markPaid('order_A', 'pay_1', 'webhook', undefined, NOW);
+    expect(invoices).toHaveLength(1);
+  });
+
+  it('lists the invoice with each payment, null until paid', async () => {
+    const { service, prisma } = setup();
+    prisma.billingPayment.findMany.mockResolvedValue([
+      { id: 'bp1', amount: 249_900, status: 'PAID', invoice: { id: 'inv1', number: 'MJ/26-27/00001' } },
+      { id: 'bp2', amount: 249_900, status: 'CREATED', invoice: null },
+    ]);
+    const { payments } = await service.status(user());
+    expect(payments[0]).toMatchObject({ id: 'bp1', invoiceId: 'inv1', invoiceNumber: 'MJ/26-27/00001', taxable: 211_780, gst: 38_120 });
+    expect(payments[1]).toMatchObject({ invoiceId: null, invoiceNumber: null });
+    expect(payments[0]).not.toHaveProperty('invoice');
   });
 
   it('extends a renewal from the end already paid for', async () => {

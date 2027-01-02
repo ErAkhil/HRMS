@@ -10,6 +10,7 @@ const ADMINS: UserRole[] = ["SUPER_ADMIN", "HR_ADMIN"];
 const EXTRA_RULES: Record<string, Rule> = {
   "/pages/settings": { roles: ADMINS },
   "/employees/profile": { roles: ["SUPER_ADMIN", "HR_ADMIN", "MANAGER"] },
+  "/upgrade/invoices": { roles: ADMINS },
 };
 
 type NavNode = { url?: string; roles?: readonly string[]; minPlan?: string; items?: readonly NavNode[] };

@@ -18,6 +18,8 @@ export const PF = {
   epsBp: 833,
   /** CA to confirm: EPS is always on wages up to 15,000 a month, whatever PF wage the company chooses. */
   epsWageCap: 15_000,
+  /** CA to confirm: EDLI wages are PF wages up to 15,000 a month (ECR file). */
+  edliWageCap: 15_000,
   /** CA to confirm: default PF wage ceiling. Reports of a rise to 25,000 from Sept 2026 conflict, so it is a company setting. */
   defaultWageCeiling: 15_000,
 } as const;

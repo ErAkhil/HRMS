@@ -3,8 +3,12 @@ import { requireRole } from "@/lib/session";
 import { orElse } from "@/lib/or-else";
 import { getPayrollRuns } from "@/lib/actions/payroll";
 import { getRunStatutory } from "@/lib/actions/payroll-statutory";
+import { getTdsChallan } from "@/lib/actions/payroll-filings";
+import { companyToday } from "@/lib/company-today";
 import { PayrollHrNav } from "../_components/payroll-hr-nav";
 import { StatutoryClient } from "./_components/statutory-client";
+import { FilingFilesCard } from "./_components/filing-files-card";
+import { TdsChallanCard } from "./_components/tds-challan-card";
 
 export const metadata = { title: "PF, ESI and TDS" };
 
@@ -20,7 +24,10 @@ export default async function StatutoryPage({ searchParams }: Readonly<{ searchP
   const run = runs?.find((r) => r.id === wanted) ?? runs?.[0];
   if (wanted && runs && run && run.id !== wanted) redirect(`/payroll/statutory?run=${encodeURIComponent(run.id)}`);
 
-  const figures = run ? await getRunStatutory(run.id).catch(orElse(null)) : null;
+  const [figures, challan, today] = run
+    ? await Promise.all([getRunStatutory(run.id).catch(orElse(null)), getTdsChallan(run.id).catch(orElse(undefined)), companyToday()])
+    : [null, undefined, null];
+  const label = run ? `${MONTHS[run.month - 1]} ${run.year}` : "";
 
   return (
     <div className="page-container">
@@ -40,6 +47,24 @@ export default async function StatutoryPage({ searchParams }: Readonly<{ searchP
           runs={runs.map((r) => ({ id: r.id, label: `${MONTHS[r.month - 1]} ${r.year}` }))}
           runId={run.id}
           figures={figures}
+          filings={
+            <>
+              <FilingFilesCard key={`files-${run.id}`} runId={run.id} label={label} />
+              {figures && challan !== undefined && today ? (
+                <TdsChallanCard
+                  key={`challan-${run.id}`}
+                  runId={run.id}
+                  label={label}
+                  minDate={`${run.year}-${String(run.month).padStart(2, "0")}-01`}
+                  maxDate={today.iso}
+                  tds={figures.tds.total}
+                  challan={challan}
+                />
+              ) : (
+                <div className="card card-p text-sm text-dark-5 dark:text-dark-6">Couldn&apos;t load the TDS challan for {label}. Please try again.</div>
+              )}
+            </>
+          }
         />
       )}
     </div>

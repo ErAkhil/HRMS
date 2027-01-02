@@ -398,6 +398,8 @@ Salaries are stored as **annual gross**. A month is worked out by `statutoryPay(
 - **Income tax (TDS)**: each person is on the new regime unless they chose the old one. They may change once a financial year, until the company's cut-off day (30 April by default); HR may set it any time. The year's tax is projected from pay already received this financial year (earlier payslips, plus pay from before Monja that HR enters as earlier income), this month, and the current salary for the months left. TDS is what is still owed, spread over the months left including this one. New regime: ₹75,000 standard deduction, slabs from 4 lakh, no tax up to 12 lakh of taxable income (with marginal relief above it). Old regime: ₹50,000 standard deduction, professional tax, HRA exemption on rent, and approved declarations (80C including employee PF up to ₹1.5 lakh, 80D, home-loan interest, NPS, education loan, donations). Surcharge above 50 lakh and 4% cess in both.
 - **Declarations**: employees on the old regime declare savings with proof (a document of type Tax proof) on My Tax. HR approves (possibly a lower amount) or rejects with a note; nobody reviews their own. Only approved amounts count.
 - **Form 16 Part B** and a yearly statement print from My Tax and, for HR, from Tax by Person. HR sees the PF, ESI, professional tax and TDS totals of each run, with a CSV, on "PF, ESI & TDS".
+- **Filing files** ("PF, ESI & TDS", per run): the EPFO ECR 2.0 text file to upload on the unified portal, an ESI CSV to paste into ESIC's monthly contribution Excel template (days paid, wages, reason code 2 and last day for leavers), and professional tax by office. People with a missing or malformed UAN, ESI number or PAN are left out of a file and listed under it. HR records the challan that paid each month's TDS (BSR code, deposit date, serial) on the same page.
+- **TDS returns (24Q)**: the TDS Returns page shows each quarter's months, challans and gaps (TAN or company PAN missing, a month without a challan or paid short, someone with TDS but no PAN) and gives the challan sheet, the deductee sheet (Annexure I) and, in Q4, the salary sheet (Annexure II) as CSVs to import into Protean's Return Preparation Utility, which makes the file to upload. Only processed runs count. Category is G for everyone, because date of birth and gender aren't stored. TAN and company PAN are set on Payroll Settings.
 - Each deduction is rounded to the nearest rupee. TDS never takes net pay below zero; the full amount owed is kept on the payslip.
 - Joiners and leavers are paid for the working days they were employed. Working days follow the company's work week and holidays.
 - Approved unpaid leave appears under "Other deductions".
@@ -411,7 +413,7 @@ Example: 180,000 a year gives 15,000 gross for a full month: basic 10,000, HRA 4
 **Limits to know about:**
 
 - Payslips from runs before statutory payroll (October and November 2026 on databases filled before it) used a flat 10% tax and 12% PF of basic; they keep those amounts and show no regime.
-- Not built: PF ECR and ESI return files, TDS returns (Form 24Q), Form 16 Part A (it comes from TRACES), rounding of taxable income to ₹10, senior-citizen slabs, the 80G and 80D sub-limits, and professional tax by state slab (HR enters each office's amount).
+- Not built: the FVU file for 24Q itself (Protean's utility makes it from the CSVs), Form 16 Part A (it comes from TRACES), rounding of taxable income to ₹10, senior-citizen slabs, the 80G and 80D sub-limits, and professional tax by state slab (HR enters each office's amount).
 - Each month is paid at the annual salaries in force on its days, from the salary history (`salary_revisions`). A salary change can be dated (`salaryEffectiveFrom`): by default today in the company's time zone, never before the start date, at most a year ahead, and never in or before the latest month payroll has run, because those payslips can't be redone (the reply names the first day allowed). The same day twice replaces that entry.
 - A change in the middle of a month splits it by calendar days: the sum of (annual / 12) × days at that rate / days in the month. The joining or leaving share of working days and unpaid leave then apply as before.
 - A future-dated change becomes the current salary on its day (hourly job `salary-revisions-due`). Someone with no history is paid their current salary.
@@ -430,6 +432,8 @@ To go live:
 2. In the Razorpay dashboard add a webhook to `https://<api-domain>/api/v1/billing/webhook` for `payment.captured`, `payment.failed` and `order.paid`, and put its secret in `RAZORPAY_WEBHOOK_SECRET`.
 3. Turn on automatic capture in Razorpay's payment settings.
 4. Restart the API and pay once with a test card or test UPI.
+
+**Invoices.** Each paid payment gets a GST invoice, numbered in one series per financial year for all companies (MJ/26-27/00001), issued in the same transaction that marks it paid and printable from the payment history. Same state as the seller: CGST 9% + SGST 9%; another state: IGST 18%. The buyer's legal name, address, GSTIN and state are set under Billing details on the Upgrade page and frozen on each invoice. Set the seller in the API's environment: `BILLING_SELLER_NAME`, `BILLING_SELLER_GSTIN`, `BILLING_SELLER_ADDRESS`, `BILLING_SELLER_STATE_CODE` (else from the GSTIN), `BILLING_SAC` (998314 by default; a CA should confirm it) and `BILLING_INVOICE_PREFIX`. Without a valid seller GSTIN the document is a payment receipt, not a tax invoice. Credit notes for refunds aren't built.
 
 ## Long lists
 
@@ -485,7 +489,7 @@ bash scripts/backup-db.sh [--verify] [postgres-url]
 
 - Channel calls connect two people only. The first person to accept takes the call.
 - Calls between different networks may fail, because there is no TURN relay server.
-- Online payment needs Razorpay keys (see Billing). Without them, a company that wants a paid plan writes to sales and a super admin sets the plan. An upgrade during a paid period isn't prorated, and there are no GST invoices yet (only the GST part on the Upgrade page).
+- Online payment needs Razorpay keys (see Billing). Without them, a company that wants a paid plan writes to sales and a super admin sets the plan. An upgrade during a paid period isn't prorated. GST invoices need the seller GSTIN set (see Billing); refunds and credit notes aren't built.
 - The Email Log stores only subjects, so invitation links and sign-up codes can be read only in the API console while SMTP is off.
 - The careers form has no file upload; people share a LinkedIn or portfolio link instead.
 - Approving or rejecting a claim and its audit log entry are saved separately. If the audit entry fails, the decision still stands.

@@ -3,6 +3,7 @@ import Link from "next/link";
 const LINKS = [
   { href: "/payroll", label: "Overview" },
   { href: "/payroll/statutory", label: "PF, ESI & TDS" },
+  { href: "/payroll/tds-returns", label: "TDS returns" },
   { href: "/payroll/declarations", label: "Tax declarations" },
   { href: "/payroll/tax-people", label: "Tax by person" },
   { href: "/payroll/settings", label: "Payroll settings" },

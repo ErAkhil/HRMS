@@ -59,6 +59,10 @@ export const ORG_TABLES: TableSpec[] = [
   direct("tax_regime_choices", "PRO"),
   direct("tax_declarations", "PRO"),
   direct("prior_incomes", "PRO"),
+  direct("tds_challans", "PRO"),
+  // Paid online only; demo companies have no Razorpay payments.
+  direct("billing_payments", null),
+  direct("billing_invoices", null),
   { ...direct("employees", "PRO"), label: "employees with PAN", where: 't.pan IS NOT NULL' },
   { ...direct("employees", "PRO"), label: "employees with office", where: 't."officeLocationId" IS NOT NULL' },
   { ...direct("employees", null), label: "employees with ESI no.", where: 't."esiNumber" IS NOT NULL' },

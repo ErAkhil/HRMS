@@ -6,12 +6,25 @@ import { PayrollStatutoryService } from './payroll-statutory.service';
 describe('PayrollSettingsService', () => {
   function setup(row: object | null = null) {
     const upsert = jest.fn(({ create }: { create: object }) => Promise.resolve({ pfFullBasic: false, pfWageCeiling: 15_000, esiEnabled: true, esiWageCeiling: 21_000, basicPercent: null, hraPercent: 40, regimeCutoff: '04-30', ...create }));
-    const prisma = { payrollSettings: { findUnique: jest.fn().mockResolvedValue(row), upsert } };
-    return { service: new PayrollSettingsService(prisma as unknown as PrismaService), upsert };
+    const organization = {
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ tan: 'BLRA12345B', pan: null }),
+      update: jest.fn(({ data }: { data: object }) => Promise.resolve({ tan: 'BLRA12345B', pan: null, ...data })),
+    };
+    const prisma: Record<string, unknown> = { payrollSettings: { findUnique: jest.fn().mockResolvedValue(row), upsert }, organization };
+    prisma.$transaction = (fn: (tx: unknown) => unknown) => fn(prisma);
+    return { service: new PayrollSettingsService(prisma as unknown as PrismaService), upsert, organization };
   }
 
   it('gives the defaults to a company that saved none', async () => {
-    expect(await setup().service.get('o1')).toMatchObject({ pfWageCeiling: 15_000, basicPercent: null, regimeCutoff: '04-30' });
+    expect(await setup().service.get('o1')).toMatchObject({ pfWageCeiling: 15_000, basicPercent: null, regimeCutoff: '04-30', tan: 'BLRA12345B', pan: null });
+  });
+
+  it("saves TAN and PAN on the caller's company only when given", async () => {
+    const { service, organization } = setup();
+    expect(await service.update('o1', { hraPercent: 50 })).toMatchObject({ tan: 'BLRA12345B', pan: null });
+    expect(organization.update).not.toHaveBeenCalled();
+    expect(await service.update('o1', { pan: 'AAACA1234A', tan: null })).toMatchObject({ tan: null, pan: 'AAACA1234A' });
+    expect(organization.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'o1' }, data: { tan: null, pan: 'AAACA1234A' } }));
   });
 
   it("saves to the caller's company only and returns the settings without ids", async () => {

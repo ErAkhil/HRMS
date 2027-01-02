@@ -25,6 +25,9 @@ export type BillingPayment = {
   periodEnd: string | null;
   failureReason: string | null;
   createdAt: string;
+  /** Set once the payment is PAID. */
+  invoiceId: string | null;
+  invoiceNumber: string | null;
 };
 
 export type BillingStatus = {

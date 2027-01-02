@@ -19,6 +19,9 @@ export type PayrollSettings = {
   hraPercent: number;
   /** MM-DD */
   regimeCutoff: string;
+  /** The company's TAN and PAN, needed on TDS returns; null when not set. */
+  tan: string | null;
+  pan: string | null;
 };
 
 export type OfficeLocationTax = {
@@ -44,6 +47,8 @@ const settingsSchema = z.object({
   basicPercent: z.number().int().min(50, "Basic must be at least 50% of pay").max(90, "Basic can be at most 90% of pay").nullable(),
   hraPercent: z.number().int().min(0, "HRA cannot be negative").max(100, "HRA can be at most 100% of basic"),
   regimeCutoff: z.string().regex(/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, "Pick a cut-off day"),
+  tan: z.string().regex(/^[A-Z]{4}\d{5}[A-Z]$/, "A TAN is 4 letters, 5 digits and a letter, like DELA12345B").nullable(),
+  pan: z.string().regex(/^[A-Z]{5}\d{4}[A-Z]$/, "A PAN is 5 letters, 4 digits and a letter, like AAACM1234A").nullable(),
 });
 
 export async function savePayrollSettings(data: PayrollSettings): Promise<ActionResult> {
@@ -51,7 +56,8 @@ export async function savePayrollSettings(data: PayrollSettings): Promise<Action
   const parsed = settingsSchema.safeParse(data);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid settings" };
   try {
-    await api.patch<unknown>("/payroll/settings", parsed.data);
+    // Blank clears the number; the API turns "" into null.
+    await api.patch<unknown>("/payroll/settings", { ...parsed.data, tan: parsed.data.tan ?? "", pan: parsed.data.pan ?? "" });
   } catch (err) {
     return actionFailure(err, "Could not save the payroll settings");
   }

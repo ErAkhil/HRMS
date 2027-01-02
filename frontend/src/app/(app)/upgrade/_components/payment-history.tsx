@@ -1,5 +1,6 @@
+import Link from "next/link";
 import type { BillingPayment } from "@/lib/actions/billing";
-import { formatPaise } from "./pay-button";
+import { formatPaise } from "./format-paise";
 
 const LABELS: Record<BillingPayment["plan"], string> = { BASIC: "Basic", PRO: "Pro", PRO_PLUS: "Pro+", PRO_MAX: "Pro Max" };
 const STATUS: Record<BillingPayment["status"], { label: string; badge: string }> = {
@@ -31,6 +32,7 @@ export function PaymentHistory({ payments, total }: Readonly<{ payments: Billing
               <th className="px-4 py-3 text-right">Of which GST</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Paid until</th>
+              <th className="px-4 py-3"><span className="sr-only">Invoice</span></th>
             </tr>
           </thead>
           <tbody>
@@ -45,6 +47,13 @@ export function PaymentHistory({ payments, total }: Readonly<{ payments: Billing
                   <span className={`badge ${STATUS[p.status].badge}`} title={p.failureReason ?? undefined}>{STATUS[p.status].label}</span>
                 </td>
                 <td className="px-4 py-3 text-dark-5 dark:text-dark-6">{p.status === "PAID" ? day(p.periodEnd) : "—"}</td>
+                <td className="px-4 py-3 whitespace-nowrap">
+                  {p.status === "PAID" && (
+                    <Link href={`/upgrade/invoices/${encodeURIComponent(p.id)}`} className="font-medium text-primary-600 hover:underline" title={p.invoiceNumber ?? undefined}>
+                      Invoice
+                    </Link>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>

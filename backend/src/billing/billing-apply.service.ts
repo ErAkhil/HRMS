@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PlanService, PLAN_RANK } from '../plan/plan.service';
 import { EventsGateway } from '../events/events.gateway';
 import { TRIAL_STATUS } from '../plan/plan-trial.logic';
+import { InvoiceService } from './invoice.service';
 import { paidDetails, periodEndAfter, planAfterPayment, type PaidPlan } from './billing.logic';
 
 export type ApplyResult = { applied: boolean; orgId: string };
@@ -21,6 +22,7 @@ export class BillingApplyService {
     private readonly prisma: PrismaService,
     private readonly plans: PlanService,
     private readonly events: EventsGateway,
+    private readonly invoices: InvoiceService,
   ) {}
 
   /** `orgId` limits the lookup to the caller's company; the webhook passes none because Razorpay is the caller. */
@@ -55,6 +57,7 @@ export class BillingApplyService {
         where: { id: row.id },
         data: { status: 'PAID', razorpayPaymentId: paymentId, paidAt: now, periodEnd, failureReason: null },
       });
+      await this.invoices.issue(tx, row, now);
       if (plan !== org.plan) await tx.organization.update({ where: { id: row.orgId }, data: { plan } });
       await tx.subscription.upsert({
         where: { orgId: row.orgId },

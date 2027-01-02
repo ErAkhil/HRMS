@@ -5,12 +5,15 @@ import { useRouter } from "next/navigation";
 import { StatCard } from "@/components/ui/stat-card";
 import type { RunStatutory } from "@/lib/actions/payroll-statutory";
 import { rupees } from "@/lib/actions/tax-types";
-import { downloadCsv, statutoryCsv } from "./statutory-csv";
+import { downloadCsv } from "@/lib/download";
+import { statutoryCsv } from "./statutory-csv";
 
 interface Props {
   runs: { id: string; label: string }[];
   runId: string;
   figures: RunStatutory | null;
+  /** Filing files and the TDS challan, shown under the totals. */
+  filings: React.ReactNode;
 }
 
 const COLS = ["Employee", "UAN / ESI no.", "Gross", "PF wage", "PF emp.", "EPF empr.", "EPS", "ESI emp.", "ESI empr.", "PT", "TDS"];
@@ -47,7 +50,7 @@ function PeopleTable({ rows }: Readonly<{ rows: RunStatutory["rows"] }>) {
   );
 }
 
-export function StatutoryClient({ runs, runId, figures }: Readonly<Props>) {
+export function StatutoryClient({ runs, runId, figures, filings }: Readonly<Props>) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const label = runs.find((r) => r.id === runId)?.label ?? "";
@@ -89,6 +92,8 @@ export function StatutoryClient({ runs, runId, figures }: Readonly<Props>) {
               sub={`${figures.professionalTax.reduce((s, p) => s + p.people, 0)} people`} />
             <StatCard label="TDS" value={rupees(figures.tds.total)} sub={`${figures.tds.people} people with tax deducted`} />
           </div>
+
+          {filings}
 
           <div className="card overflow-hidden">
             <div className="divider p-5"><h2 className="section-title">Professional tax by office</h2></div>

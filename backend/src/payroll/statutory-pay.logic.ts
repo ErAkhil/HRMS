@@ -48,6 +48,8 @@ export type TaxDetail = {
   breakdown: TaxBreakdown;
   /** TDS the spread asked for; the payslip deducts less only when pay after other deductions cannot cover it. */
   tdsDue: number;
+  /** Calendar days for the filings (ECR NCP days, ESI days): employed and paid are the pay shares of the month. */
+  days: { calendar: number; employed: number; paid: number; ncp: number };
 };
 
 /** Eligibility is on the full month's wages, so a joiner's part month does not bring them under ESI. */
@@ -108,10 +110,14 @@ export function statutoryPay(input: StatutoryPayInput) {
   const tdsDue = monthlyTds(breakdown.totalTax, tdsPaid, monthsLeft);
   const taxDeduction = Math.min(tdsDue, Math.max(0, Math.floor(earned - pf.employee - esiAmount.employee - pt)));
 
+  const calendar = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const employedDays = Math.round(calendar * share);
+  const paidDays = Math.round(employedDays * (1 - unpaidShare));
   const taxDetail: TaxDetail = {
     fy: fyOfMonth(year, month), regime: input.regime, pfWage: wage, esiCovered: covered,
     paidBefore: { gross: paidBeforeGross, tds: tdsPaid }, thisMonthGross: earned, monthlyGross,
     futureMonths: future.length, monthsLeft, projected, breakdown, tdsDue,
+    days: { calendar, employed: employedDays, paid: paidDays, ncp: employedDays - paidDays },
   };
   return {
     basicSalary: basic, hra, allowances, grossPay,

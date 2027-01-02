@@ -1,6 +1,7 @@
 import type { FillModule } from "./fill";
 import { planAtLeast } from "./growth-text";
 import { fillClaims } from "./money-claims";
+import { fillFilings } from "./money-filings";
 import { fillPayroll } from "./money-payroll";
 import { fillStatutory } from "./money-statutory";
 
@@ -20,7 +21,8 @@ export const money: FillModule = {
       const st = await fillStatutory(ctx, org);
       const pay = await fillPayroll(ctx.db, org);
       const claims = await fillClaims(ctx.db, org, ctx.today);
-      notes.push(`${org.name}: ${st.offices} office states, ${st.people} people with tax ids, ${st.regimes} regimes, ${st.declarations} declarations (${st.proofs} proofs), ${st.prior.created} prior incomes added and ${st.prior.updated} recomputed, ${pay.runs} runs and ${pay.slips} payslips computed, ${claims.claims} claims, ${claims.audits} audit entries`);
+      const filings = await fillFilings(ctx, org);
+      notes.push(`${org.name}: ${st.offices} office states, ${st.people} people with tax ids, ${st.regimes} regimes, ${st.declarations} declarations (${st.proofs} proofs), ${st.prior.created} prior incomes added and ${st.prior.updated} recomputed, ${pay.runs} runs and ${pay.slips} payslips computed, ${claims.claims} claims, ${claims.audits} audit entries, ${filings.challans} TDS challans`);
     }
     return notes.join("; ");
   },

@@ -32,7 +32,7 @@ export class BillingService {
         where: { orgId: user.orgId },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: RECENT_PAYMENTS,
-        select: { id: true, plan: true, months: true, amount: true, currency: true, status: true, paidAt: true, periodEnd: true, failureReason: true, createdAt: true },
+        select: { id: true, plan: true, months: true, amount: true, currency: true, status: true, paidAt: true, periodEnd: true, failureReason: true, createdAt: true, invoice: { select: { id: true, number: true } } },
       }),
       this.prisma.billingPayment.count({ where: { orgId: user.orgId } }),
       this.prisma.billingPayment.findFirst({
@@ -54,7 +54,7 @@ export class BillingService {
       months: BILLING_MONTHS,
       gstPercent: GST_PERCENT,
       plans: PAID_PLANS.map((plan) => ({ plan, monthly: MONTHLY_PRICE_PAISE[plan], refusal: purchaseRefusal(plan, org.plan, trialing, active) })),
-      payments: payments.map((p) => ({ ...p, ...gstSplit(p.amount) })),
+      payments: payments.map(({ invoice, ...p }) => ({ ...p, ...gstSplit(p.amount), invoiceId: invoice?.id ?? null, invoiceNumber: invoice?.number ?? null })),
       totalPayments: total,
       expiresAt,
       inGrace: inGrace(expiresAt, now),

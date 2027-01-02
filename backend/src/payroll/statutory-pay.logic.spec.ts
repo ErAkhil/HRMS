@@ -24,6 +24,13 @@ describe('statutoryPay', () => {
     });
     expect(p.taxDetail).toMatchObject({ fy: 2026, monthsLeft: 12, futureMonths: 11, projected: { gross: 1_800_000 }, tdsDue: 12_567 });
     expect(p.taxDetail.breakdown.totalTax).toBe(150_800);
+    expect(p.taxDetail.days).toEqual({ calendar: 30, employed: 30, paid: 30, ncp: 0 });
+  });
+
+  it('counts calendar days for a joiner by the share of working days employed', () => {
+    // August 2026: 31 days; employed 10 of 20 working days -> 15.5 -> 16 days, 2 of them unpaid -> 12.8 -> 13 paid.
+    const p = statutoryPay(input({ month: 8, days: { working: 20, employed: 10, unpaid: 2 } }));
+    expect(p.taxDetail.days).toEqual({ calendar: 31, employed: 16, paid: 13, ncp: 3 });
   });
 
   it('keeps the old basic, HRA and allowances by default', () => {
@@ -58,6 +65,8 @@ describe('statutoryPay', () => {
     const p = statutoryPay(input({ days: { working: 20, employed: 20, unpaid: 5 } }));
     expect(p).toMatchObject({ grossPay: 150_000, otherDeductions: 37_500, pfDeduction: 1800 });
     expect(p.taxDetail.thisMonthGross).toBe(112_500);
+    // April has 30 days: a quarter unpaid is 22.5 -> 23 paid days (rounded), 7 not paid.
+    expect(p.taxDetail.days).toEqual({ calendar: 30, employed: 30, paid: 23, ncp: 7 });
     expect(p.netPay).toBe(112_500 - 1800 - p.taxDeduction);
   });
 

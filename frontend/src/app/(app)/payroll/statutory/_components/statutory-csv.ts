@@ -20,14 +20,3 @@ export function statutoryCsv(figures: RunStatutory): string {
   // A BOM so Excel reads the names as UTF-8.
   return `\uFEFF${[HEADERS.map(cell).join(","), ...lines].join("\r\n")}\r\n`;
 }
-
-export function downloadCsv(fileName: string, csv: string) {
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}

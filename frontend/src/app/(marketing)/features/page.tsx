@@ -38,6 +38,7 @@ const MODULES: Module[] = [
       "Monthly payroll runs from annual CTC",
       "PF, ESI, professional tax and TDS under both tax regimes",
       "Tax-saving declarations with proof, and Form 16 Part B",
+      "Filing files: PF ECR, ESI, professional tax and TDS return (Form 24Q)",
       "Prorated pay for joiners, leavers and unpaid leave",
       "Downloadable payslips for employees",
       "Expense claims and reimbursements",

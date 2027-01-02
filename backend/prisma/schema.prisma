@@ -179,23 +179,31 @@ enum LocationType {
 // ─── Core ─────────────────────────────────────────────────────────────────────
 
 model Organization {
-  id        String   @id @default(cuid())
-  name      String
-  slug      String   @unique
-  plan      Plan     @default(BASIC)
-  logoUrl   String?
-  address   String?
-  taxId     String?
+  id               String   @id @default(cuid())
+  name             String
+  slug             String   @unique
+  plan             Plan     @default(BASIC)
+  logoUrl          String?
+  address          String?
+  taxId            String?
   /// Tax deduction account number, printed on Form 16.
-  tan       String?
+  tan              String?
+  /// Company PAN, for the TDS return (24Q).
+  pan              String?
+  /// GST details printed on plan invoices; blank GSTIN means an unregistered (B2C) buyer.
+  gstin            String?
+  billingName      String?
+  billingAddress   String?
+  /// Two-digit GST state code ("07" Delhi); decides CGST+SGST or IGST. Taken from the GSTIN when that is set.
+  billingStateCode String?
   /// IANA zone used for every "today" / day boundary (attendance, leave, jobs).
-  timezone  String   @default("Asia/Kolkata")
+  timezone         String   @default("Asia/Kolkata")
   /// Working weekdays, 0 = Sunday … 6 = Saturday.
-  workDays  Int[]    @default([1, 2, 3, 4, 5])
+  workDays         Int[]    @default([1, 2, 3, 4, 5])
   /// Copied on HR notifications (leave, absences) when set.
-  hrEmail   String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  hrEmail          String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   users                     User[]
   emailLogs                 EmailLog[]
@@ -252,6 +260,8 @@ model Organization {
   taxDeclarations           TaxDeclaration[]
   priorIncomes              PriorIncome[]
   billingPayments           BillingPayment[]
+  billingInvoices           BillingInvoice[]
+  tdsChallans               TdsChallan[]
 
   @@index([createdAt, id])
   @@map("organizations")
@@ -2054,6 +2064,30 @@ model PriorIncome {
   @@map("prior_incomes")
 }
 
+/// The challan that paid one month's TDS on salaries to the government, as the TDS return (24Q) quotes it.
+model TdsChallan {
+  id            String   @id @default(cuid())
+  orgId         String
+  /// The salary month whose TDS it paid.
+  month         Int
+  year          Int
+  /// Seven-digit BSR code of the bank branch, deposit date and five-digit challan serial number.
+  bsrCode       String
+  depositDate   DateTime @db.Date
+  challanSerial String
+  tax           Decimal  @db.Decimal(12, 2)
+  interest      Decimal  @default(0) @db.Decimal(12, 2)
+  fee           Decimal  @default(0) @db.Decimal(12, 2)
+  enteredById   String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, year, month])
+  @@map("tds_challans")
+}
+
 // ─── Online billing (Razorpay) ───────────────────────────────────────────────
 
 enum BillingPaymentStatus {
@@ -2082,8 +2116,41 @@ model BillingPayment {
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
 
-  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  org     Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  invoice BillingInvoice?
 
   @@index([orgId, createdAt])
   @@map("billing_payments")
+}
+
+/// The GST invoice for one paid plan payment. Numbers run in one series per financial year across all companies
+/// (the seller is one business), e.g. MJ/26-27/00001. Seller and buyer details are frozen when it is issued.
+model BillingInvoice {
+  id            String   @id @default(cuid())
+  orgId         String
+  paymentId     String   @unique
+  /// Financial year it starts in (2026 = 2026-27) and its place in that year's series.
+  fy            Int
+  seq           Int
+  number        String   @unique
+  issuedAt      DateTime
+  seller        Json
+  buyer         Json
+  /// Two-digit state code of the place of supply.
+  placeOfSupply String
+  sac           String
+  /// All in paise; taxable + cgst + sgst + igst = total = the payment amount.
+  taxable       Int
+  cgst          Int      @default(0)
+  sgst          Int      @default(0)
+  igst          Int      @default(0)
+  total         Int
+  createdAt     DateTime @default(now())
+
+  org     Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  payment BillingPayment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@unique([fy, seq])
+  @@index([orgId, issuedAt])
+  @@map("billing_invoices")
 }

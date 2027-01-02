@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Post, Req, UseGuards, type RawBodyRequest } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, Patch, Post, Req, UseGuards, type RawBodyRequest } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -9,13 +9,18 @@ import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import { BillingService } from './billing.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { VerifyPaymentDto } from './dto/verify-payment.dto';
+import { UpdateBillingDetailsDto } from './dto/update-billing-details.dto';
+import { InvoiceService } from './invoice.service';
 
 // No PlanGuard: every plan, Basic included, must be able to pay for a better one.
 @Controller('billing')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('HR_ADMIN', 'SUPER_ADMIN')
 export class BillingController {
-  constructor(private readonly billing: BillingService) {}
+  constructor(
+    private readonly billing: BillingService,
+    private readonly invoices: InvoiceService,
+  ) {}
 
   @Get('status')
   status(@CurrentUser() user: JwtPayload) {
@@ -33,6 +38,21 @@ export class BillingController {
   @Throttle({ default: { ttl: 60_000, limit: 20 } })
   verify(@Body() dto: VerifyPaymentDto, @CurrentUser() user: JwtPayload) {
     return this.billing.verify(dto, user);
+  }
+
+  @Get('details')
+  details(@CurrentUser() user: JwtPayload) {
+    return this.invoices.details(user);
+  }
+
+  @Patch('details')
+  updateDetails(@Body() dto: UpdateBillingDetailsDto, @CurrentUser() user: JwtPayload) {
+    return this.invoices.updateDetails(user, dto);
+  }
+
+  @Get('invoices/:paymentId')
+  invoice(@Param('paymentId') paymentId: string, @CurrentUser() user: JwtPayload) {
+    return this.invoices.forPayment(user, paymentId);
   }
 }
 

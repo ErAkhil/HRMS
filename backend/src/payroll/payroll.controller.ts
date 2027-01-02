@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Patch, Body, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Put, Delete, Body, Param, Query, Req, HttpCode, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { PayrollService } from './payroll.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -11,6 +12,11 @@ import { UpdatePayrollSettingsDto } from './dto/payroll-settings.dto';
 import { PayrollSettingsService } from './payroll-settings.service';
 import { PayrollStatutoryService } from './payroll-statutory.service';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
+import { extractIp } from '../common/utils/extract-ip';
+import { TdsChallanDto, TdsReturnFileQueryDto, TdsReturnQueryDto } from './dto/filings.dto';
+import { RunFilingsService } from './filings/run-filings.service';
+import { TdsChallanService } from './filings/tds-challan.service';
+import { TdsReturnService } from './filings/tds-return.service';
 
 @Controller('payroll')
 @UseGuards(JwtAuthGuard, RolesGuard, PlanGuard)
@@ -20,6 +26,9 @@ export class PayrollController {
     private readonly payroll: PayrollService,
     private readonly settings: PayrollSettingsService,
     private readonly statutory: PayrollStatutoryService,
+    private readonly filings: RunFilingsService,
+    private readonly challans: TdsChallanService,
+    private readonly tdsReturns: TdsReturnService,
   ) {}
 
   @Get('runs')
@@ -55,6 +64,63 @@ export class PayrollController {
   @Throttle({ default: { ttl: 60_000, limit: 20 } })
   getRunStatutory(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     return this.statutory.forRun(id, user.orgId);
+  }
+
+  @Get('runs/:id/filings/ecr')
+  @Roles('HR_ADMIN', 'SUPER_ADMIN')
+  @Throttle({ default: { ttl: 60_000, limit: 20 } })
+  getEcr(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.filings.file('ecr', id, user.orgId);
+  }
+
+  @Get('runs/:id/filings/esi')
+  @Roles('HR_ADMIN', 'SUPER_ADMIN')
+  @Throttle({ default: { ttl: 60_000, limit: 20 } })
+  getEsiFile(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.filings.file('esi', id, user.orgId);
+  }
+
+  @Get('runs/:id/filings/pt')
+  @Roles('HR_ADMIN', 'SUPER_ADMIN')
+  @Throttle({ default: { ttl: 60_000, limit: 20 } })
+  getPtFile(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.filings.file('pt', id, user.orgId);
+  }
+
+  @Get('runs/:id/tds-challan')
+  @Roles('HR_ADMIN', 'SUPER_ADMIN')
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  getTdsChallan(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.challans.get(id, user.orgId);
+  }
+
+  @Put('runs/:id/tds-challan')
+  @Roles('HR_ADMIN', 'SUPER_ADMIN')
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  saveTdsChallan(@Param('id') id: string, @Body() dto: TdsChallanDto, @CurrentUser() user: JwtPayload, @Req() req: Request) {
+    return this.challans.save(id, user, dto, extractIp(req));
+  }
+
+  @Delete('runs/:id/tds-challan')
+  @HttpCode(204)
+  @Roles('HR_ADMIN', 'SUPER_ADMIN')
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  removeTdsChallan(@Param('id') id: string, @CurrentUser() user: JwtPayload, @Req() req: Request) {
+    return this.challans.remove(id, user, extractIp(req));
+  }
+
+  @Get('tds-returns')
+  @Roles('HR_ADMIN', 'SUPER_ADMIN')
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  getTdsReturn(@Query() query: TdsReturnQueryDto, @CurrentUser() user: JwtPayload) {
+    return this.tdsReturns.summary(user.orgId, query.fy, query.quarter);
+  }
+
+  @Get('tds-returns/file')
+  @Roles('HR_ADMIN', 'SUPER_ADMIN')
+  @Throttle({ default: { ttl: 60_000, limit: 20 } })
+  getTdsReturnFile(@Query() query: TdsReturnFileQueryDto, @CurrentUser() user: JwtPayload) {
+    return this.tdsReturns.file(user.orgId, query.fy, query.quarter, query.part);
   }
 
   @Get('insights')

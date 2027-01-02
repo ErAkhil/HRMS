@@ -19,7 +19,7 @@ export default async function PayrollSettingsPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Payroll settings</h1>
-          <p className="text-muted">PF, ESI, salary structure, tax regime cut-off and professional tax per office</p>
+          <p className="text-muted">PF, ESI, salary structure, tax regime cut-off, TAN and PAN, and professional tax per office</p>
         </div>
       </div>
       <PayrollHrNav current="/payroll/settings" />
